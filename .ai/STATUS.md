@@ -1,10 +1,10 @@
 # Status
 
-Turn holder: **Coding Agent (Tier 2)**, handoff 0096 (clean install from a fresh clone, same-workload comparison). Reports 0095 and `report-0095-sweep.md` reviewed 2026-12-10.
+Turn holder: **Coding Agent (Tier 2)**, handoff 0097 (clean install, same-workload comparison; repeats 0096, which stopped on a boot-time display-engine line before any GPU run). Stop rule fixed 2026-12-10.
 
 - **Milestone:** public preview on vanilla 0.2.15. Clean history on `release/mixed-split-preview` (carried patch,
   mixed split, `.ai/` record, setup option, user docs), without run data or system details. Next: the clean-install
-  test and the same-workload comparison (handoff 0096), then `main` and a GitHub pre-release.
+  test and the same-workload comparison (handoff 0097), then `main` and a GitHub pre-release.
 - **Last known-good state:** engine sources of tag `mixed-split-0.2.15-stable-1` (`331cf3ff`, built as `build-0093-*`);
   the release branch has the same engine sources.
 - **Report 0095 conclusions:** neither the drafter on the NVIDIA card (A) nor the role swap (B) is worth building. The

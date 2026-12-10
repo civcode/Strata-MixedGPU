@@ -64,15 +64,26 @@ The engine is at the top level (`src`, `include`, `CMakeLists.txt`); the mixed s
 
 ## Safety in every turn with GPU runs
 
-- Before the first GPU run and after the last: the kernel lines matching the record signals, `coredumpctl list` since
-  boot, swap use (`free -m`). After any pause in a turn, check that the machine has not restarted before the next run.
-- **Stop signals** (end the run cooperatively at once, and the handoff: report `Stopped (safety)`): kernel lines
-  matching `gfxhub|GCVM|page fault|segfault|general protection|Bad page|Bad swap|Oops|BUG:|rcu.*stall|
-  amdgpu.*(fault|reset|timeout|hang)|ring .* timeout|MES failed|Xid|NVRM`; a `non-finite logits` line from the engine;
-  a crash outside the run; a reboot.
-- **Record signals** (report with their times; they do not stop a run): the stop signals plus
-  `amdgpu|workqueue:.*\[amdgpu\]|restore_userptr_worker|svm_range_restore_work|MES`, the engine's `paused the GPU` lines,
-  and growing swap use. Background: the 19 November crash case in `.ai/HARDENING.md`.
+- **Baseline** before the first GPU run: the kernel lines since boot that match the record signals, `coredumpctl list`
+  since boot, swap use (`free -m`), the boot ID. The same after the last run. After any pause in a turn, check the boot
+  ID before the next run.
+- **Stop signals** count only when they appear **after the baseline** (during or between the turn's runs). Then end
+  the run cooperatively at once, and the handoff: report `Stopped (safety)`.
+  - kernel lines matching `gfxhub|GCVM|page fault|segfault|general protection|Bad page|Bad swap|Oops|BUG:|rcu.*stall|
+    amdgpu.*(fault|reset|timeout|hang)|ring .* timeout|MES failed|Xid|NVRM`, except the display-engine lines named
+    below;
+  - a `non-finite logits` line from the engine; a crash outside the run; a reboot.
+- **Record signals** (report with their times; they do not stop a run):
+  - every matching line already in the baseline (from boot or before the turn), including NVIDIA driver-load `NVRM`
+    lines and AMD initialization lines. **Exception:** a baseline line showing a fault on the compute or memory path
+    (`gfxhub|GCVM|page fault|Bad page|Bad swap|Oops|BUG:|ring .* timeout|Xid`) means the machine already had a fault
+    since boot: start no GPU run, report `Stopped (safety)`, and the Human User decides (usually a reboot first);
+  - display-engine timeouts at any time: `REG_WAIT timeout` from `optc`/`dcn`/`dce`/`hubp` (a monitor output's timing
+    controller, not the compute or memory path);
+  - `amdgpu|workqueue:.*\[amdgpu\]|restore_userptr_worker|svm_range_restore_work|MES`, the engine's `paused the GPU`
+    lines, and growing swap use. Background: the 19 November crash case in `.ai/HARDENING.md`.
+- **Stop markers** left by an earlier turn (a local STOP file) are not stop signals once the Human User has cleared the
+  stop; a report that ends with `Stopped (safety)` names the marker it leaves and where.
 - **Processes:** start servers and engines only through the tools in `mixed_split/tools/` or a script that calls
   `mixed_split_common.reset_ignored_signals()` first (a background shell job inherits SIGINT ignored). Never `&` or
   `nohup`. Stop them with `stop_cooperatively` (SIGINT and the drain, then SIGTERM); never SIGKILL, never a killing
