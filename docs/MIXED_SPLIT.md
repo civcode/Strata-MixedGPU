@@ -109,22 +109,25 @@ and `--no-start` to install without starting.
 
 ## Use model files you already have
 
-Setup never downloads a model file it can find and verify. Which case is yours:
+Setup never downloads a model file it can find and verify. For the mixed split it also **asks before it downloads**:
+when the model files are not in its data folder, it asks for the folder they are in, and you answer with a path (or
+press Enter to download). Which case is yours:
 
-**1. You already run vanilla Strata from source on this PC.** Setup remembers its data folder (the model files, the
-prepared pack and the draft layer) for every Strata folder on the PC, this one included. Answer the model questions as
-you did for vanilla, choosing the same model and size, and setup finds everything there and downloads nothing. To see
-which folder it remembers:
+**1. You already run vanilla Strata from source on this PC.** Name its data folder (the prepared pack and the draft
+layer are there, usually also the model files):
 
 ```sh
-cat ~/.config/strata/settings.json        # the "data_dir" entry; without one, Strata-data next to the Strata folder
+ROCM_PATH=/opt/rocm/core-10.1 ./setup.sh --setup --data-dir ~/workspace/Strata-data
 ```
 
-If your data folder is not the remembered one, name it: `./setup.sh --setup --data-dir /path/to/Strata-data`. Nothing
-is moved unless you also give `--move-data`.
+Naming it matters: without `--data-dir`, setup uses the data folder it remembers (`data_dir` in
+`~/.config/strata/settings.json`), or else a new `Strata-data` next to this checkout, and it **moves** model files it
+finds in other Strata folders on the same drive into that folder. With `--data-dir` pointing at your existing folder,
+nothing is moved out of it.
 
 **2. You have the GGUF files from somewhere else** (a Hugging Face download, the Strata desktop app's model library,
-another program). Point setup at the folder that holds every part of the model, with the files' original names:
+another program, or outside vanilla's data folder). Answer setup's question with their folder, or name it up front;
+the folder must hold every part of the model, with the files' original names:
 
 ```sh
 ./setup.sh --setup --backend mixed_split --front-layers 15 \

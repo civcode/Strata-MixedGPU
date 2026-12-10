@@ -5347,7 +5347,8 @@ def mixed_split_pick(a, found, amd_ok) -> None:
         MIXED_LAYERS = a.front_layers
     else:
         say(f"  Mixed split: the first layers of the model run on {gpu_name(MIXED_FRONT)}, the rest on the AMD cards.")
-        say(f"  Tested: 15 layers on a 16 GB card (Qwen3.8-Flash-Next). Fewer layers leave more of its VRAM for experts.")
+        say(f"  Tested: 15 layers on a 16 GB card, with Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS. Fewer layers leave more of its VRAM")
+        say(f"  for experts. You can change it later: --front-layers in the model's strata-<model>.json.")
         MIXED_LAYERS = int(ask("Layers on the NVIDIA card?", [str(i) for i in range(2, 41)], str(default), a.yes or a.check))
     ok(f"mixed split: layers 0-{MIXED_LAYERS - 1} on {gpu_name(MIXED_FRONT)} (CUDA), the rest on AMD GPUs {a.gpus} (HIP); "
        "experimental (docs/MIXED_SPLIT.md)")
@@ -5361,6 +5362,43 @@ def vision_portable_def(meta: dict) -> str:
 
 def vision_portable_stamp(meta: dict) -> dict:
     return {"vision_portable": True} if meta.get("mixed_split") else {}
+
+
+def mixed_split_ask_gguf_dir(a, fam: dict, model: str, models_dir: Path) -> Path | None:
+    """Before a download in a mixed-split setup: most people who set one up already have the model, so ask for the folder
+    their GGUF files are in (as --gguf-dir).  Interactive runs only; --yes and --check download as vanilla does.  Enter
+    (or the end of input) keeps vanilla's download."""
+    if MIXED_CHOICE is not True or a.yes or a.check:
+        return None
+    names = [model_file(fam, model, i) for i in range(1, model_shards(fam, model) + 1)]
+    gb = MODELS.get(model, {}).get("download_gb")
+    say(f"  The model files are not in {models_dir}.")
+    say(f"  If you already have them ({', '.join(names)}), enter the folder they are in,")
+    say(f"  for example {Path.home() / 'models' / model} - or press Enter to download them"
+        + (f" (about {gb:.0f} GB)." if gb else "."))
+    flush_typed_ahead()
+    while True:
+        try:
+            ans = input("Folder with the model files: ").strip()
+        except EOFError:
+            return None
+        if not ans:
+            return None
+        folder = Path(ans).expanduser().resolve()
+        if not folder.is_dir():
+            say(f"  {folder} is not a folder. Enter the folder with the files, or press Enter to download them.")
+            continue
+        shards = gguf_dir_shards(folder, fam, model)
+        missing = [sh.name for sh in shards if not sh.exists()]
+        if missing:
+            say(f"  {folder} does not have {', '.join(missing)}. Enter another folder, or press Enter to download.")
+            continue
+        problem = gguf_dir_problem(folder, shards[0], fam, model)
+        if problem:
+            say(f"  {problem[0]}")
+            continue
+        ok(f"model files: {folder} (used where they are, each checked against its published SHA-256)")
+        return folder
 
 
 def mixed_hip_wanted(meta: dict) -> bool:
@@ -10414,6 +10452,12 @@ def main() -> int:
                 models_dir, shards = cand[0].parent, cand
                 ok(f"model files found in {models_dir}")
                 break
+    if not ready and not a.gguf_dir and not all(sh.exists() and done(sh) for sh in shards):
+        own = mixed_split_ask_gguf_dir(a, fam, model, models_dir)   # MIXED_SPLIT (this branch): the files they already have
+        if own is not None:
+            a.gguf_dir = str(own)
+            own_files_in(a.gguf_dir)
+            models_dir, shards = own, gguf_dir_shards(own, fam, model)
     mark_whole_unless_pinned([] if ready else shards, model_hf(fam, model) if fam.get("hf") else None, bool(a.gguf_dir))   # #173: a whole file copied in by hand has no finish mark
     have_model = all(ready_verified(ready_where(models_dir, f), f[5]) for f in ready_needed(model, models_dir)) if ready else \
         all(s.exists() and (done(s) or a.gguf_dir) for s in shards)

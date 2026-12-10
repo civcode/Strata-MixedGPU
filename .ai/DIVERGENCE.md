@@ -72,7 +72,8 @@ vanilla's keys only: the mixed split is the engine options `--front-exe` / `--fr
 `--front-exe` in a run config, setup does what vanilla does (the HIP build passes `-DSTRATA_MIXED_SPLIT=OFF`
 explicitly). For the mixed split, setup builds as the tested `build-0093-*` was (Human User, 2026-12-10, report 0098): the HIP engine with
 `-DSTRATA_MMQ=ON` (vanilla setup: OFF), and the vision helpers with `tools/vision`'s portable default (vanilla setup: native,
-`-DSTRATA_PORTABLE=OFF`), stamped `vision_portable` so a native helper is rebuilt. Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
+`-DSTRATA_PORTABLE=OFF`), stamped `vision_portable` so a native helper is rebuilt. Before a download, an interactive mixed-split setup asks for the folder
+with the model files the person already has (used as `--gguf-dir`; Enter, `--yes` and `--check` download as vanilla). Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
 results as on vanilla.
 
 ## Refused in mixed mode (the engine says so at start)

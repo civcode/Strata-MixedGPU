@@ -291,6 +291,49 @@ class VisionPortable(unittest.TestCase):
         self.assertIn('bool(meta.get("vision_portable")) == bool(meta.get("mixed_split"))', src)
 
 
+class AskModelFolder(Base):
+    def setUp(self):
+        super().setUp()
+        self.fam, self.model = setup.FAMILIES["qwen"], "IQ3_XXS"
+        self.names = [setup.model_file(self.fam, self.model, i)
+                      for i in range(1, setup.model_shards(self.fam, self.model) + 1)]
+        self.flush = mock.patch.object(setup, "flush_typed_ahead")
+        self.flush.start()
+        self.addCleanup(self.flush.stop)
+
+    def ask(self, answers, **kw):
+        a = args(**kw)
+        with mock.patch("builtins.input", side_effect=list(answers)):
+            return setup.mixed_split_ask_gguf_dir(a, self.fam, self.model, Path("/nowhere/IQ3_XXS"))
+
+    def test_the_folder_with_every_shard_is_taken(self):
+        setup.MIXED_CHOICE = True
+        with tempfile.TemporaryDirectory() as d:
+            for n in self.names:
+                (Path(d) / n).write_bytes(b"")
+            self.assertEqual(self.ask([d], yes=False), Path(d).resolve())
+
+    def test_enter_downloads_and_a_wrong_folder_is_asked_again(self):
+        setup.MIXED_CHOICE = True
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / self.names[0]).write_bytes(b"")                   # a shard missing
+            self.assertIsNone(self.ask(["/no/such/folder", d, ""], yes=False))
+        self.assertTrue(any("is not a folder" in m for _, m in self.out))
+        self.assertTrue(any("does not have" in m for _, m in self.out))
+
+    def test_not_asked_with_yes_or_outside_the_mixed_split(self):
+        setup.MIXED_CHOICE = True
+        with mock.patch("builtins.input", side_effect=AssertionError("asked")):
+            self.assertIsNone(setup.mixed_split_ask_gguf_dir(args(yes=True), self.fam, self.model, Path("/x")))
+        setup.MIXED_CHOICE = None
+        with mock.patch("builtins.input", side_effect=AssertionError("asked")):
+            self.assertIsNone(setup.mixed_split_ask_gguf_dir(args(yes=False), self.fam, self.model, Path("/x")))
+
+    def test_hooked_in_before_the_download(self):
+        src = (ROOT / "setup.py").read_text(encoding="utf-8")
+        self.assertIn("own = mixed_split_ask_gguf_dir(a, fam, model, models_dir)", src)
+
+
 class Question(unittest.TestCase):
     def test_the_first_question_offers_three_and_the_flag_exists(self):
         src = (ROOT / "setup.py").read_text(encoding="utf-8")
