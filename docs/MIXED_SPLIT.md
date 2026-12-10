@@ -84,7 +84,8 @@ checkout instead (about 10 GB):
 ROCM_PATH=/opt/rocm/core-10.1 ./setup.sh --setup
 ```
 
-The test machine uses ROCm 10.1 from `/opt/rocm/core-10.1` this way.
+On the test machine ROCm 10.1 is in `/opt/rocm/core-10.1`, and `/opt/rocm` leads to the same files, so setup finds it
+either way.
 
 On a PC with NVIDIA and AMD cards, the first question offers a third answer:
 
