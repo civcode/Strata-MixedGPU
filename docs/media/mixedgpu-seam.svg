@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="970" viewBox="0 0 1600 970" role="img" aria-labelledby="title desc">
-<title id="title">Strata MixedGPU — native layer split and mixed split seam</title><desc id="desc">Vanilla Strata uses GPU 0, mapped pinned host memory, GPU 1, GPU 2 and output head. Mixed split preserves vanilla GPU execution in CUDA and HIP processes. Shared memfd pinned host memory transfers activations across the boundary, and FrontLink exchanges control messages between CUDA and the vanilla generation loop.</desc>
+<title id="title">Strata MixedGPU — native layer split and mixed split seam</title><desc id="desc">Vanilla Strata splits a model across GPUs of one make: GPU 0, mapped pinned host memory, GPU 1, mapped pinned host memory, GPU 2, which also runs the output head. The mixed split keeps vanilla execution in two processes: a CUDA process on one or more NVIDIA GPUs (more than one is planned) and a HIP process on one or more AMD GPUs, each with vanilla's layer split across its cards. Shared memfd pinned host memory carries the activations across the boundary, and FrontLink exchanges control messages between the CUDA process and the vanilla generation loop.</desc>
 <defs>
 <marker id="blue" markerWidth="10" markerHeight="10" refX="8" refY="4" viewBox="0 0 10 8" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 0 L9 4 L0 8 Z" fill="#8dc3f4"/></marker>
 <marker id="purple" markerWidth="10" markerHeight="10" refX="8" refY="4" viewBox="0 0 10 8" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 0 L9 4 L0 8 Z" fill="#bc9aff"/></marker>
@@ -25,19 +25,20 @@
 <rect x="658" y="248" width="262" height="100" rx="13" fill="#1a2c40" stroke="#6b96bd" stroke-width="1.8"/>
 <text x="789.0" y="284" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="middle">GPU 1</text>
 <text x="789.0" y="309" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">Verifier / prefill</text>
-<rect x="951" y="248" width="262" height="100" rx="13" fill="#1a2c40" stroke="#6b96bd" stroke-width="1.8"/>
-<text x="1082.0" y="284" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="middle">GPU 2</text>
-<text x="1082.0" y="309" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">Verifier / prefill</text>
+<rect x="951" y="248" width="262" height="100" rx="13" fill="#2c291f" stroke="#f5cb77" stroke-width="1.8"/>
+<text x="1082.0" y="284" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="middle">Mapped pinned</text>
+<text x="1082.0" y="309" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">Host memory</text>
 <rect x="1244" y="248" width="262" height="100" rx="13" fill="#1a2c40" stroke="#6b96bd" stroke-width="1.8"/>
-<text x="1375.0" y="284" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="middle">Output head</text>
-<text x="1375.0" y="309" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">Final logits</text>
+<text x="1375.0" y="284" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="middle">GPU 2</text>
+<text x="1375.0" y="309" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">Verifier / prefill</text>
+<text x="1375.0" y="331" fill="#8dc3f4" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" text-anchor="middle">+ output head</text>
 <path d="M337 298 H360" fill="none" stroke="#8dc3f4" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#blue)"/>
 <path d="M630 298 H653" fill="none" stroke="#8dc3f4" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#blue)"/>
 <path d="M923 298 H946" fill="none" stroke="#8dc3f4" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#blue)"/>
 <path d="M1216 298 H1239" fill="none" stroke="#8dc3f4" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#blue)"/>
 <rect x="42" y="407" width="1516" height="442" rx="20" fill="#132132" stroke="#3c526a" stroke-width="2"/>
 <text x="72" y="447" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" text-anchor="start">02 / STRATA MIXED SPLIT</text>
-<text x="1528" y="447" fill="#bc9aff" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" text-anchor="end">Heterogeneous layer split</text>
+<text x="1528" y="447" fill="#bc9aff" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" text-anchor="end">n × NVIDIA + m × AMD</text>
 <text x="72" y="476" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="400" text-anchor="start">Vanilla execution on both sides; a dedicated CUDA ↔ HIP boundary.</text>
 <rect x="72" y="500" width="326" height="310" rx="18" fill="#182c27" stroke="#53764b" stroke-width="1.8"/>
 <rect x="438" y="490" width="374" height="330" rx="18" fill="#241d39" stroke="#bc9aff" stroke-width="3"/>
@@ -46,10 +47,15 @@
 <text x="872" y="535" fill="#ff898c" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" text-anchor="start">HIP PROCESS</text>
 <text x="625" y="525" fill="#bc9aff" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="700" text-anchor="middle">MIXED SPLIT SEAM</text>
 <text x="625" y="549" fill="#d0bee9" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">Targeted integration boundary</text>
-<rect x="94" y="575" width="282" height="99" rx="13" fill="#20382c" stroke="#a4dc65" stroke-width="1.8"/>
-<text x="235.0" y="597" fill="#a4dc65" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" text-anchor="middle">REUSE VANILLA</text>
-<text x="235.0" y="626" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="middle">NVIDIA GPU</text>
-<text x="235.0" y="648" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="400" text-anchor="middle">Vanilla verifier / prefill</text>
+<rect x="106" y="563" width="270" height="99" rx="13" fill="#1a2e24" stroke="#5f8a45" stroke-width="1.5"/>
+<rect x="100" y="569" width="270" height="99" rx="13" fill="#1c3227" stroke="#7fb054" stroke-width="1.5"/>
+<rect x="94" y="575" width="270" height="99" rx="13" fill="#20382c" stroke="#a4dc65" stroke-width="1.8"/>
+<text x="229.0" y="597" fill="#a4dc65" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" text-anchor="middle">REUSE VANILLA</text>
+<text x="229.0" y="626" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="middle">NVIDIA GPUs 1 … n</text>
+<text x="229.0" y="648" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="400" text-anchor="middle">Vanilla verifier / prefill</text>
+<text x="92" y="712" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" text-anchor="start">Vanilla layer split</text>
+<text x="92" y="732" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" text-anchor="start">across the NVIDIA cards</text>
+<text x="92" y="752" fill="#7f95ab" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="400" text-anchor="start">(n &gt; 1: planned)</text>
 <rect x="461" y="575" width="328" height="99" rx="13" fill="#34274d" stroke="#bc9aff" stroke-width="1.8"/>
 <text x="625.0" y="597" fill="#bc9aff" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" text-anchor="middle">DATA PATH</text>
 <text x="625.0" y="626" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="middle">Shared memfd</text>
@@ -57,28 +63,27 @@
 <rect x="461" y="710" width="328" height="80" rx="13" fill="#34274d" stroke="#bc9aff" stroke-width="1.8"/>
 <text x="625.0" y="746" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="middle">FrontLink</text>
 <text x="625.0" y="771" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">Control protocol</text>
-<rect x="873" y="575" width="200" height="99" rx="13" fill="#392931" stroke="#ff898c" stroke-width="1.8"/>
-<text x="973.0" y="597" fill="#ff898c" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" text-anchor="middle">REUSE VANILLA</text>
-<text x="973.0" y="626" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="middle">AMD GPU 0</text>
-<text x="973.0" y="648" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="400" text-anchor="middle">Vanilla verifier / prefill</text>
-<rect x="1092" y="575" width="200" height="99" rx="13" fill="#392931" stroke="#ff898c" stroke-width="1.8"/>
-<text x="1192.0" y="597" fill="#ff898c" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" text-anchor="middle">REUSE VANILLA</text>
-<text x="1192.0" y="626" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="middle">AMD GPU 1</text>
-<text x="1192.0" y="648" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="400" text-anchor="middle">Vanilla verifier / prefill</text>
+<rect x="885" y="563" width="400" height="99" rx="13" fill="#2e2229" stroke="#9c5b60" stroke-width="1.5"/>
+<rect x="879" y="569" width="400" height="99" rx="13" fill="#33252d" stroke="#cc7276" stroke-width="1.5"/>
+<rect x="873" y="575" width="400" height="99" rx="13" fill="#392931" stroke="#ff898c" stroke-width="1.8"/>
+<text x="1073.0" y="597" fill="#ff898c" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" text-anchor="middle">REUSE VANILLA</text>
+<text x="1073.0" y="626" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="middle">AMD GPUs 1 … m</text>
+<text x="1073.0" y="648" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="400" text-anchor="middle">Vanilla verifier / prefill</text>
+<text x="873" y="705" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" text-anchor="start">Vanilla layer split</text>
+<text x="873" y="725" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" text-anchor="start">across the AMD cards</text>
 <rect x="1311" y="575" width="196" height="99" rx="13" fill="#1a2c40" stroke="#6b96bd" stroke-width="1.8"/>
 <text x="1409.0" y="597" fill="#6b96bd" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" text-anchor="middle">REUSE VANILLA</text>
 <text x="1409.0" y="626" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="middle">Output head</text>
-<text x="1409.0" y="648" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="400" text-anchor="middle">Final logits</text>
+<text x="1409.0" y="648" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="400" text-anchor="middle">on the last AMD GPU</text>
 <rect x="1092" y="710" width="415" height="80" rx="13" fill="#1a2c40" stroke="#6b96bd" stroke-width="1.8"/>
 <text x="1299.5" y="746" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="middle">Generation loop</text>
 <text x="1299.5" y="771" fill="#a4bbd0" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">Vanilla Strata</text>
-<path d="M376 624 H457" fill="none" stroke="#bc9aff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#purple)"/>
+<path d="M364 624 H457" fill="none" stroke="#bc9aff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#purple)"/>
 <path d="M789 624 H869" fill="none" stroke="#bc9aff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#purple)"/>
-<path d="M1075 624 H1088" fill="none" stroke="#ff898c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#red)"/>
-<path d="M1294 624 H1307" fill="none" stroke="#ff898c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#red)"/>
+<path d="M1287 624 H1307" fill="none" stroke="#ff898c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#red)"/>
 <path d="M1409 674 V706" fill="none" stroke="#8dc3f4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#blue)"/>
-<path d="M235 678 V750 H457" fill="none" stroke="#bc9aff" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 7" marker-start="url(#purple)" marker-end="url(#purple)"/>
-<path d="M793 750 H1088" fill="none" stroke="#bc9aff" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 7" marker-start="url(#purple)" marker-end="url(#purple)"/>
+<path d="M330 678 V780 H457" fill="none" stroke="#bc9aff" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 7" marker-start="url(#purple)" marker-end="url(#purple)"/>
+<path d="M793 780 H1088" fill="none" stroke="#bc9aff" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 7" marker-start="url(#purple)" marker-end="url(#purple)"/>
 <rect x="42" y="870" width="1516" height="62" rx="15" fill="#132132" stroke="#3c526a" stroke-width="1.6"/>
 <text x="70" y="908" fill="#25cdb5" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" text-anchor="start">DESIGN PRINCIPLE</text>
 <text x="266" y="909" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="700" text-anchor="start">Keep Strata vanilla wherever possible. Make the seam small, smart and fast.</text>

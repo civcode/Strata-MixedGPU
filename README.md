@@ -18,7 +18,7 @@ A language model is a stack of layers, and every word passes through all of them
 layers over several cards of one make. The mixed split lets the stack cross from an NVIDIA card to AMD cards: the
 NVIDIA card computes the first layers, then hands its intermediate result to the AMD cards, which compute the rest.
 
-![Native split versus mixed split: vanilla Strata passes results between its GPUs through pinned host memory; the mixed split keeps vanilla's work on both sides and connects a CUDA process and a HIP process through shared memory and a small control protocol](docs/media/mixedgpu-seam.svg)
+![Native split versus mixed split: vanilla Strata passes results between its GPUs through pinned host memory; the mixed split keeps vanilla's work on both sides, a CUDA process on the NVIDIA cards and a HIP process on the AMD cards, each with vanilla's layer split across its cards, connected through shared memory and a small control protocol](docs/media/mixedgpu-seam.svg)
 
 The work on each card is Strata's own, unchanged. What is new is the connection in the middle: a shared piece of
 memory that both sides can read and write, and a small set of messages that keeps them in step. **Keep Strata vanilla

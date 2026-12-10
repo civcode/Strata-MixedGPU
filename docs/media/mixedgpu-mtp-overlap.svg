@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="688" viewBox="0 0 1200 688" role="img" aria-labelledby="title desc" font-family="Arial, Helvetica, sans-serif">
-<title id="title">Overlapping speculative decoding (MTP)</title><desc id="desc">The vanilla generation loop starts window 1 and then starts window 2 on NVIDIA before AMD finishes verifying window 1, assuming all of window 1 is accepted. Shared memory passes intermediate results. If the assumption is right, keep window 2 and commit window 1. Otherwise discard the speculative window 2 state and commit only the actual accepted count of window 1. Timing is illustrative, not measured.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="712" viewBox="0 0 1200 712" role="img" aria-labelledby="title desc" font-family="Arial, Helvetica, sans-serif">
+<title id="title">Overlapping speculative decoding (MTP)</title><desc id="desc">The vanilla generation loop starts window 1 and then starts window 2 on NVIDIA before AMD finishes verifying window 1, assuming all of window 1 is accepted. Shared memory passes intermediate results. If the assumption is right, keep window 2 and commit window 1. Otherwise discard the speculative window 2 state and commit only the actual accepted count of window 1. Timing is illustrative, not measured. The early start also covers the layers of the first AMD stage; the last AMD stage runs the check and the output head.</desc>
 <defs>
 <marker id="gold" markerWidth="10" markerHeight="10" refX="8" refY="4" viewBox="0 0 10 8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L9 4 L0 8 Z" fill="#f5cb77"/></marker>
 <marker id="muted" markerWidth="10" markerHeight="10" refX="8" refY="4" viewBox="0 0 10 8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L9 4 L0 8 Z" fill="#a4bbd0"/></marker>
 <marker id="purple" markerWidth="10" markerHeight="10" refX="8" refY="4" viewBox="0 0 10 8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L9 4 L0 8 Z" fill="#bc9aff"/></marker>
 </defs>
-<rect x="0" y="0" width="1200" height="688" rx="20" fill="#0e1623" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="1200" height="712" rx="20" fill="#0e1623" stroke="none" stroke-width="1.5"/>
 <rect x="32" y="28" width="8" height="75" rx="4" fill="#25cdb5" stroke="none" stroke-width="1.5"/>
 <text x="55" y="47" font-size="17" fill="#25cdb5" font-weight="700" text-anchor="start">STRATA / MIXEDGPU</text>
 <text x="55" y="85" font-size="36" fill="#f1f5fa" font-weight="700" text-anchor="start">MTP overlap</text>
@@ -18,8 +18,8 @@
 <path d="M513 190 V416" fill="none" stroke="#3c526a" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 7"/>
 <path d="M821 190 V416" fill="none" stroke="#3c526a" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 7"/>
 <path d="M1134 190 V416" fill="none" stroke="#3c526a" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 7"/>
-<text x="52" y="228" font-size="20" fill="#a4dc65" font-weight="700" text-anchor="start">NVIDIA GPU</text>
-<text x="52" y="251" font-size="16" fill="#a4bbd0" font-weight="400" text-anchor="start">CUDA · first stage</text>
+<text x="52" y="228" font-size="20" fill="#a4dc65" font-weight="700" text-anchor="start">NVIDIA GPUs</text>
+<text x="52" y="251" font-size="16" fill="#a4bbd0" font-weight="400" text-anchor="start">CUDA · the first layers</text>
 <text x="52" y="302" font-size="20" fill="#bc9aff" font-weight="700" text-anchor="start">Shared memory</text>
 <text x="52" y="325" font-size="16" fill="#a4bbd0" font-weight="400" text-anchor="start">Mixed split seam</text>
 <text x="52" y="371" font-size="20" fill="#ff898c" font-weight="700" text-anchor="start">AMD GPUs</text>
@@ -59,4 +59,5 @@
 <text x="636" y="585" font-size="19" fill="#ff898c" font-weight="700" text-anchor="start">NO  ·  Undo the guess</text>
 <text x="636" y="611" font-size="17" fill="#f1f5fa" font-weight="400" text-anchor="start">Roll back window 2; commit the actual accepted tokens.</text>
 <text x="32" y="665" font-size="15" fill="#a4bbd0" font-weight="400" text-anchor="start">Window = a batch of predicted tokens. Dashed blocks are speculative. Timing is illustrative, not measured.</text>
+<text x="32" y="689" font-size="15" fill="#a4bbd0" font-weight="400" text-anchor="start">The early start also covers the first AMD stage's layers; the last AMD stage runs the check and the output head.</text>
 </svg>

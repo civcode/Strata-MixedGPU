@@ -36,17 +36,17 @@ flowchart TB
         V0["GPU 0<br/>Verifier / Prefill"]
         VB["Mapped Pinned<br/>Host Memory"]
         V1["GPU 1<br/>Verifier / Prefill"]
-        V2["GPU 2<br/>Verifier / Prefill"]
-        VH["Output Head"]
+        VB2["Mapped Pinned<br/>Host Memory"]
+        V2["GPU 2<br/>Verifier / Prefill<br/>+ Output Head"]
 
-        V0 ==> VB ==> V1 ==> V2 --> VH
+        V0 ==> VB ==> V1 ==> VB2 ==> V2
     end
 
-    subgraph MIXED["Strata Mixed Split — Heterogeneous Layer Split"]
+    subgraph MIXED["Strata Mixed Split — n × NVIDIA + m × AMD"]
         direction LR
 
         subgraph CPROC["CUDA Process"]
-            C0["NVIDIA GPU<br/>Vanilla Verifier / Prefill"]
+            C0["NVIDIA GPUs 1 … n<br/>Vanilla Verifier / Prefill<br/>(n > 1: planned)"]
         end
 
         subgraph SEAM["Mixed Split Seam"]
@@ -55,12 +55,12 @@ flowchart TB
         end
 
         subgraph HPROC["HIP Process"]
-            H0["AMD GPU 0<br/>Vanilla Verifier / Prefill"]
-            H1["AMD GPU 1<br/>Vanilla Verifier / Prefill"]
-            HH["Output Head"]
+            H0["AMD GPU 1<br/>Vanilla Verifier / Prefill"]
+            H1["AMD GPU m<br/>Vanilla Verifier / Prefill"]
+            HH["Output Head<br/>on the last AMD GPU"]
             HOST["Vanilla Generation Loop"]
 
-            H0 ==> H1 --> HH
+            H0 ==>|"vanilla layer split"| H1 --> HH
             HH --> HOST
         end
 
@@ -77,11 +77,11 @@ flowchart TB
     classDef hip fill:#fee2e2,stroke:#dc2626,color:#450a0a
     classDef memory fill:#fef3c7,stroke:#d97706,color:#78350f
 
-    class V0,V1,V2,VH,HH,HOST vanilla
+    class V0,V1,V2,HH,HOST vanilla
     class C0 cuda
     class H0,H1 hip
     class ML mixed
-    class VB,MB memory
+    class VB,VB2,MB memory
 ```
 
 The HIP process is the host: it runs vanilla's generation loop, output head, sampler, MTP drafter, prompt and
