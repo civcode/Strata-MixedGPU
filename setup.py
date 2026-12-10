@@ -5372,6 +5372,7 @@ def mixed_split_ask_gguf_dir(a, fam: dict, model: str, models_dir: Path) -> Path
         return None
     names = [model_file(fam, model, i) for i in range(1, model_shards(fam, model) + 1)]
     gb = MODELS.get(model, {}).get("download_gb")
+    say()
     say(f"  The model files are not in {models_dir}.")
     say(f"  If you already have them ({', '.join(names)}), enter the folder they are in,")
     say(f"  for example {Path.home() / 'models' / model} - or press Enter to download them"
