@@ -61,9 +61,9 @@ daily coding-agent use for two weeks (up to 2026-12-10) without a failure.
 
 ## Workload
 
-The pi coding agent working on real code: up to 256K tokens of context,
-compaction at 92% of it, several compactions per long session, and an extension that prunes old tool calls. Speed depends strongly on the task:
-thinking, answering and writing tool calls run at different speeds, and each session mixes them differently.
+The pi coding agent working on real code: up to 256K tokens of context, compaction at 92% of it, several compactions
+per long session, and an extension that prunes old tool calls. Speed depends strongly on the task: thinking, answering
+and writing tool calls run at different speeds, and each session mixes them differently.
 
 ## Results
 
