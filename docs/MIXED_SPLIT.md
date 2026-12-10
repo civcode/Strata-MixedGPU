@@ -17,11 +17,16 @@ the NVIDIA card's VRAM and compute to work on the same model instead of leaving 
 ## Tested setup
 
 Everything here has been tested on **one machine only**. Other cards, drivers or models may work, or may not.
+The full description of that machine, its daily configuration and its results: **[TEST_SETUP.md](TEST_SETUP.md)**.
+The NVIDIA card sits on a narrow link (PCIe 4.0 x4 over OCuLink); no wider link was tried, so results there may differ.
 
 | | |
 | --- | --- |
-| NVIDIA | GeForce RTX 4070 Ti SUPER, 16 GB (sm_89); driver 580; CUDA toolkit 13.0 |
-| AMD | 2× Radeon AI PRO R9700, 32 GB each (gfx1201); ROCm 10.1 |
+| NVIDIA | ASUS GeForce RTX 4070 Ti SUPER, 16 GB (sm_89), connected over OCuLink from the first M.2 slot (PCIe 4.0 x4); driver 580; CUDA toolkit 13.0 |
+| AMD | 2× Gigabyte Radeon AI PRO R9700, 32 GB each (gfx1201), each on PCIe 5.0 x8; ROCm 10.1 |
+| CPU | AMD Ryzen 9 9950X (16 cores) |
+| Mainboard | ASUS ProArt X870E-Creator WiFi, BIOS 2503 |
+| Memory | 64 GB DDR5-5600 (Crucial, 2× 32 GB, CT2K32G56C46U5) |
 | System | Ubuntu 24.04, Linux 7.0, 16 GB swap |
 | Model | Qwen3.8-Flash-Next, IQ3_XXS (main testing) and Q2_0 |
 | Workload | a coding agent: 256K context, several compactions per session, tool-call pruning |
@@ -32,21 +37,27 @@ All figures are decode speed (tokens per second, generated tokens only) on the t
 
 | Setup | Workload | Decode tok/s |
 | --- | --- | ---: |
-| Mixed split | one untraced replay of a recorded 106-request coding-agent session | 129.69 |
-| HIP only, 2× R9700 | one untraced replay of the same session | 123.50 |
+| Mixed split | replay of a recorded 106-request coding-agent session, `--spec 4 --mtp-max-t 2`, text only, 1 run | 129.7 |
+| HIP only, 2× R9700, same options without the front stage | the same replay, 1 run | 123.5 |
+| Mixed split, the config below (`--spec 5`) | best live 15-minute agent session ([details](TEST_SETUP.md#results)) | 146 |
+| HIP only, 2× R9700 | the developer's own live sessions | ~120 (median) |
 
-These are single runs, not a measured spread or a reliable speed comparison. A second mixed run was stopped after
-non-finite logits; the second HIP run was not started. The recording supplies the same prompts, but generated token
-counts can differ. The runs used text only; the engine's settings were the same except for the front-stage options.
+The first two rows are the only side-by-side comparison so far: the same recorded requests, the same options, one run
+each, so they show no spread yet. On it, the mixed split was about 5% faster. The live figures come from different
+sessions and are not comparable with each other or with the replays; live sessions alone vary by about ±7%.
 
-Settings used (the engine options in the model's run config):
+Settings: the developer's own config, in daily agent use for two weeks without failures. It is published with
+placeholders for the paths as [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json).
+The options that matter for speed:
 
 ```text
---spec 4 --mtp-max-t 2 --mtp-window 16384 --pipeline-windows 2
---front-layers 15 --front-arg --vram-reserve-mib --front-arg 450
+--spec 5 --mtp-max-t 2 --spec-min-p 0.5 --mtp-window 16384 --pipeline-windows 2
+--vram-reserve-mib 700 --front-layers 15 --front-arg --vram-reserve-mib --front-arg 450
 ```
 
-and `"layer_split": "auto"` for the AMD cards.
+with `"layer_split": "auto"` for the AMD cards, `--mmap-experts`, `--kv int8`, a 256K context, and in `"env"`:
+`HSA_ENABLE_SDMA=0`, `STRATA_SPLIT_OVERLAP=1`, `STRATA_PIPELINE_AUTO=0`, `STRATA_MTP_STAGE0=0`,
+`HIP_FORCE_DEV_KERNARG=0`, `GPU_MAX_HW_QUEUES=4`.
 
 ## Before you start: two rules for your system's safety
 
@@ -66,7 +77,7 @@ You need everything vanilla Strata needs for both makes: the NVIDIA driver, and 
 as it does for an NVIDIA engine.
 
 ```sh
-git clone --branch release/mixed-split-preview https://github.com/civcode/Strata-MixedGPU.git
+git clone https://github.com/civcode/Strata-MixedGPU.git
 cd Strata-MixedGPU
 ./setup.sh --setup
 ```
@@ -101,6 +112,70 @@ mixed split: layers 0-14 on the NVIDIA card (CUDA), the rest on the AMD cards (H
 
 The server offers the same OpenAI- and Anthropic-compatible API on localhost as vanilla.
 
+## Run config reference
+
+The mixed split adds **no new keys** to the run config, `strata-<model>.json`. It uses vanilla's keys and three new
+engine options in `"args"`. Setup writes all of this; this section is for reading or editing a config by hand.
+
+**New engine options** (in `"args"`):
+
+| Option | Meaning |
+| --- | --- |
+| `--front-exe PATH` | The CUDA build's `strata` that runs the front stage on the NVIDIA card. An absolute path; setup uses `engine-front/strata`. Its presence turns the mixed split on. |
+| `--front-layers K` | The front stage runs layers 0 to K-1; the AMD cards run the rest. K is 2 or more; 15 on a 16 GB card was tested. |
+| `--front-arg A` | Passes one argument to the front stage; repeat it for each word. Example: `--front-arg --vram-reserve-mib --front-arg 450`. |
+
+How the front stage gets its options: it receives the host's own engine options, minus those that only concern the
+host (`--layer-split`, `--split-device`, `--gpu`, `--mtp`, `--draft`, `--conversation-cache-mib`,
+`--vram-reserve-later-mib`), then every `--front-arg` in order. A `--front-arg` therefore overrides the same option
+given to the host. Useful ones:
+
+| Through `--front-arg` | Meaning |
+| --- | --- |
+| `--vram-reserve-mib N` | The front stage's VRAM reserve. Lower values leave more room for its expert cache (450 tested). |
+| `--gpu N` | Which NVIDIA card, when there are several (setup adds it then). |
+| `--host-core first\|last\|sibling` | The CPU core of the front stage's main thread. With `--pipeline-windows` it defaults to a core away from the host's, which matters for speed. |
+
+**Vanilla keys and options that matter for the mixed split:**
+
+| Key or option | Value | Why |
+| --- | --- | --- |
+| `"backend"` | `"hip"` | The host is the HIP engine. |
+| `"exe"` | the HIP build's `strata` (`engine/strata`) | Built with `STRATA_MIXED_SPLIT`. |
+| `"gpu"` | the AMD cards, for example `[0, 1]` | Two or more. |
+| `"layer_split"` | `"auto"` | Vanilla's planner spreads the remaining layers over the AMD cards. |
+| `"parallel"` | `1` | One request at a time. |
+| `"env"` | `{"HSA_ENABLE_SDMA": "0"}` | Required (safety rule above). |
+| `--mmap-experts` | in `"args"` | The host and the front stage share the experts in RAM instead of loading them twice. |
+| `--pipeline-windows 2` | in `"args"` | Off by default with the mixed split; turn it on explicitly. |
+
+Refused beside the mixed split (the engine stops with a message): `--split-skip-if-fits`, `--batch` / `--slots`,
+`--peer-device`, `--expert-cache-remote`, the DFlash2 drafter. Do not set `--front-stage`: the host passes it to the
+front stage itself.
+
+**Environment variables** (in `"env"`, optional): `STRATA_MIXED_PF_AHEAD=0` turns off pipelined prefill (each prompt
+chunk waits for the previous one); `STRATA_SPLIT_TIMING=1` logs the time spent in the front stage and the link.
+
+A shortened example (paths abbreviated; the full config the developer uses is
+[`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json)):
+
+```json
+{
+ "exe": "~/Strata-MixedGPU/engine/strata",
+ "args": ["--native", ".../Qwen3.8-Flash-Next-IQ3_XXS.gguf", "--max-context", "262144", "--kv", "int8",
+          "--mmap-experts", "--spec", "5", "--mtp-max-t", "2", "--pipeline-windows", "2",
+          "--front-exe", "~/Strata-MixedGPU/engine-front/strata", "--front-layers", "15",
+          "--front-arg", "--vram-reserve-mib", "--front-arg", "450"],
+ "backend": "hip",
+ "gpu": [0, 1],
+ "layer_split": "auto",
+ "parallel": 1,
+ "env": {"HSA_ENABLE_SDMA": "0"}
+}
+```
+
+In a real config the paths are absolute (setup writes them so); `~` and `...` only shorten them here. `--front-exe` in particular must be absolute.
+
 ## Tuning
 
 Your options go into the model's run config, `strata-<model>.json`, under `"args"`, as in vanilla. Setup keeps your own
@@ -111,9 +186,11 @@ options when it runs again.
   than it wants, use fewer layers or a smaller reserve.
 - **The front stage's VRAM reserve** (`--front-arg --vram-reserve-mib --front-arg 450`): lower values give the front
   stage more expert slots. On the test machine, 450 MiB filled all of them.
-- **Speculative windows**: `--spec 4 --mtp-max-t 2` limits the model's own draft (MTP) to 2 tokens and lets drafts
-  copied from earlier text run to 4. `--spec 2` without `--mtp-max-t` is the same setting.
-- `--pipeline-windows 2` is faster than serial windows on the test machine.
+- **Speculative windows**: `--spec 5 --mtp-max-t 2` limits the model's own draft (MTP) to 2 tokens and lets drafts
+  copied from earlier text (repeated code, tool calls) run to 5. Without `--mtp-max-t`, the engine sets the MTP cap to
+  `--spec` and allows copied drafts 2 tokens more, so `--spec 2` alone equals `--spec 4 --mtp-max-t 2`. Each window
+  width costs the front stage a little VRAM; watch its expert-cache line when you go wider.
+- `--pipeline-windows 2` is faster than serial windows on the test machine. It is off by default with the mixed split.
 
 ## Switch it off
 
@@ -131,11 +208,14 @@ split and removes the front stage from the model's config.
 
 ## Known issues
 
-- *Non-finite logits after a conversation restore* at about 107K tokens of context occurred again during a replay.
-  Vanilla's guard reports that affected tokens are not emitted and rereads the prompt. If you see `non-finite logits`
-  in the log, please report it.
-- *A host crash* (19 November) during a long run with swap in use and the AMD driver busy restoring user memory. The
-  cause was not found; it led to the one change to vanilla described below and to the SDMA rule above.
+- **Non-finite logits after a conversation restore, under investigation.** In replays of one recorded agent session,
+  it happened in 2 of 8 mixed-split runs, both times at the same point: right after restoring a cached conversation of
+  106,783 tokens. The other 6 runs passed that point. It has not appeared in the developer's two weeks of live use.
+  Vanilla's guard catches it: the affected tokens are not sent, and the engine re-reads the prompt, which costs time.
+  If you see `non-finite logits` in the log, please report it.
+- *A host crash* (19 November) on an earlier build, before the snapshot hardening this release carries, during a
+  long stress run with swap in use and the AMD driver busy restoring user memory. The cause was not found; it led to
+  that hardening and to the SDMA rule above. Details: [TEST_SETUP.md](TEST_SETUP.md#stability-record).
 - Run-to-run variation of about ±7% in live sessions (see [Performance](#performance)).
 
 ## Reporting a problem
@@ -153,6 +233,7 @@ Please open an issue with the **Mixed split report** form. It asks for:
   the engine compiles to vanilla 0.2.15. `python3 mixed_split/tools/check_off_is_vanilla.py` checks this without a GPU.
   The one exception is a hardening of conversation snapshots on HIP (pinned readback buffers and a checked restore),
   carried as a single labelled commit; see [.ai/HARDENING.md](../.ai/HARDENING.md).
+- **How it works inside:** [ARCHITECTURE.md](ARCHITECTURE.md).
 - **With it on:** [.ai/DIVERGENCE.md](../.ai/DIVERGENCE.md) lists every change and the reason for it, and
   [.ai/SEAM.md](../.ai/SEAM.md) describes the link between the two engines.
 - `setup.py` gains one marked block and a few marked hooks; without answer 3 or `--backend mixed_split` it does what

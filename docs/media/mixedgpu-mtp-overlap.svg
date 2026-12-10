@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="688" viewBox="0 0 1200 688" role="img" aria-labelledby="title desc" font-family="Arial, Helvetica, sans-serif">
+<title id="title">Overlapping speculative decoding (MTP)</title><desc id="desc">The vanilla generation loop starts window 1 and then starts window 2 on NVIDIA before AMD finishes verifying window 1, assuming all of window 1 is accepted. Shared memory passes intermediate results. If the assumption is right, keep window 2 and commit window 1. Otherwise discard the speculative window 2 state and commit only the actual accepted count of window 1. Timing is illustrative, not measured.</desc>
+<defs>
+<marker id="gold" markerWidth="10" markerHeight="10" refX="8" refY="4" viewBox="0 0 10 8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L9 4 L0 8 Z" fill="#f5cb77"/></marker>
+<marker id="muted" markerWidth="10" markerHeight="10" refX="8" refY="4" viewBox="0 0 10 8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L9 4 L0 8 Z" fill="#a4bbd0"/></marker>
+<marker id="purple" markerWidth="10" markerHeight="10" refX="8" refY="4" viewBox="0 0 10 8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L9 4 L0 8 Z" fill="#bc9aff"/></marker>
+</defs>
+<rect x="0" y="0" width="1200" height="688" rx="20" fill="#0e1623" stroke="none" stroke-width="1.5"/>
+<rect x="32" y="28" width="8" height="75" rx="4" fill="#25cdb5" stroke="none" stroke-width="1.5"/>
+<text x="55" y="47" font-size="17" fill="#25cdb5" font-weight="700" text-anchor="start">STRATA / MIXEDGPU</text>
+<text x="55" y="85" font-size="36" fill="#f1f5fa" font-weight="700" text-anchor="start">MTP overlap</text>
+<text x="55" y="112" font-size="18" fill="#a4bbd0" font-weight="400" text-anchor="start">Start the next batch of predicted tokens before the current check finishes.</text>
+<text x="1168" y="47" font-size="16" fill="#a4bbd0" font-weight="700" text-anchor="end">02 / TEXT GENERATION</text>
+<rect x="32" y="140" width="1136" height="337" rx="16" fill="#132132" stroke="#3c526a" stroke-width="2"/>
+<rect x="513" y="176" width="308" height="236" rx="12" fill="#211d36" stroke="#bc9aff" stroke-width="1.8" stroke-dasharray="7 5"/>
+<text x="667" y="166" font-size="15" fill="#bc9aff" font-weight="700" text-anchor="middle">WORK AHEAD WHILE CHECKING</text>
+<path d="M230 190 V416" fill="none" stroke="#3c526a" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 7"/>
+<path d="M513 190 V416" fill="none" stroke="#3c526a" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 7"/>
+<path d="M821 190 V416" fill="none" stroke="#3c526a" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 7"/>
+<path d="M1134 190 V416" fill="none" stroke="#3c526a" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 7"/>
+<text x="52" y="228" font-size="20" fill="#a4dc65" font-weight="700" text-anchor="start">NVIDIA GPU</text>
+<text x="52" y="251" font-size="16" fill="#a4bbd0" font-weight="400" text-anchor="start">CUDA · first stage</text>
+<text x="52" y="302" font-size="20" fill="#bc9aff" font-weight="700" text-anchor="start">Shared memory</text>
+<text x="52" y="325" font-size="16" fill="#a4bbd0" font-weight="400" text-anchor="start">Mixed split seam</text>
+<text x="52" y="371" font-size="20" fill="#ff898c" font-weight="700" text-anchor="start">AMD GPUs</text>
+<text x="52" y="394" font-size="16" fill="#a4bbd0" font-weight="400" text-anchor="start">HIP · verify + output</text>
+<rect x="246" y="202" width="250" height="60" rx="10" fill="#20382c" stroke="#a4dc65" stroke-width="2"/>
+<text x="371.0" y="228" font-size="21" fill="#f1f5fa" font-weight="700" text-anchor="middle">Window 1</text>
+<text x="371.0" y="249" font-size="15" fill="#a4dc65" font-weight="400" text-anchor="middle">Start processing</text>
+<rect x="529" y="202" width="276" height="60" rx="10" fill="#20382c" stroke="#a4dc65" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="667.0" y="228" font-size="21" fill="#f1f5fa" font-weight="700" text-anchor="middle">Window 2</text>
+<text x="667.0" y="249" font-size="15" fill="#a4dc65" font-weight="400" text-anchor="middle">Start early, on a guess</text>
+<rect x="529" y="345" width="276" height="60" rx="10" fill="#392931" stroke="#ff898c" stroke-width="2"/>
+<text x="667.0" y="371" font-size="21" fill="#f1f5fa" font-weight="700" text-anchor="middle">Window 1</text>
+<text x="667.0" y="392" font-size="15" fill="#ff898c" font-weight="400" text-anchor="middle">Check predicted tokens</text>
+<rect x="837" y="345" width="281" height="60" rx="10" fill="#392931" stroke="#ff898c" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="977.5" y="371" font-size="21" fill="#f1f5fa" font-weight="700" text-anchor="middle">Window 2</text>
+<text x="977.5" y="392" font-size="15" fill="#ff898c" font-weight="400" text-anchor="middle">Continue if guess is right</text>
+<path d="M475 264 L497 281" fill="none" stroke="#f5cb77" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#gold)"/>
+<rect x="461" y="286" width="104" height="31" rx="8" fill="#2c291f" stroke="#f5cb77" stroke-width="1.4"/>
+<text x="513" y="307" font-size="15" fill="#f5cb77" font-weight="700" text-anchor="middle">Ready 1</text>
+<path d="M529 319 L549 342" fill="none" stroke="#f5cb77" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#gold)"/>
+<path d="M783 264 L805 281" fill="none" stroke="#f5cb77" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#gold)"/>
+<rect x="769" y="286" width="104" height="31" rx="8" fill="#2c291f" stroke="#f5cb77" stroke-width="1.4"/>
+<text x="821" y="307" font-size="15" fill="#f5cb77" font-weight="700" text-anchor="middle">Ready 2</text>
+<path d="M837 319 L857 342" fill="none" stroke="#f5cb77" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#gold)"/>
+<path d="M230 435 H1132" fill="none" stroke="#a4bbd0" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#muted)"/>
+<text x="680" y="457" font-size="15" fill="#a4bbd0" font-weight="400" text-anchor="middle">Time →</text>
+<path d="M815 406 V490" fill="none" stroke="#bc9aff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 5" marker-end="url(#purple)"/>
+<rect x="32" y="490" width="1136" height="51" rx="10" fill="#241d39" stroke="#bc9aff" stroke-width="1.7"/>
+<text x="600" y="511" font-size="14" fill="#bc9aff" font-weight="700" text-anchor="middle">VANILLA GENERATION LOOP</text>
+<text x="600" y="531" font-size="19" fill="#f1f5fa" font-weight="700" text-anchor="middle">Were all tokens in window 1 accepted?</text>
+<path d="M600 541 V550 H310 V558" fill="none" stroke="#bc9aff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#purple)"/>
+<path d="M600 541 V550 H890 V558" fill="none" stroke="#bc9aff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#purple)"/>
+<rect x="32" y="561" width="550" height="77" rx="10" fill="#20382c" stroke="#a4dc65" stroke-width="1.5"/>
+<text x="50" y="585" font-size="19" fill="#a4dc65" font-weight="700" text-anchor="start">YES  ·  Keep the head start</text>
+<text x="50" y="611" font-size="18" fill="#f1f5fa" font-weight="400" text-anchor="start">Commit window 1; keep window 2.</text>
+<rect x="618" y="561" width="550" height="77" rx="10" fill="#392931" stroke="#ff898c" stroke-width="1.5"/>
+<text x="636" y="585" font-size="19" fill="#ff898c" font-weight="700" text-anchor="start">NO  ·  Undo the guess</text>
+<text x="636" y="611" font-size="17" fill="#f1f5fa" font-weight="400" text-anchor="start">Roll back window 2; commit the actual accepted tokens.</text>
+<text x="32" y="665" font-size="15" fill="#a4bbd0" font-weight="400" text-anchor="start">Window = a batch of predicted tokens. Dashed blocks are speculative. Timing is illustrative, not measured.</text>
+</svg>
