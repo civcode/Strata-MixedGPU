@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (no open handoff; report 0095 and its follow-up `report-0095-sweep.md` reviewed 2026-12-10).
+Turn holder: **Coding Agent (Tier 2)**, handoff 0096 (clean install from a fresh clone, same-workload comparison). Reports 0095 and `report-0095-sweep.md` reviewed 2026-12-10.
 
 - **Milestone:** public preview on vanilla 0.2.15. Clean history on `release/mixed-split-preview` (carried patch,
   mixed split, `.ai/` record, setup option, user docs), without run data or system details. Next: the clean-install
