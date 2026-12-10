@@ -2,7 +2,7 @@
 """With the mixed split off, the engine sources must be vanilla's, line for line.
 
 Resolves every `#if defined(STRATA_MIXED_SPLIT)` block as false in each file this branch changes outside `mixed_split/`
-and compares the result with the same file at the vanilla reference (default: tag base-0.2.15-pinned-readback, vanilla
+and compares the result with the same file at the vanilla reference (default: the commit 'Carried divergence: HIP pinned snapshot readback ...', vanilla
 0.2.15 plus the one carried divergence of .ai/HARDENING.md; pass c775728 for plain vanilla 0.2.15).  Only the
 form `#if defined(STRATA_MIXED_SPLIT)` with an optional `#else` is handled; anything else is refused.  Needs no GPU
 and no build.
@@ -66,8 +66,21 @@ def resolve_off(macro, path):
     return ''.join(out)
 
 
+CARRIED = '^Carried divergence: HIP pinned snapshot readback'
+
+
+def default_ref():
+    """Vanilla 0.2.15 plus the carried patch: the commit with that subject (found in any full clone, no tag needed)."""
+    out = subprocess.run(['git', '-C', str(REPO), 'log', '-1', '--format=%H', '--grep', CARRIED, 'HEAD'],
+                         text=True, capture_output=True).stdout.strip()
+    if not out:
+        raise SystemExit('the carried-patch commit is not in this history (a shallow clone?): '
+                         'pass a reference, for example c775728 for plain vanilla 0.2.15')
+    return out
+
+
 def main():
-    ref = sys.argv[1] if len(sys.argv) > 1 else 'base-0.2.15-pinned-readback'
+    ref = sys.argv[1] if len(sys.argv) > 1 else default_ref()
     names = subprocess.run(['git', '-C', str(REPO), 'diff', '--name-only', ref, '--', 'src', 'include'],
                            text=True, capture_output=True, check=True).stdout.split()
     bad = 0

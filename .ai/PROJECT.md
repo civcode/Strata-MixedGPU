@@ -21,7 +21,7 @@ stage) and AMD cards (HIP host with vanilla's layer split). Public; users read `
    speculation, prefill, cache, sampling or synchronisation logic.
 3. Builds without the option behave exactly as vanilla; HIP-only is plain vanilla with a native layer split.
 4. One labelled divergence is carried in every build: the HIP pinned snapshot readback (`.ai/HARDENING.md`). "Vanilla"
-   in points 3 and in `check_off_is_vanilla.py` means vanilla 0.2.15 plus that commit: tag `base-0.2.15-pinned-readback`.
+   in points 3 and in `check_off_is_vanilla.py` means vanilla 0.2.15 plus that commit: commit `5481f5cfb` ("Carried divergence: …", the first on top of 0.2.15).
 5. No new config structures: run configs and run scripts keep vanilla's keys and form.
 6. A mixed launch config names exactly two builds of the same commit, one HIP (host), one CUDA (front stage), each
    with its own libraries (`check_launch.py`).

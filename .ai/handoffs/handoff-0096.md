@@ -15,8 +15,8 @@ First rule (`.ai/PROJECT.md`): `HSA_ENABLE_SDMA=0` in every GPU process.
 
 ## Context
 
-- `release/mixed-split-preview` is a clean history on vanilla 0.2.15: the carried patch (tag
-  `base-0.2.15-pinned-readback`), the mixed split, the `.ai/` record, the setup option and the user docs. Its engine
+- `release/mixed-split-preview` is a clean history on vanilla 0.2.15: the carried patch (commit
+  `5481f5cfb`), the mixed split, the `.ai/` record, the setup option and the user docs. Its engine
   sources equal tag `mixed-split-0.2.15-stable-1` (known good, `build-0093-*`).
 - Written by Chat AI and checked only without a GPU (unverified on the machine):
   - `setup.py`, the `MIXED_SPLIT` block: the mixed split is now recognised from `--front-exe` in the run config's

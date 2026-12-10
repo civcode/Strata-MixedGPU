@@ -31,8 +31,8 @@ of the incident stay local (Human User's evidence).
   succeeds. An invalid image is still discarded without telling the front stage, as before the commit.
 - Reference branch `base/vanilla-0.2.15-pinned-readback`: vanilla 0.2.15 (`c775728`) plus this commit alone, with the
   same conflict resolved the same way. `check_off_is_vanilla.py` compares against it by default.
-- In the public history (2026-12-10) this commit is the first one on top of vanilla 0.2.15, tagged
-  `base-0.2.15-pinned-readback`; the reference branch is not published.
+- In the public history (2026-12-10) this commit is the first one on top of vanilla 0.2.15 (`5481f5cfb`, subject
+  "Carried divergence: …"); `check_off_is_vanilla.py` finds it by its subject. The reference branch is not published.
 
 **Checked by Chat AI without a GPU (2026-11-19):**
 - `check_off_is_vanilla.py`: 6 of 6 against the reference.
