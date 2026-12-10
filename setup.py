@@ -5455,7 +5455,7 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     cfg["env"] = {**(cfg.get("env") if isinstance(cfg.get("env"), dict) else {}), "HSA_ENABLE_SDMA": "0"}
     if (cfg.get("parallel") or 1) > 1:
         warn("mixed split: one request at a time (parallel requests are not supported beside it yet)")
-        cfg["parallel"] = 1
+    cfg["parallel"] = 1
     if "qwen3.8" not in str(cfg.get("model_name") or "").lower():
         warn("mixed split: tested with Qwen3.8-Flash-Next only; this model is untested")
 

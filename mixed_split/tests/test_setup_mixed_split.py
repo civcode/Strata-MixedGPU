@@ -99,6 +99,13 @@ class Config(Base):
         self.assertNotIn("mixed_split", cfg)                           # no key of its own: vanilla's keys only
         self.assertNotIn("--front-arg", a)                             # one NVIDIA card: no --gpu for the front stage
 
+    def test_fresh_config_writes_parallel_one(self):
+        self.pick()
+        cfg = production_cfg()
+        del cfg["parallel"]
+        setup.mixed_split_config(cfg)
+        self.assertEqual(cfg["parallel"], 1)
+
     def test_a_later_run_keeps_it_once(self):
         self.pick()
         cfg = production_cfg()

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Reject launch configurations whose executables or libraries mix builds."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -56,6 +57,28 @@ def build_rocm_lib(build):
     return str(root / 'lib') if root else None
 
 
+def installed_build(exe, role):
+    """Verify setup's installed executable against its local build and source hash."""
+    names = {'host': ('engine', 'build-hip'), 'front': ('engine-front', 'build-front-cuda')}
+    if role not in names or exe.parent != REPO / names[role][0]:
+        return None
+    build = REPO / names[role][1]
+    original, meta_file = build / exe.name, exe.parent / 'BUILD.json'
+    if not (build / 'CMakeCache.txt').is_file() or not original.is_file() or not meta_file.is_file():
+        fail(f'{role}: setup build or BUILD.json missing')
+    sys.path.insert(0, str(REPO))
+    import setup
+    meta = json.loads(meta_file.read_text())
+    if meta.get('src') != setup.source_hash(setup.ENGINE_SOURCES + setup.MIXED_SOURCES):
+        fail(f'{role}: setup build source hash is stale')
+    def digest(path):
+        with path.open('rb') as f:
+            return hashlib.file_digest(f, 'sha256').digest()
+    if digest(exe) != digest(original):
+        fail(f'{role}: installed executable differs from its setup build')
+    return build
+
+
 def check_config(cfg):
     if str((cfg.get('env') or {}).get('HSA_ENABLE_SDMA')) != '0':
         fail('the config\'s "env" must have "HSA_ENABLE_SDMA": "0" (.ai/PROJECT.md, the first rule: SDMA has a known bug '
@@ -92,6 +115,9 @@ def check_config(cfg):
         if not exe.is_file() or not os.access(exe, os.X_OK):
             fail(f'{role}: executable not found or not executable: {exe}')
         build = next((d for d in exe.parents if (d / 'CMakeCache.txt').is_file()), None)
+        installed = build is None
+        if installed:
+            build = installed_build(exe, role)
         if build is None:
             fail(f'{role}: no enclosing CMake build: {exe}')
         cache = (build / 'CMakeCache.txt').read_text().splitlines()
@@ -100,9 +126,9 @@ def check_config(cfg):
         if home != REPO and not (role.startswith('vision.') and home == VISION):
             fail(f'{role}: build is not from this checkout: {build}')
         stamp = build / 'BUILD_COMMIT'
-        if not stamp.is_file():
+        if not installed and not stamp.is_file():
             fail(f'{role}: no BUILD_COMMIT in {build} (write `git rev-parse HEAD` there after a successful build)')
-        built = stamp.read_text().strip()
+        built = head if installed else stamp.read_text().strip()
         if built != head and source_changed(built, head):
             fail(f'{role}: stale build: the sources changed since {built[:12]} ({build})')
         stamps[role] = built
@@ -114,7 +140,7 @@ def check_config(cfg):
         result = subprocess.run(['ldd', str(exe)], env=env, cwd=cwd, text=True, capture_output=True, timeout=20)
         if result.returncode:
             fail(f'{role}: ldd failed: {result.stderr.strip()}')
-        allowed = [build] + [Path(p).resolve() for p in ('/lib', '/lib64', '/lib32', '/libx32')]
+        allowed = [build] + ([exe.parent] if installed else []) + [Path(p).resolve() for p in ('/lib', '/lib64', '/lib32', '/libx32')]
         allowed += [p.resolve() for parent, pattern in ((Path('/opt'), 'rocm*'), (Path('/usr/local'), 'cuda*'), (Path('/usr'), 'lib*')) for p in parent.glob(pattern)]
         for line in result.stdout.splitlines():
             if 'not found' in line:
