@@ -1,185 +1,198 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="apps/host/public/brand/strata-lockup-dark.svg">
-    <img src="apps/host/public/brand/strata-lockup-light.svg" alt="Strata" width="340">
-  </picture>
-</p>
+# Strata-MixedGPU
 
-<h3 align="center">Run powerful AI on your own computer.</h3>
-<p align="center">Chat, code and work with images, locally.</p>
+**One model on NVIDIA and AMD GPUs at the same time, each running its native backend.**
 
-<p align="center">
-  <a href="#models">Models</a> · <a href="#install"><b>Install</b></a> ·
-  <a href="#hardware">Hardware</a> · <a href="#tools">Tools</a> ·
-  <a href="#help">Help</a> · <a href="#support-strata">Support</a>
-</p>
+Strata-MixedGPU is a fork of [Strata](https://github.com/Niko1221/Strata) 0.2.15 by Niko1221 and the Strata
+contributors. It adds the **mixed split**: the first layers of a model run on an NVIDIA card with CUDA, the rest on two
+or more AMD cards with HIP, in one inference server. Everything else is vanilla Strata.
 
-<p align="center">
-  <a href="https://github.com/Niko1221/Strata/releases/latest"><img src="https://img.shields.io/github/v/release/Niko1221/Strata?label=download&color=0ab887" alt="Download Strata"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/Niko1221/Strata" alt="MIT license"></a>
-  <a href="https://github.com/sponsors/Niko1221"><img src="https://img.shields.io/badge/Sponsor-EA4AAA?logo=githubsponsors&logoColor=fff" alt="Sponsor Strata on GitHub Sponsors"></a>
-  <a href="https://buymeacoffee.com/strataengine"><img src="https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?logo=buymeacoffee&logoColor=000" alt="Support Strata on Buy Me a Coffee"></a>
-</p>
+> **Experimental preview.** Linux only, built from source, tested on one machine (RTX 4070 Ti SUPER + 2× Radeon AI PRO
+> R9700, Qwen3.8-Flash-Next). Setup, tested hardware and known issues: **[docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md)**.
 
-<p align="center"><sub><b>English</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.pl.md">Polski</a></sub></p>
+## Native heterogeneous GPU inference
 
-> [!NOTE]
-> **This is Strata-MixedGPU, a fork of [Strata](https://github.com/Niko1221/Strata) 0.2.15.** It adds the
-> **mixed split**: one model on an NVIDIA card and two or more AMD cards together (Linux, built from source,
-> experimental). How to set it up, what was tested and the known issues: **[docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md)**.
-> Everything below is vanilla Strata's README; its download links and badges point to the upstream project.
+Mixed Split extends Strata's existing inference architecture with three core capabilities:
 
-**Free, open source, and yours to run.** Use Strata on your desktop or with your favorite coding tools. No account needed.
+- **Heterogeneous layer splitting.** Distribute a single model across NVIDIA and AMD GPUs using their native CUDA and
+  HIP backends.
+- **Pipelined prefill.** Overlap prompt processing across GPU vendors using shared, double-buffered activation memory.
+- **Pipelined MTP speculative decoding.** Preserve Strata's native speculative decoding pipeline, including
+  overlapping verification windows, distributed session state and speculative rollback.
 
-## Models
+Mixed Split focuses on CUDA/HIP interoperability while reusing vanilla Strata's inference algorithms, GPU kernels and
+generation logic wherever possible.
 
-We recommend **ISTA-DASLab first**, then **Unsloth** and other providers, where a compatible model fits.
+## Vanilla Strata wherever possible
 
-<details>
-<summary><img src="docs/media/models/qwen.svg" width="22" alt="" align="middle"> &nbsp;<b>Qwen3.8-Flash-Next</b></summary>
+Vanilla Strata already splits a model across GPUs of one make. Each GPU runs a stage of layers, and a stage hands its
+activations to the next through **mapped pinned host memory**, with a ready flag the next GPU waits on. The mixed split
+keeps that design and moves one boundary of it between two processes: a CUDA process for the NVIDIA card and the
+ordinary HIP Strata process for the AMD cards. What crosses the boundary is exactly what vanilla already puts in host
+memory between its stages, now in a shared memory mapping that both processes see.
 
-| Provider | Choices |
+```mermaid
+flowchart TB
+
+    subgraph VANILLA["Vanilla Strata — Native Layer Split"]
+        direction LR
+
+        V0["GPU 0<br/>Verifier / Prefill"]
+        VB["Mapped Pinned<br/>Host Memory"]
+        V1["GPU 1<br/>Verifier / Prefill"]
+        V2["GPU 2<br/>Verifier / Prefill"]
+        VH["Output Head"]
+
+        V0 ==> VB ==> V1 ==> V2 --> VH
+    end
+
+    subgraph MIXED["Strata Mixed Split — Heterogeneous Layer Split"]
+        direction LR
+
+        subgraph CPROC["CUDA Process"]
+            C0["NVIDIA GPU<br/>Vanilla Verifier / Prefill"]
+        end
+
+        subgraph SEAM["Mixed Split Seam"]
+            MB["Shared memfd Mapping<br/>Pinned Host Memory"]
+            ML["FrontLink<br/>Control Protocol"]
+        end
+
+        subgraph HPROC["HIP Process"]
+            H0["AMD GPU 0<br/>Vanilla Verifier / Prefill"]
+            H1["AMD GPU 1<br/>Vanilla Verifier / Prefill"]
+            HH["Output Head"]
+            HOST["Vanilla Generation Loop"]
+
+            H0 ==> H1 --> HH
+            HH --> HOST
+        end
+
+        C0 ==> MB ==> H0
+        C0 <-.-> ML
+        ML <-.-> HOST
+    end
+
+    VANILLA ~~~ MIXED
+
+    classDef vanilla fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef mixed fill:#ede9fe,stroke:#7c3aed,color:#3b0764
+    classDef cuda fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef hip fill:#fee2e2,stroke:#dc2626,color:#450a0a
+    classDef memory fill:#fef3c7,stroke:#d97706,color:#78350f
+
+    class V0,V1,V2,VH,HH,HOST vanilla
+    class C0 cuda
+    class H0,H1 hip
+    class ML mixed
+    class VB,MB memory
+```
+
+The HIP process is the host: it runs vanilla's generation loop, output head, sampler, MTP drafter, prompt and
+conversation caches and the serving API, all unchanged. The CUDA process is a **front stage**: a vanilla Strata engine
+started for the first layers only, driven over a small control protocol (FrontLink) instead of the serving API.
+
+| Reused from vanilla Strata, unchanged | Added by the mixed split |
 | --- | --- |
-| **ISTA-DASLab · recommended** | Q2\_0, IQ2\_XS, IQ3\_XXS, IQ3\_S. [Coder: IQ1\_M](docs/MODELS.md#coder) for coding. |
-| **Unsloth** | UD-IQ4\_XS, UD-Q4\_K\_XL, UD-Q5\_K\_XL, UD-Q6\_K\_XL, Q8\_0 |
-| **Gyro · agentionai** | [Gyro-S, Gyro-M](https://huggingface.co/agentionai/Qwen3.8-Flash-Next-Gyro-GGUF). Lower memory use but slower. |
-| **Other options** | [Swift 1.5](docs/MODELS.md#swift-15), [NVFP4](docs/NVFP4.md), [OrcaRouter](docs/ORCA.md) |
+| GPU kernels (CUDA and HIP), weights and expert caches | The front-stage worker process and its launcher |
+| Verifier, prefill, layer-split stages and their hand-off format | A shared memfd region for activations and ready flags |
+| Generation loop, sampling, MTP speculative decoding, pipelined windows | FrontLink: a control protocol for windows, prompt chunks and session operations |
+| Prompt cache, conversation snapshots, parking and restore | Mirroring of session operations on the front stage |
+| Server, OpenAI- and Anthropic-compatible API, setup | `--front-exe` / `--front-layers` options and a setup choice |
 
-[Compare sizes, memory needs and compatibility](docs/MODELS.md).
+In numbers: the seam library is about 1,700 lines (`mixed_split/`). The hooks in vanilla's engine are 1,537 added
+lines in 7 files, none deleted, and every one is inside `#if defined(STRATA_MIXED_SPLIT)`. Built without that option,
+the engine is vanilla 0.2.15; `mixed_split/tools/check_off_is_vanilla.py` checks this without a GPU. The full list
+of changes and the reasons for them: [.ai/DIVERGENCE.md](.ai/DIVERGENCE.md).
 
-</details>
+## Pipelined prefill
 
-<details>
-<summary><img src="docs/media/models/qwen.svg" width="22" alt="" align="middle"> &nbsp;<b>Qwen3.6-35B-A3B</b></summary>
+A long prompt is read in chunks. While the AMD cards process chunk *c*, the NVIDIA card already computes chunk *c+1*
+into the second of two shared row buffers, so the two sides work at the same time. Vanilla's chunk plan is unchanged;
+nothing is read ahead past a checkpoint.
 
-**Unsloth:** UD-Q4_K_XL, UD-Q6_K_XL, Q8_0. These are the currently documented packs for this model.
+```mermaid
+sequenceDiagram
+    participant N as NVIDIA GPU (CUDA process)
+    participant B as Shared rows (buffers A and B)
+    participant A as AMD GPUs (HIP process)
+    N->>B: chunk 1 into buffer A
+    par
+        B->>A: AMD GPUs read chunk 1 from buffer A
+    and
+        N->>B: chunk 2 into buffer B
+    end
+    par
+        B->>A: AMD GPUs read chunk 2 from buffer B
+    and
+        N->>B: chunk 3 into buffer A
+    end
+```
 
-[Model guide and compatibility](docs/QWEN36.md).
+## Pipelined MTP speculative decoding
 
-</details>
+Strata drafts several tokens with the model's own MTP layer and verifies them in one window. With
+`--pipeline-windows 2` it starts the next window before the current one is judged, guessing that all drafts will be
+accepted. The mixed split keeps this: the front stage mirrors the first local stage's two verifiers (one per window
+parity), snapshots its state before each launch, and on a wrong guess restores it and replays the commit with the real
+count. The guessing and rollback logic is vanilla's.
 
-<a id="the-other-sizes"></a>
+```mermaid
+sequenceDiagram
+    participant L as Vanilla generation loop (HIP)
+    participant F as Front stage (NVIDIA)
+    participant H as AMD stages and head
+    L->>F: run window n
+    F->>H: activations and ready flag (shared memory)
+    L->>F: run window n+1 on the guess that n is fully accepted
+    F->>H: activations of window n+1
+    H-->>L: verdict for window n
+    alt guess right
+        L->>F: commit window n, keep window n+1
+    else guess wrong
+        L->>F: roll back window n+1, commit window n with the real count
+    end
+```
 
-Not sure what fits? [Choose a model for your computer](docs/MODELS.md#pick-by-memory).
+Session operations travel the same way: when vanilla snapshots, restores, parks or drops a conversation, the front
+stage does the same for its layers, so long agent sessions with caching and compaction work across both processes.
 
-## Install
+## Performance
 
-<a id="option-a-the-strata-app"></a>
+On the tested machine (RTX 4070 Ti SUPER + 2× R9700, Qwen3.8-Flash-Next IQ3_XXS, a coding-agent workload), the mixed
+split decoded at about 140 to 145 tokens per second, against about 120 for vanilla Strata on the two AMD cards alone.
+These figures come from different sessions; a side-by-side comparison on one recorded workload is in progress and
+will replace them. Details and settings: [docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md#performance).
 
-### Desktop app
+## Quick start
 
-**[Download Strata for Windows, Linux or Mac →](https://github.com/Niko1221/Strata/releases/latest)**
-
-Install the app, choose a model, and start chatting. There is one installer for each system. On first start the app
-downloads the engine for your graphics card. [Help with the installer](docs/INSTALL.md#the-app).
-
-<sub>Files: `Strata-0.2.15-windows-x64-setup.exe` · `Strata-0.2.15-linux-x86_64.AppImage` · `Strata-0.2.15-macos-arm64.dmg`</sub>
-
-<p align="center">
-  <img src="docs/media/app-chat.png" width="900" alt="Strata desktop app with a chat and live code preview side by side">
-  <br><sub>Chat, files and a live preview in one window.</sub>
-</p>
-
-<a id="option-b-the-terminal-one-line"></a>
-
-### Terminal app
-
-Prefer the terminal? Install Strata, then run **`strata launch`**.
-
-<details open>
-<summary><b>Install commands</b></summary>
-
-**Linux / Mac**
+You need Linux, an NVIDIA card, two or more AMD cards, the NVIDIA driver and ROCm.
 
 ```sh
-curl -fsSL --connect-timeout 15 --max-time 120 https://github.com/Niko1221/Strata/releases/latest/download/install.sh -o install.sh && sh install.sh
+git clone https://github.com/civcode/Strata-MixedGPU.git
+cd Strata-MixedGPU
+./setup.sh --setup        # answer 3: both together (mixed split)
 ```
 
-**Windows PowerShell**
+Two rules before your first run: keep `HSA_ENABLE_SDMA=0` (setup writes it; it avoids a known AMD driver fault), and
+stop the server with Ctrl-C, never `kill -9`. Everything else, including tuning and switching it off:
+[docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md).
 
-```powershell
-irm -TimeoutSec 120 https://github.com/Niko1221/Strata/releases/latest/download/install.ps1 | iex
-```
+## Status and feedback
 
-On Windows, open a new terminal afterwards. Then:
+- Tested on one machine. Reports from other NVIDIA + AMD combinations are the most useful thing right now: please use
+  the **Mixed split report** issue form, including "it did not start".
+- Known issues and limits (one request at a time, two or more AMD cards): [docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md#known-issues).
+- Problems that also happen with vanilla Strata belong upstream: [Niko1221/Strata](https://github.com/Niko1221/Strata/issues).
 
-```sh
-strata launch
-```
+## How it was built
 
-Follow the prompts to download and start a model. [Terminal guide](docs/TERMINAL_LAUNCH.md).
+The mixed split was developed with an AI-assisted workflow: a chat AI wrote most of the code, the plans and the
+reviews; a coding agent built, ran and measured it on the test machine; a person set the goals and made the decisions.
+Every handoff and report is kept in [.ai/](.ai/), starting with [.ai/WORKFLOW.md](.ai/WORKFLOW.md).
 
-</details>
+## Vanilla Strata
 
-<p align="center">
-  <img src="docs/media/terminal-monitor.png" width="900" alt="Strata terminal app showing model activity, speed, memory and recent requests">
-  <br><sub>Watch your model and hardware while it runs.</sub>
-</p>
-
-<a id="build-from-source"></a>
-
-[Build from source](docs/SOURCE_INSTALL.md) · [Docker](docs/DOCKER.md) · [Full install guide](docs/INSTALL.md)
-
-<a id="what-you-need"></a>
-
-## Hardware
-
-| Supported hardware | Guide |
-| --- | --- |
-| **NVIDIA GeForce RTX 20 / 30 / 40 / 50 series** | [NVIDIA setup](docs/INSTALL.md#what-you-need) |
-| **AMD Radeon RX 7700 / 7800 / 7900, RX 9060 / 9070, AI PRO R9700** | [AMD setup](docs/AMD_HIP.md) |
-| **AMD Radeon RX 6800 / 6900 · experimental** | [RX 6000 setup](docs/AMD_HIP.md#rdna2-gfx1030) |
-| **Intel Arc · Linux** | [Intel setup](docs/INTEL_ARC.md) |
-| **Apple Silicon · M1 or newer** | [Mac setup](docs/MAC.md) |
-| **AMD Ryzen AI Max · Strix Halo** | [Strix Halo setup](docs/STRIX_HALO.md) |
-| **NVIDIA DGX Spark · Linux** | [DGX Spark setup](docs/DGX_SPARK_LINUX.md) |
-
-<a id="using-it"></a>
-
-## Tools
-
-**Claude Code · Codex CLI · OpenCode · oh-my-pi · pi.dev · Hermes Agent · OpenClaw**, and more through the OpenAI- and Anthropic-compatible APIs.
-
-Run **`strata connect`** to see setup instructions for your tool. [Connection guide](docs/TERMINAL_LAUNCH.md#connect-your-apps-strata-connect).
-
-<a id="guides"></a>
-<a id="how-fast-is-it"></a>
-<a id="how-does-it-work"></a>
-<a id="something-went-wrong"></a>
-
-## Help
-
-[All guides](docs) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Report a bug](https://github.com/Niko1221/Strata/issues/new/choose) ·
-[Benchmarks](docs/COMMUNITY_BENCHMARKS.md) · [How it works](docs/HOW_IT_WORKS.md) · [Contribute](CONTRIBUTING.md)
-
-## Support Strata
-
-**Help keep local AI open to everyone.** A GitHub sponsorship or a coffee helps fund development and testing on more hardware.
-
-<a href="https://github.com/sponsors/Niko1221"><img src="https://img.shields.io/badge/Sponsor_on_GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="GitHub Sponsors: sponsor Strata" height="48"></a>
-<a href="https://buymeacoffee.com/strataengine"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee: support Strata" height="48"></a>
-
-### Loyal supporters
-
-Thank you to everyone who supports Strata.
-
-<!-- supporters:start (one line per public supporter, newest last; copy a line and change the GitHub name in all four places) -->
-<a href="https://github.com/ryan4yin"><img src="https://github.com/ryan4yin.png?size=96" width="48" height="48" alt="ryan4yin" title="ryan4yin"></a>
-<a href="https://github.com/themactep"><img src="https://github.com/themactep.png?size=96" width="48" height="48" alt="themactep" title="themactep"></a>
-<a href="https://github.com/macintog"><img src="https://github.com/macintog.png?size=96" width="48" height="48" alt="macintog" title="macintog"></a>
-<a href="https://github.com/bisonbet"><img src="https://github.com/bisonbet.png?size=96" width="48" height="48" alt="bisonbet" title="bisonbet"></a>
-<a href="https://github.com/vizv"><img src="https://github.com/vizv.png?size=96" width="48" height="48" alt="vizv" title="vizv"></a>
-<a href="https://github.com/kod88vn"><img src="https://github.com/kod88vn.png?size=96" width="48" height="48" alt="kod88vn" title="kod88vn"></a>
-<a href="https://github.com/seoulworker"><img src="https://github.com/seoulworker.png?size=96" width="48" height="48" alt="seoulworker" title="seoulworker"></a>
-<a href="https://github.com/jackyini"><img src="https://github.com/jackyini.png?size=96" width="48" height="48" alt="jackyini" title="jackyini"></a>
-<a href="https://github.com/router0mail"><img src="https://github.com/router0mail.png?size=96" width="48" height="48" alt="router0mail" title="router0mail"></a>
-<!-- supporters:end -->
-
-[MIT license](LICENSE) · [Credits and model licenses](docs/HOW_IT_WORKS.md#credits) · [Privacy](docs/SAFETY.md)
-
-<a id="option-c-let-your-ai-set-it-up"></a>
-
-<sub>For AI tools and automated readers: <a href="AGENTS.md">technical reference</a> · <a href="docs/AI_SETUP.md">setup instructions</a>.</sub>
-
-**Sponsorships, hardware partnerships or collaborations:** [niko.veit@outlook.com](mailto:niko.veit@outlook.com).
-
+Everything Strata itself offers (models, the desktop app, the Terminal, the API, other backends) is described in
+vanilla's README, kept here unchanged as **[README.upstream.md](README.upstream.md)**, and at
+[Niko1221/Strata](https://github.com/Niko1221/Strata). Strata is MIT-licensed; see [LICENSE](LICENSE) for the copyright
+notice of Niko1221 and the Strata contributors.

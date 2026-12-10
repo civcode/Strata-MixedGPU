@@ -1,3 +1,5 @@
+> This is a translation of vanilla Strata's README ([README.upstream.md](README.upstream.md)). This fork, Strata-MixedGPU, is described in [README.md](README.md) and [docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md).
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="apps/host/public/brand/strata-lockup-dark.svg">
