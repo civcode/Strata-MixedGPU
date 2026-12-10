@@ -73,7 +73,9 @@ vanilla's keys only: the mixed split is the engine options `--front-exe` / `--fr
 explicitly). For the mixed split, setup builds as the tested `build-0093-*` was (Human User, 2026-12-10, report 0098): the HIP engine with
 `-DSTRATA_MMQ=ON` (vanilla setup: OFF), and the vision helpers with `tools/vision`'s portable default (vanilla setup: native,
 `-DSTRATA_PORTABLE=OFF`), stamped `vision_portable` so a native helper is rebuilt. Before a download, an interactive mixed-split setup asks for the folder
-with the model files the person already has (used as `--gguf-dir`; Enter, `--yes` and `--check` download as vanilla). Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
+with the model files the person already has (used as `--gguf-dir`; Enter, `--yes` and `--check` download as vanilla). Setup writes `--pipeline-windows 2` for the mixed split unless the config
+sets it. `tools/strata_bench.py` (vanilla) has one marked block: for a config with `--front-exe`, its report names the front stage's
+NVIDIA card and the config's AMD cards (amd-smi), and says "mixed split" in its title and settings line. Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
 results as on vanilla.
 
 ## Refused in mixed mode (the engine says so at start)

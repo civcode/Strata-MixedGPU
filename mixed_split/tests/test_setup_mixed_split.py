@@ -91,6 +91,7 @@ class Config(Base):
         a = cfg["args"]
         self.assertEqual(a[-4:], ["--front-exe", str(setup.FRONT_DIR / setup.EXE), "--front-layers", "15"])
         self.assertIn("--mmap-experts", a)                             # the experts once in RAM, not twice
+        self.assertEqual(a[a.index("--pipeline-windows") + 1], "2")    # pipelined windows, as tested
         self.assertEqual(cfg["env"], {"HSA_ENABLE_SDMA": "0"})
         for refused in ("--split-skip-if-fits", "--batch"):
             self.assertNotIn(refused, a)
@@ -177,6 +178,24 @@ class Config(Base):
             self.assertEqual(setup.mixed_split_files(again), [str(setup.FRONT_DIR / setup.EXE)])
             with mock.patch.object(setup, "home", return_value=Path(d)):
                 self.assertTrue(setup.mixed_split_installed())
+
+
+class PipelineWindows(Base):
+    def test_the_persons_own_value_is_kept(self):
+        self.pick()
+        cfg = production_cfg()                                         # has --pipeline-windows 2 already
+        cfg["args"][cfg["args"].index("--pipeline-windows") + 1] = "0"
+        setup.mixed_split_config(cfg)
+        self.assertEqual(cfg["args"].count("--pipeline-windows"), 1)
+        self.assertEqual(cfg["args"][cfg["args"].index("--pipeline-windows") + 1], "0")
+
+    def test_added_when_missing(self):
+        self.pick()
+        cfg = production_cfg()
+        i = cfg["args"].index("--pipeline-windows")
+        del cfg["args"][i:i + 2]
+        setup.mixed_split_config(cfg)
+        self.assertEqual(cfg["args"][cfg["args"].index("--pipeline-windows") + 1], "2")
 
 
 class FrontOptions(unittest.TestCase):

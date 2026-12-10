@@ -237,7 +237,7 @@ given to the host. Useful ones:
 | `"parallel"` | `1` | One request at a time. |
 | `"env"` | `{"HSA_ENABLE_SDMA": "0"}` | Required (safety rule above). |
 | `--mmap-experts` | in `"args"` | The host and the front stage share the experts in RAM instead of loading them twice. |
-| `--pipeline-windows 2` | in `"args"` | Off by default with the mixed split; turn it on explicitly. |
+| `--pipeline-windows 2` | in `"args"` | Off by default with the mixed split; setup writes it, as in the tested setup. |
 
 Refused beside the mixed split (the engine stops with a message): `--split-skip-if-fits`, `--batch` / `--slots`,
 `--peer-device`, `--expert-cache-remote`, the DFlash2 drafter. Do not set `--front-stage`: the host passes it to the
@@ -280,7 +280,8 @@ options when it runs again.
   copied from earlier text (repeated code, tool calls) run to 5. Without `--mtp-max-t`, the engine sets the MTP cap to
   `--spec` and allows copied drafts 2 tokens more, so `--spec 2` alone equals `--spec 4 --mtp-max-t 2`. Each window
   width costs the front stage a little VRAM; watch its expert-cache line when you go wider.
-- `--pipeline-windows 2` is faster than serial windows on the test machine. It is off by default with the mixed split.
+- `--pipeline-windows 2` is faster than serial windows on the test machine. It is off by default with the mixed split;
+  setup writes it, and keeps a value you set yourself.
 
 ## Switch it off
 
@@ -321,6 +322,11 @@ for:
 - the server log around the problem (`strata-<model>.log`), and any `amdgpu` or `NVRM` lines from `journalctl -k` at
   that time;
 - what you found out about the cause and what you tried.
+
+For a report that it works, or about speed, attach the benchmark report instead: setup offers to run it after an
+install, or run `./bench.sh`. It records the cards, drivers, PCIe links, versions, the commit and the exact engine
+options, and it removes paths and names. It checks speed only, so for a crash or wrong output the logs above are what
+helps.
 
 ## What differs from vanilla
 

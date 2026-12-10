@@ -80,3 +80,9 @@ body:
       label: Server log and kernel lines
       description: The part of strata-<model>.log around the problem, and any amdgpu or NVRM lines from `journalctl -k` at that time
       render: text
+  - type: textarea
+    id: bench
+    attributes:
+      label: Benchmark report (for "works" and speed reports)
+      description: The README.md that `./bench.sh` (or setup's benchmark) writes. It names the cards, drivers, versions and engine options; it does not help with crashes.
+      render: markdown

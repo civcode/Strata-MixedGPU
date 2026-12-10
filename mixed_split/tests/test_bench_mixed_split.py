@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""tools/strata_bench.py's mixed-split report: every card the model runs on.  No GPU.
+
+    python3 mixed_split/tests/test_bench_mixed_split.py
+"""
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT))
+import strata_bench as sb  # noqa: E402
+
+NV = {"name": "NVIDIA GeForce RTX 4070 Ti SUPER", "vram_mib": 16376, "driver": "580.196.07", "pcie": "gen4 x4"}
+AMD = [{"name": "AMD Radeon AI PRO R9700", "vram_mib": 32624, "driver": "6.16.6"},
+       {"name": "AMD Radeon AI PRO R9700", "vram_mib": 32624, "driver": "6.16.6"},
+       {"name": "AMD Radeon Graphics", "vram_mib": 2048, "driver": "6.16.6"}]
+
+
+def cfg(extra=()):
+    return {"backend": "hip", "gpu": [0, 1],
+            "args": ["--native", "/m.gguf", "--front-exe", "/f/strata", "--front-layers", "15", *extra]}
+
+
+class MixedMachine(unittest.TestCase):
+    def test_front_card_and_the_configs_amd_cards(self):
+        with mock.patch.object(sb, "amd_cards_local", return_value=AMD):
+            m = sb.mixed_split_machine(cfg(), {"gpus": [NV]})
+        self.assertEqual(m["names"], [NV["name"], AMD[0]["name"], AMD[1]["name"]])   # not the iGPU
+        self.assertEqual(m["vram_mib"], 16376 + 2 * 32624)
+        self.assertEqual(m["driver"], "NVIDIA 580.196.07; AMD 6.16.6")
+        self.assertEqual(m["used"][0]["card"], NV["name"])
+
+    def test_front_gpu_from_front_arg(self):
+        other = {**NV, "name": "NVIDIA GeForce RTX 3060"}
+        with mock.patch.object(sb, "amd_cards_local", return_value=AMD):
+            m = sb.mixed_split_machine(cfg(["--front-arg", "--gpu", "--front-arg", "1"]), {"gpus": [other, NV]})
+        self.assertEqual(m["names"][0], NV["name"])
+
+    def test_vanilla_config_is_left_to_vanilla(self):
+        self.assertIsNone(sb.mixed_split_machine({"args": ["--native", "/m.gguf"]}, {"gpus": [NV]}))
+        self.assertIsNone(sb.mixed_split_machine(None, {"gpus": [NV]}))
+
+    def test_report_says_mixed_split(self):
+        src = (ROOT / "tools" / "strata_bench.py").read_text(encoding="utf-8")
+        self.assertIn('gpu = "mixed split: " + gpu', src)
+        self.assertIn("(mixed split: CUDA front stage + HIP host)", src)
+
+
+if __name__ == "__main__":
+    unittest.main()

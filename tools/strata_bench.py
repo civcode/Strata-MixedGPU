@@ -681,6 +681,65 @@ def gpu_selection(cfg: dict | None, gpu_arg: str | None = None) -> list[int]:
     return sel
 
 
+# ------------------------------------------------------------------------------------ MIXED_SPLIT (this fork)
+def amd_cards_local() -> list[dict]:
+    """The AMD cards as amd-smi numbers them (name, VRAM, driver), also on a PC that has an NVIDIA card too."""
+    def amd_json(args):
+        try:
+            return json.loads(run_cmd(["amd-smi", "static"] + args + ["--json"]).strip() or "{}").get("gpu_data") or []
+        except ValueError:
+            return []
+    try:
+        bdf = {e.get("gpu"): (e.get("bdf") or "") for e in json.loads(run_cmd(["amd-smi", "list", "--json"]).strip() or "[]")}
+    except ValueError:
+        bdf = {}
+    drv = {e.get("gpu"): ((e.get("driver") or {}).get("version") or "") for e in amd_json(["--driver"])}
+    cards = []
+    for e in amd_json(["--asic"]):
+        name = ((e.get("asic") or {}).get("market_name") or "").strip()
+        vram, link = None, None
+        for dev in Path("/sys/class/drm").glob("card[0-9]*/device"):
+            try:
+                if bdf.get(e.get("gpu")) and os.path.basename(os.path.realpath(dev)).lower() == bdf[e["gpu"]].lower():
+                    vram = int((dev / "mem_info_vram_total").read_text(encoding="utf-8").strip()) >> 20
+                    speed = (dev / "current_link_speed").read_text(encoding="utf-8").strip()
+                    width = (dev / "current_link_width").read_text(encoding="utf-8").strip()
+                    link = f"{speed} x{width}"
+            except (OSError, ValueError):
+                pass
+        d = drv.get(e.get("gpu"), "")
+        cards.append({"name": name or "AMD GPU", "vram_mib": vram, "driver": d if d.upper() not in ("", "N/A") else None,
+                      **({"pcie": link} if link else {})})
+    return cards
+
+
+def mixed_split_machine(cfg: dict | None, local: dict) -> dict | None:
+    """A mixed-split config (--front-exe in its args): the front stage's NVIDIA card and the config's AMD cards, so the
+    report names every card the model runs on.  None for any other config (vanilla's detection then applies)."""
+    args = [str(x) for x in (cfg or {}).get("args") or []]
+    if "--front-exe" not in args:
+        return None
+    nv_index = 0
+    for i in range(len(args) - 3):
+        if args[i] == "--front-arg" and args[i + 1] == "--gpu" and args[i + 2] == "--front-arg":
+            try:
+                nv_index = int(args[i + 3])
+            except ValueError:
+                pass
+    nv = local.get("gpus") or []
+    front = [nv[nv_index]] if 0 <= nv_index < len(nv) else nv[:1]
+    amd = amd_cards_local()
+    sel = cfg.get("gpu")
+    sel = sel if isinstance(sel, list) else [sel] if isinstance(sel, int) else []
+    host = [amd[i] for i in sel if isinstance(i, int) and 0 <= i < len(amd)] or amd
+    used = [{"card": g["name"], **g} for g in front + host]   # the detail lines name their card
+    nv_drv = front[0].get("driver") if front else None
+    amd_drv = next((c.get("driver") for c in host if c.get("driver")), None)
+    return {"used": used, "names": [g["name"] for g in used],
+            "vram_mib": sum(g.get("vram_mib") or 0 for g in used) or None,
+            "driver": "; ".join(x for x in (f"NVIDIA {nv_drv}" if nv_drv else "", f"AMD {amd_drv}" if amd_drv else "") if x) or None}
+
+
 def collect_machine(base: str, key: str, cfg: dict | None, gpu_arg: str | None = None) -> dict:
     status = try_json(base, "/v1/status", key) or {}
     metrics = try_json(base, "/metrics", key, 30) or {}
@@ -715,12 +774,17 @@ def collect_machine(base: str, key: str, cfg: dict | None, gpu_arg: str | None =
         local = {**local, "cuda": None}            # the PC's CUDA belongs to cards the engine did not use
     elif used and used[0].get("vram_mib"):
         vram_mib = sum(g.get("vram_mib") or 0 for g in used)
+    mixed = mixed_split_machine(cfg, local)            # MIXED_SPLIT (this fork): every card, both makes
+    if mixed:
+        used, gpu_names, vram_mib = mixed["used"], mixed["names"], mixed["vram_mib"] or vram_mib
     n_ctx = None
     for d in models.get("data") or []:
         n_ctx = (d.get("meta") or {}).get("n_ctx") or n_ctx
     n_ctx = n_ctx or (props.get("default_generation_settings") or {}).get("n_ctx")
     return {
-        "gpu": gpu_names, "gpu_vram_mib": vram_mib, "gpu_driver": (used[0].get("driver") if used else local.get("rocm_driver")),
+        "gpu": gpu_names, "gpu_vram_mib": vram_mib,
+        "gpu_driver": (mixed["driver"] if mixed else used[0].get("driver") if used else local.get("rocm_driver")),
+        "mixed_split": bool(mixed),
         "gpu_detail": [{k: v for k, v in g.items() if k not in ("name", "vram_mib", "driver")} for g in used] or None,
         "cuda": local.get("cuda"), "engine_build": engine_build(cfg),
         "cpu": static.get("cpu_name") or cpu_name(), "cpu_cores": static.get("cores"),
@@ -901,6 +965,8 @@ def render_readme(res: dict) -> str:
     gpu = " + ".join(mc.get("gpu") or []) or "CPU only"
     vram = f"{mc['gpu_vram_mib'] / 1024:.0f} GiB VRAM" if mc.get("gpu_vram_mib") else "VRAM not read"
     model = (model_label(mc) if mc.get("model") else mc.get("quant")) or "model not read"
+    if mc.get("mixed_split"):                          # MIXED_SPLIT (this fork)
+        gpu = "mixed split: " + gpu
     L = [f"# Community benchmark on {gpu}", "",
          f"Measured on {res['date']} with `tools/strata_bench.py` (suite {SCHEMA}, {p['runs']} runs per test, medians with ranges). "
          f"Speeds are the engine's own timings; first-token times are measured by the client over HTTP. Speed only: no "
@@ -921,7 +987,10 @@ def render_readme(res: dict) -> str:
          "## Model and configuration", "",
          f"- Model and quantization: {model}",
          f"- Context: {mc.get('context') or 'not read'} tokens; parallel slots: {mc.get('parallel_slots') or 1}",
-         f"- Settings: the install's own configuration, unchanged{' (' + mc['config']['backend'] + ' backend)' if mc.get('config', {}).get('backend') else ''}; thinking "
+         f"- Settings: the install's own configuration, unchanged"
+         + (" (mixed split: CUDA front stage + HIP host)" if mc.get("mixed_split")                  # MIXED_SPLIT (this fork)
+            else f"{' (' + mc['config']['backend'] + ' backend)' if mc.get('config', {}).get('backend') else ''}")
+         + "; thinking "
          f"{'on' if p['think'] else 'off'} for the suite; temperature 0", ""]
     if mc.get("launch"):
         L += ["```text", mc["launch"], "```", ""]
