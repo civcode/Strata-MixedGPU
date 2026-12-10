@@ -50,7 +50,7 @@ daily coding-agent use for two weeks (up to 2026-12-10) without a failure.
 | `--front-layers` | 15 | Layers on the NVIDIA card. |
 | `--front-arg --vram-reserve-mib --front-arg` | 450 | The NVIDIA card's VRAM reserve; at 450 MiB its expert cache gets all its slots. |
 | `--vram-reserve-mib` | 700 | The AMD cards' VRAM reserve. |
-| `--pipeline-windows` | 2 | Pipelined speculative windows (off by default with the mixed split). |
+| `--pipeline-windows` | 2 | Pipelined speculative windows: NVIDIA starts the next window while AMD checks the current one. Setup writes 2 with two or more AMD cards, 0 with one. |
 | `--spec` / `--mtp-max-t` | 5 / 2 | Draft windows: the MTP layer drafts up to 2 tokens, copied text up to 5. |
 | `--spec-min-p` | 0.5 | How sure the MTP layer must be to extend a draft by another token. |
 | `--mtp-window` | 16384 | The MTP layer attends to the last 16,384 tokens (vanilla's default: 32,768). |

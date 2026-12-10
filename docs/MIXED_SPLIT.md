@@ -45,9 +45,9 @@ With **one R9700**, three short IQ3_XXS text runs at a 32K context limit gave a 
 MixedGPU (RTX 4070 Ti SUPER + R9700), versus **90 tok/s** on the R9700 alone. Median prompt reading was about
 **1,305 vs 899 tok/s** for a 1,421-token prompt. These are short-run results, not long agent sessions.
 See [report 0099](../.ai/reports/report-0099.md) for the serial-window results. In the follow-up with penalties off,
-**pipelined** decode on the same pair reached a median of **146 vs 138 tok/s** for three short requests (prose, Python
+the experimental **pipelined** decode on the same pair reached a median of **146 vs 138 tok/s** for three short requests (prose, Python
 and counting). It was faster for Python and counting but slower for that prose prompt. See
-[report 0100](../.ai/reports/report-0100.md) for the ranges and the settings.
+[report 0100](../.ai/reports/report-0100.md) for the ranges and the settings. Setup uses serial windows with one AMD card, vanilla's own choice for two stages.
 
 Settings: the developer's own config, in daily agent use for two weeks without failures. It is published with
 placeholders for the paths as [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json).
@@ -247,7 +247,7 @@ given to the host. Useful ones:
 | `"parallel"` | `1` | One request at a time. |
 | `"env"` | `{"HSA_ENABLE_SDMA": "0"}` | Required (safety rule above). |
 | `--mmap-experts` | in `"args"` | The host and the front stage share the experts in RAM instead of loading them twice. |
-| `--pipeline-windows 2` | in `"args"` | Setup adds it unless you pick another value. Use `--pipeline-windows 0` for serial decode; with one AMD card this also keeps all the AMD layers in one stage. |
+| `--pipeline-windows` | in `"args"` | Setup adds `2` with two or more AMD cards and `0` (serial) with one, unless you pick another value. This follows vanilla Strata's own rule: two stages overlap only when the drafter sits on the first card, and with one AMD card it shares the last card. With one AMD card, `0` also keeps all the AMD layers in one stage. |
 
 Refused beside the mixed split (the engine stops with a message): `--split-skip-if-fits`, `--batch` / `--slots`,
 `--peer-device`, `--expert-cache-remote`, the DFlash2 drafter. Do not set `--front-stage`: the host passes it to the
@@ -290,11 +290,12 @@ options when it runs again.
   copied from earlier text (repeated code, tool calls) run to 5. Without `--mtp-max-t`, the engine sets the MTP cap to
   `--spec` and allows copied drafts 2 tokens more, so `--spec 2` alone equals `--spec 4 --mtp-max-t 2`. Each window
   width costs the front stage a little VRAM; watch its expert-cache line when you go wider.
-- `--pipeline-windows 2` lets NVIDIA work on the next decode window while AMD verifies the current one. With one AMD
-  card it costs a second set of window buffers and splits the AMD expert cache in two. That can mean smaller prompt
-  chunks and slower prompt reading. If your workload is slower, try `--pipeline-windows 0`. Prompt chunks can still
-  overlap across NVIDIA and AMD with decode pipelining off.
-- **Experimental on one AMD card:** Add `"STRATA_MIXED_SHARED_PREFILL": "1"` to the run config's `"env"` to use one
+- `--pipeline-windows 2` lets NVIDIA work on the next decode window while AMD verifies the current one. Setup turns it
+  on with two or more AMD cards. **Experimental on one AMD card** (setup writes `0` there): it costs a second set of
+  window buffers and splits the AMD expert cache in two, which can mean smaller prompt chunks and slower prompt
+  reading, and the drafter stays on the busy AMD card. In short tests it was faster for code and counting but slower
+  for prose ([report 0100](../.ai/reports/report-0100.md)). Prompt chunks overlap across NVIDIA and AMD either way.
+- **Experimental on one AMD card, with `--pipeline-windows 2`:** Add `"STRATA_MIXED_SHARED_PREFILL": "1"` to the run config's `"env"` to use one
   loan from the larger cache for both AMD prompt paths with `--mmap-experts`. On the tested RTX 4070 Ti SUPER + R9700
   with IQ3_XXS, this restored prompt speed to within 2% of serial at 1,421 and 20,318 tokens, but the short decode
   suite was 9% slower than serial. It is off by default. See [report 0101](../.ai/reports/report-0101.md).

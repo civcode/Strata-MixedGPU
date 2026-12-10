@@ -145,7 +145,7 @@ class Config(Base):
         self.assertNotIn("env", cfg)
         self.assertNotIn("--front-exe", cfg["args"])
 
-    def test_one_amd_card_defaults_to_pipeline_and_keeps_explicit_zero(self):
+    def test_one_amd_card_defaults_to_serial_and_keeps_explicit_two(self):
         self.pick(gpus="0")
         for gpu in (0, [0]):
             with self.subTest(gpu=gpu):
@@ -159,12 +159,12 @@ class Config(Base):
                 for flag in ("--layer-split", "--split-device"):
                     self.assertNotIn(flag, a)
                 i = a.index("--pipeline-windows")
-                self.assertEqual(a[i + 1], "2")
+                self.assertEqual(a[i + 1], "0")                        # serial: vanilla's rule for two stages
                 self.assertEqual(a[a.index("--conversation-cache-mib") + 1], "512")
                 self.assertEqual(cfg["env"]["HSA_ENABLE_SDMA"], "0")
-                a[i + 1] = "0"
+                a[i + 1] = "2"                                         # overlap, the person's choice, stays
                 setup.mixed_split_config(cfg)
-                self.assertEqual(setup.flag_value(cfg["args"], "--pipeline-windows"), "0")
+                self.assertEqual(setup.flag_value(cfg["args"], "--pipeline-windows"), "2")
 
     def test_vanilla_config_untouched(self):
         setup.MIXED_CHOICE = None

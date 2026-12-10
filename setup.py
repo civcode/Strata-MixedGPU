@@ -5498,8 +5498,9 @@ def mixed_strip(args: list) -> list:
 def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     """The run config of a mixed split (write_setup_config, after the earlier config's keys and the person's options are
     carried over), in vanilla's own keys: the front stage's options in "args", none of the options the engine refuses
-    beside them, --mmap-experts unless the experts are shared another way, --pipeline-windows 2 unless the person set it,
-    "parallel": 1, and "HSA_ENABLE_SDMA": "0" in
+    beside them, --mmap-experts unless the experts are shared another way, --pipeline-windows unless the person set it (2 with
+    two or more AMD cards, 0 with one: vanilla's own rule, two stages overlap only with the drafter on the first card, and
+    with one AMD card the drafter shares the last card with its window), "parallel": 1, and "HSA_ENABLE_SDMA": "0" in
     "env" (SDMA has a known fault in the AMD driver).  This run's choice wins; a run that did not ask keeps the front
     stage of the config it rewrites (`old`); a run that chose one make of card removes it."""
     front = None
@@ -5536,7 +5537,7 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     if "--mmap-experts" not in out and "--shared-expert-arena" not in out:
         out.append("--mmap-experts")                   # else the host and the front stage each load the experts into RAM
     if "--pipeline-windows" not in out:
-        out += ["--pipeline-windows", "2"]
+        out += ["--pipeline-windows", "2" if n_amd > 1 else "0"]
     out += ["--front-exe", str(front["exe"]), "--front-layers", str(front["layers"])]
     for x in front["args"]:
         out += ["--front-arg", str(x)]
