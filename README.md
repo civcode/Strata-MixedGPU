@@ -59,8 +59,19 @@ cd Strata-MixedGPU
 ./setup.sh --setup        # answer 3: both together (mixed split)
 ```
 
-Already have the model, for example from vanilla Strata? Setup finds it and downloads nothing: see
-[using model files you already have](docs/MIXED_SPLIT.md#use-model-files-you-already-have).
+**Already have a Strata install or the model?** Name them, and setup downloads nothing it can find:
+
+```sh
+./setup.sh --setup \
+    --data-dir ~/Strata-data \
+    --gguf-dir ~/models/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/IQ3_XXS
+```
+
+- `--data-dir`: the `Strata-data` folder of your existing Strata install (prepared packs and the MTP draft layer).
+- `--gguf-dir`: the folder with the model's GGUF files, under their original names.
+- ROCm not in `/opt/rocm`? Put `ROCM_PATH=/path/to/rocm` in front of `./setup.sh`.
+
+More on this: [using model files you already have](docs/MIXED_SPLIT.md#use-model-files-you-already-have).
 
 Two rules before your first run: keep `HSA_ENABLE_SDMA=0` (setup writes it; it avoids a known AMD driver fault), and
 stop the server with Ctrl-C, never `kill -9`. Everything else, including tuning and switching it off, is in
