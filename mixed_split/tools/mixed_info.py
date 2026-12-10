@@ -34,8 +34,9 @@ BUILD_KEYS = re.compile(r"^(?P<key>CMAKE_BUILD_TYPE|CMAKE_(HIP|CUDA)_ARCHITECTUR
 LOG_KEEP = re.compile(r"(?i)mixed split|mixedgpu|front stage|layer split|pipeline-windows|two verifiers per stage|"
                       r"decodes serially|expert cache|non-finite|front pipeline host core|shared hand-off|"
                       r"\bERR\b|error|failed|refus|cannot|not supported")
-KERNEL_KEEP = re.compile(r"(?i)amdgpu|NVRM|Xid|gfxhub|GCVM|page fault|Bad page|Oops|BUG:|ring .* timeout|"
-                         r"restore_userptr_worker|svm_range_restore_work|MES")
+KERNEL_KEEP = re.compile(r"(?i)NVRM|Xid|gfxhub|GCVM|page fault|Bad page|Oops|BUG:|ring .* timeout|"
+                         r"amdgpu.*(error|fail|fault|timeout|reset|hang|wedged|lockup)|MES.*(fail|timeout|hang)|"
+                         r"restore_userptr_worker|svm_range_restore_work")
 CONFIG_OPTS = ("--front-layers", "--pipeline-windows", "--spec", "--mtp-max-t", "--spec-min-p", "--mtp-window",
                "--max-context", "--kv", "--kv-resident", "--vram-reserve-mib", "--layer-split", "--split-device",
                "--prefill", "--expert-cache")
@@ -74,6 +75,11 @@ def system_facts() -> dict:
 def gpu_facts() -> dict:
     nv = sb.gpu_info_local()
     nv_cards = [g for g in nv.get("gpus") or [] if "nvidia" in g.get("name", "").lower() or g.get("pcie")]
+    maxgen = sb.run_cmd(["nvidia-smi", "--query-gpu=pcie.link.gen.max,pcie.link.width.max", "--format=csv,noheader,nounits"])
+    for g, ln in zip(nv_cards, [x for x in maxgen.splitlines() if x.strip()]):     # an idle card drops to gen1
+        gen, width = [x.strip() for x in (ln.split(",") + [""])[:2]]
+        if gen.isdigit():
+            g["pcie"] = f"gen{gen} x{width or '?'} (at most; {g.get('pcie', '?')} now)"
     return {"nvidia": [{k: v for k, v in g.items() if k not in ("power_draw_w", "temp_c", "pstate")} for g in nv_cards],
             "cuda_driver_supports": nv.get("cuda"), "amd": sb.amd_cards_local()}
 
@@ -84,7 +90,8 @@ def rocm_facts() -> dict:
     if version is None:
         m = re.search(r"ROCm version:\s*(\S+)", sb.run_cmd(["amd-smi", "version"]))
         version = m.group(1) if m else None
-    return {"ROCm folder": str(root), "which is": str(root.resolve()) if root.exists() else None, "ROCm version": version}
+    real = root.resolve() if root.exists() else None
+    return {"ROCm folder": str(root), **({"which is": str(real)} if real and real != root else {}), "ROCm version": version}
 
 
 def cuda_toolkits() -> list[str]:
@@ -161,14 +168,17 @@ def log_facts(path: Path | None, tail: int = 40) -> dict | None:
     if path is None or not path.is_file():
         return None
     lines = read(path).splitlines()
+    starts_at = [i for i, ln in enumerate(lines) if "engine started:" in ln]
+    starts = len(starts_at)
+    lines = lines[starts_at[-1]:] if starts_at else lines        # the newest server start only
     serial = {}
     for ln in lines:
         m = re.search(r"a request with (.+?) decodes serially", ln)
         if m:
             serial[m.group(1)] = serial.get(m.group(1), 0) + 1
-    starts = sum(1 for ln in lines if "mixed split: front stage started" in ln)
     return {"path": str(path), "lines": len(lines), "server_starts": starts, "serial_decode_notices": serial,
-            "key_lines": [ln for ln in lines if LOG_KEEP.search(ln)][-120:], "last_lines": lines[-tail:]}
+            "key_lines": [ln for ln in lines if LOG_KEEP.search(ln) and "hit rate" not in ln][-120:],
+            "hit_rates": [float(m.group(1)) for m in (re.search(r"decode expert cache hit rate: ([\d.]+)%", ln) for ln in lines) if m], "last_lines": lines[-tail:]}
 
 
 def kernel_facts(limit: int = 60) -> list[str]:
@@ -185,7 +195,7 @@ def git_facts() -> dict:
         except (OSError, subprocess.SubprocessError):
             return None
     return {"commit": g("rev-parse", "--short=10", "HEAD"), "branch": g("rev-parse", "--abbrev-ref", "HEAD"),
-            "describe": g("describe", "--tags", "--always"), "changed_files": len((g("status", "--porcelain") or "").splitlines())}
+            "describe": g("describe", "--tags", "--always"), "changed_files": len((g("status", "--porcelain", "--untracked-files=no") or "").splitlines())}
 
 
 # ------------------------------------------------------------------------------------------------ together
@@ -260,12 +270,15 @@ def render(info: dict) -> str:
                          [f"- {k} = {v}" for k, v in (e.get("cmake") or {}).items()])
     lg = info.get("server_log")
     if lg:
-        L += section("Server log", [f"- {lg['lines']} lines, {lg['server_starts']} MixedGPU starts",
+        L += section("Server log", [f"- {lg['server_starts']} server starts in the log; below: the newest start, {lg['lines']} lines",
                                     f"- serial-decode notices (once per server start and reason): {lg['serial_decode_notices'] or 'none'}",
+                                    f"- decode expert cache hit rate over {len(lg['hit_rates'])} requests: "
+                                    + (f"lowest {min(lg['hit_rates'])}%, median {sorted(lg['hit_rates'])[len(lg['hit_rates']) // 2]}%"
+                                       if lg['hit_rates'] else "none logged"),
                                     "", "Layout, pipeline, caches and errors:", "", "```text", *lg["key_lines"], "```",
                                     "", "Last lines:", "", "```text", *lg["last_lines"], "```"])
     if info.get("kernel") is not None:
-        L += section("Kernel lines (this boot: amdgpu, NVRM and fault patterns)",
+        L += section("Kernel lines (this boot: GPU faults, timeouts, resets and the amdgpu work-queue warnings)",
                      ["```text", *(info["kernel"] or ["(none, or journalctl not readable)"]), "```"])
     return "\n".join(L).rstrip() + "\n"
 
@@ -288,7 +301,8 @@ def bench_section(cfg: dict) -> list[str]:
     lg = info.get("server_log")
     if lg:
         L.append(f"- serial-decode notices: {lg['serial_decode_notices'] or 'none'}")
-        keep = [ln for ln in lg["key_lines"] if re.search(r"(?i)front stage started|layer split|two verifiers|expert cache|"
+        keep = [ln for ln in lg["key_lines"] if re.search(r"(?i)front stage started|layer split: |two verifiers|"
+                                                          r"expert cache \d+ slots|shared hand-off|decodes serially|"
                                                           r"pipeline-windows .* is off|one host GPU", ln)]
         if keep:
             L += ["", "```text", *keep[-20:], "```"]

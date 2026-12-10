@@ -28,3 +28,17 @@ Turn holder: **Chat AI** (report 0101 reviewed 2026-12-10; no open handoff).
 2. **More than one NVIDIA card** (`.ai/design/cuda-side-split.md`), together with 1: the NVIDIA side becomes a real
    pipeline stage there too.
 
+## Fresh-clone run-through (Human User, 2026-12-10, commit 33baffaec)
+
+Setup from a fresh clone with the existing data folder and the model-folder question, then `./bench.sh`:
+- **1 NVIDIA + 2 AMD:** config `"gpu": [0, 1]`, `layer_split auto`, `--pipeline-windows 2`; starts, serves, ends cleanly.
+  Suite at setup's own options (`--spec 4`, not the tuned config): decode 99.2 short / 100.7 agent tok/s, prompt
+  2,556 (4K) / 3,870 (16K) tok/s.
+- **1 NVIDIA + 1 AMD (`--gpu 0`):** config `"gpu": 0`, no layer split, `--pipeline-windows 0`; one AMD stage, 32,768
+  prompt rows; starts, serves, ends cleanly. Decode 98.7 short / 106.2 agent tok/s, prompt 2,256 / 2,791 tok/s.
+- No GPU fault lines in the kernel log. Short-chat decode ranges are wide (one run of 32.8 tok/s in the 1+1 suite).
+- Collector fixes from these reports: the newest server start only, hit rates summarised, the NVIDIA link at its
+  maximum generation (an idle card reads gen1), the AMD link through the card's own switch (the slot's x8, not x16),
+  the in-kernel amdgpu as the driver, kernel lines limited to faults and warnings, setup's installed vision helper
+  accepted by the launch check.
+

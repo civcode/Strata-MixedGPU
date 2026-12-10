@@ -57,8 +57,25 @@ def build_rocm_lib(build):
     return str(root / 'lib') if root else None
 
 
+def file_digest(path):
+    h = hashlib.sha256()
+    with path.open('rb') as f:
+        for block in iter(lambda: f.read(1024 * 1024), b''):
+            h.update(block)
+    return h.digest()
+
+
 def installed_build(exe, role):
     """Verify setup's installed executable against its local build and source hash."""
+    if role.startswith('vision.') and exe.parent == REPO / 'engine':
+        # setup's picture reader: built from tools/vision into build-vision-hip (AMD) or build-vision (CPU), copied from bin/
+        build = REPO / ('build-vision-hip' if 'hip' in exe.name else 'build-vision')
+        original = build / 'bin' / exe.name
+        if not (build / 'CMakeCache.txt').is_file() or not original.is_file():
+            fail(f'{role}: setup build missing: {build}')
+        if file_digest(exe) != file_digest(original):
+            fail(f'{role}: installed executable differs from its setup build')
+        return build
     names = {'host': ('engine', 'build-hip'), 'front': ('engine-front', 'build-front-cuda')}
     if role not in names or exe.parent != REPO / names[role][0]:
         return None
@@ -71,13 +88,7 @@ def installed_build(exe, role):
     meta = json.loads(meta_file.read_text())
     if meta.get('src') != setup.source_hash(setup.ENGINE_SOURCES + setup.MIXED_SOURCES):
         fail(f'{role}: setup build source hash is stale')
-    def digest(path):
-        h = hashlib.sha256()
-        with path.open('rb') as f:
-            for block in iter(lambda: f.read(1024 * 1024), b''):
-                h.update(block)
-        return h.digest()
-    if digest(exe) != digest(original):
+    if file_digest(exe) != file_digest(original):
         fail(f'{role}: installed executable differs from its setup build')
     return build
 

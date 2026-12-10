@@ -48,6 +48,23 @@ class MixedMachine(unittest.TestCase):
         self.assertIn('gpu = "mixed split: " + gpu', src)
         self.assertIn("(mixed split: CUDA front stage + HIP host)", src)
 
+    def test_amd_slot_link_is_the_narrowest_on_the_way_to_the_cpu(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            # root port (x8, gen5) -> the card's own switch (x16) -> the GPU (x16): the slot decides
+            chain = [("pci0000:00", None), ("0000:00:01.1", ("32.0 GT/s PCIe", "8")),
+                     ("0000:01:00.0", ("32.0 GT/s PCIe", "16")), ("0000:02:00.0", ("32.0 GT/s PCIe", "16")),
+                     ("0000:03:00.0", ("32.0 GT/s PCIe", "16"))]
+            node = Path(d)
+            for name, link in chain:
+                node = node / name
+                node.mkdir()
+                if link:
+                    (node / "current_link_speed").write_text(link[0] + "\n")
+                    (node / "current_link_width").write_text(link[1] + "\n")
+            self.assertEqual(sb.amd_slot_link(node), "gen5 x8")
+            self.assertIsNone(sb.amd_slot_link(Path(d) / "pci0000:00"))
+
 
 if __name__ == "__main__":
     unittest.main()

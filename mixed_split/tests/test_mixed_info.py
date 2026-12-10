@@ -18,11 +18,17 @@ CFG = {"exe": "/x/engine/strata", "backend": "hip", "gpu": [0], "parallel": 1, "
        "args": ["--native", "/m/a.gguf", "--spec", "5", "--mmap-experts", "--pipeline-windows", "2",
                 "--front-exe", "/x/engine-front/strata", "--front-layers", "15",
                 "--front-arg", "--vram-reserve-mib", "--front-arg", "450", "--vram-reserve-mib", "700"]}
-LOG = """strata serve: mixed split: front stage started (PID 1, /x/engine-front/strata): layers 0-14 there, 15-... here
+LOG = """[strata] 2026-12-10 21:55:47 engine started: /x/engine/strata --serve --pipeline-windows 2
+strata serve: mixed split: front stage started (PID 1, /x/engine-front/strata): layers 0-14 there, 15-... here
 strata generate: layer split: CUDA0 runs layers 15-16
 strata serve: --pipeline-windows: a request with repetition penalties (penalty_last_n) decodes serially
+strata serve: decode expert cache hit rate: 97.0% (97 hits / 100 lookups)
+[strata] 2026-12-10 22:19:21 engine started: /x/engine/strata --serve --pipeline-windows 0
 strata serve: mixed split: front stage started (PID 2, /x/engine-front/strata): layers 0-14 there, 15-... here
+strata generate: expert cache 13946 slots, 24.21 GiB of VRAM; policy is
 strata serve: --pipeline-windows: a request with repetition penalties (penalty_last_n) decodes serially
+strata serve: decode expert cache hit rate: 99.5% (995 hits / 1000 lookups)
+strata serve: decode expert cache hit rate: 99.8% (998 hits / 1000 lookups)
 strata serve: non-finite logits (#879) in a prompt window at position 5
 """
 
@@ -41,15 +47,18 @@ class Config(unittest.TestCase):
 
 
 class Logs(unittest.TestCase):
-    def test_starts_serial_notices_and_key_lines(self):
+    def test_newest_start_only(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "s.log"
             p.write_text(LOG)
             f = mi.log_facts(p)
         self.assertEqual(f["server_starts"], 2)
-        self.assertEqual(f["serial_decode_notices"], {"repetition penalties (penalty_last_n)": 2})
+        self.assertEqual(f["serial_decode_notices"], {"repetition penalties (penalty_last_n)": 1})
         self.assertTrue(any("non-finite" in ln for ln in f["key_lines"]))
-        self.assertTrue(any("layer split" in ln for ln in f["key_lines"]))
+        self.assertTrue(any("13946 slots" in ln for ln in f["key_lines"]))
+        self.assertFalse(any("layer split" in ln for ln in f["key_lines"]))     # the earlier start's layout is left out
+        self.assertFalse(any("hit rate" in ln for ln in f["key_lines"]))        # summarised instead
+        self.assertEqual(f["hit_rates"], [99.5, 99.8])
 
     def test_missing_log(self):
         self.assertIsNone(mi.log_facts(Path("/no/such.log")))
@@ -90,7 +99,8 @@ class Report(unittest.TestCase):
         self.assertIn("NVIDIA: NVIDIA GeForce RTX 4070 Ti SUPER", text)
         self.assertIn("AMD: AMD Radeon AI PRO R9700", text)
         self.assertIn("launch check: passed", text)
-        self.assertIn("2 MixedGPU starts", text)
+        self.assertIn("2 server starts in the log", text)
+        self.assertIn("lowest 99.5%", text)
 
     def test_redaction_removes_the_home_folder(self):
         red = mi.sb.redactor()

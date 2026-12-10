@@ -682,6 +682,31 @@ def gpu_selection(cfg: dict | None, gpu_arg: str | None = None) -> list[int]:
 
 
 # ------------------------------------------------------------------------------------ MIXED_SPLIT (this fork)
+PCIE_GEN = {2.5: 1, 5.0: 2, 8.0: 3, 16.0: 4, 32.0: 5, 64.0: 6}
+
+
+def amd_slot_link(dev: Path) -> str | None:
+    """The PCIe link a card really has: the slowest and narrowest link on its way to the CPU.  Radeon cards sit behind a
+    switch on the card itself, so the GPU's own link reads x16 at full speed even in an x8 slot (MIXED_SPLIT)."""
+    speeds, widths = [], []
+    for node in [dev, *dev.parents]:
+        try:
+            sp = float((node / "current_link_speed").read_text(encoding="utf-8").split()[0])
+            wd = int((node / "current_link_width").read_text(encoding="utf-8").strip())
+        except (OSError, ValueError, IndexError):
+            if speeds:
+                break                                  # past the root port
+            continue
+        if sp > 0 and wd > 0:
+            speeds.append(sp)
+            widths.append(wd)
+    if not speeds:
+        return None
+    sp = min(speeds)
+    gen = PCIE_GEN.get(sp)
+    return f"{'gen' + str(gen) if gen else str(sp) + ' GT/s'} x{min(widths)}"
+
+
 def amd_cards_local() -> list[dict]:
     """The AMD cards as amd-smi numbers them (name, VRAM, driver), also on a PC that has an NVIDIA card too."""
     def amd_json(args):
@@ -702,13 +727,14 @@ def amd_cards_local() -> list[dict]:
             try:
                 if bdf.get(e.get("gpu")) and os.path.basename(os.path.realpath(dev)).lower() == bdf[e["gpu"]].lower():
                     vram = int((dev / "mem_info_vram_total").read_text(encoding="utf-8").strip()) >> 20
-                    speed = (dev / "current_link_speed").read_text(encoding="utf-8").strip()
-                    width = (dev / "current_link_width").read_text(encoding="utf-8").strip()
-                    link = f"{speed} x{width}"
+                    link = amd_slot_link(Path(os.path.realpath(dev)))
             except (OSError, ValueError):
                 pass
         d = drv.get(e.get("gpu"), "")
-        cards.append({"name": name or "AMD GPU", "vram_mib": vram, "driver": d if d.upper() not in ("", "N/A") else None,
+        if d.upper() in ("", "N/A"):                   # the in-kernel amdgpu has no version of its own
+            d = (Path("/sys/module/amdgpu/version").read_text(encoding="utf-8").strip()
+                 if Path("/sys/module/amdgpu/version").is_file() else "amdgpu in kernel " + platform.release())
+        cards.append({"name": name or "AMD GPU", "vram_mib": vram, "driver": d,
                       **({"pcie": link} if link else {})})
     return cards
 
