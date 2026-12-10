@@ -17,11 +17,15 @@ the NVIDIA card's VRAM and compute to work on the same model instead of leaving 
 ## Tested setup
 
 Everything here has been tested on **one machine only**. Other cards, drivers or models may work, or may not.
+The NVIDIA card sits on a narrow link (PCIe 4.0 x4 over OCuLink); no wider link was tried, so results there may differ.
 
 | | |
 | --- | --- |
-| NVIDIA | GeForce RTX 4070 Ti SUPER, 16 GB (sm_89); driver 580; CUDA toolkit 13.0 |
-| AMD | 2× Radeon AI PRO R9700, 32 GB each (gfx1201); ROCm 10.1 |
+| NVIDIA | ASUS GeForce RTX 4070 Ti SUPER, 16 GB (sm_89), connected over OCuLink from the first M.2 slot (PCIe 4.0 x4); driver 580; CUDA toolkit 13.0 |
+| AMD | 2× Gigabyte Radeon AI PRO R9700, 32 GB each (gfx1201), each on PCIe 5.0 x8; ROCm 10.1 |
+| CPU | AMD Ryzen 9 9950X (16 cores) |
+| Mainboard | ASUS ProArt X870E-Creator WiFi, BIOS 2503 |
+| Memory | 64 GB DDR5-5600 (Crucial, 2× 32 GB, CT2K32G56C46U5) |
 | System | Ubuntu 24.04, Linux 7.0, 16 GB swap |
 | Model | Qwen3.8-Flash-Next, IQ3_XXS (main testing) and Q2_0 |
 | Workload | a coding agent: 256K context, several compactions per session, tool-call pruning |
