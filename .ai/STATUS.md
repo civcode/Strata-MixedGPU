@@ -16,3 +16,15 @@ Turn holder: **Chat AI** (report 0101 reviewed 2026-12-10; no open handoff).
 - **Next (decision for the Human User):** compare on real pi sessions with the phase benchmark: serial, pipelined, and
   pipelined + shared loan on one R9700; the best becomes setup's default for one AMD card. Then the run-through and
   publication. Priority 2 after the release: n NVIDIA + n AMD (`.ai/design/cuda-side-split.md`).
+
+## Backlog: after the first release (Human User, 2026-12-10)
+
+1. **Overlapping decode for one NVIDIA + one AMD card that really pays** (`.ai/design/overlap-1plus1.md`):
+   - **c3:** the front stage as a pipeline stage of its own, the AMD card one stage (no split on one card); a change to
+     vanilla's pipelined loop, which needs the Human User's agreement to the contract change;
+   - **option A** of report 0095 (`.ai/design/drafter-placement.md`): the MTP drafter on the NVIDIA card, about
+     1,500-2,500 lines, link protocol 5, the drafter's state across processes. Vanilla's own rule: a two-stage pipeline
+     pays off only with the drafter on the first stage's card.
+2. **More than one NVIDIA card** (`.ai/design/cuda-side-split.md`), together with 1: the NVIDIA side becomes a real
+   pipeline stage there too.
+

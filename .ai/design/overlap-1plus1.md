@@ -1,5 +1,10 @@
 # One NVIDIA + one AMD card, with overlapping windows
 
+**Status after report 0101 (2026-12-10):** c2b is built and correct, but on one AMD card it splits the bottleneck card
+and keeps the MTP drafter on it, the case vanilla's own default avoids ("with two stages it loses: the drafter's chain
+shares the last card with its window"). Overlap that pays needs **c3 plus option A** (drafter on the NVIDIA card,
+`.ai/design/drafter-placement.md`). Backlog after the first release (`.ai/STATUS.md`).
+
 **Outcome (report 0100):** Implemented **c2b**. When one AMD GPU is visible and setup enables `--pipeline-windows 2`,
 HIP stage 0 runs the first two layers after the seam. A full HIP stage 1 on the same GPU holds the rest. The last cache
 sizes from the same GPU's free VRAM after allocating the first cache and reserving pending buffers for both stages.
