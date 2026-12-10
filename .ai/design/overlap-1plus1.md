@@ -1,5 +1,13 @@
 # One NVIDIA + one AMD card, with overlapping windows
 
+**Update after report 0099 (2026-12-10):** path (b) is built (`single_mixed_host`, commit `3cfcca56e`): one NVIDIA +
+one AMD card works, serial decode windows, pipelined prompt reading. Three short runs on one R9700: MixedGPU 116.1
+against HIP-only 90.3 tok/s decode (+29%), 1304.7 against 898.5 tok/s prompt (+45%). **Vanilla decodes every request
+with repetition penalties serially** (`pl_serial`: "repetition penalties (penalty_last_n)"), also with two AMD cards and
+`--pipeline-windows 2`; an agent client that sends `presence_penalty` (pi, report 0094) never gets pipelined decode
+windows on any card count. Overlapping decode for 1+1 (c2b below) therefore helps only requests without penalties,
+unless penalties are made to work in vanilla's pipelined loop, which is a change to vanilla's speculation code.
+
 Chat AI, 2026-12-10, from reading `src/program/generate.cpp` at `70cff17f` (nothing built or run). Input for the handoff
 after 0099. Requirement (Human User, 2026-12-10): MixedGPU must run with **one CUDA and one HIP card, with overlapping
 windows**, and decode faster than HIP-only on the same AMD card alone.
