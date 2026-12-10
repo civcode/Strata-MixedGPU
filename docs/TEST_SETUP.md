@@ -28,7 +28,7 @@ of a wider link was not measured.
 | System | Ubuntu 24.04, Linux 7.0, 16 GB swap |
 | NVIDIA | driver 580, CUDA toolkit 13.0 |
 | AMD | ROCm 10.1 |
-| Strata | vanilla 0.2.15 with the mixed split (this repository) |
+| Strata | vanilla 0.2.15 with the mixed split, tag `mixed-split-preview-1` of this repository (see the stability record) |
 | Model | Qwen3.8-Flash-Next, GSQ-RCO IQ3_XXS (daily use and most measurements); Q2_0 in earlier tests |
 
 ## Layer placement
@@ -119,7 +119,9 @@ differ from each other by about ±7%, so a single session is an upper reference,
 ## Stability record
 
 - Two weeks of daily use with the configuration above (up to 2026-12-10): no crash, no driver fault, no non-finite
-  logits.
+  logits. **Tested version: tag `mixed-split-preview-1`.** The build used for those two weeks was made during
+  development from engine sources identical to that tag's (`src/`, `include/`, `mixed_split/`, the CMake files); the
+  only difference is two comment lines in the CMake files.
 - During development, with other builds or settings than the above:
   - 19 November: one host crash in a synthetic long-context stress run (214K tokens, swap in use). It ran an earlier
     build, before the snapshot hardening that this release carries, and a different configuration. The cause was not
