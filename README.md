@@ -7,7 +7,8 @@ contributors. It adds the **mixed split**: the first layers of a model run on an
 or more AMD cards with HIP, in one inference server. Everything else is vanilla Strata.
 
 > **Experimental preview.** Linux only, built from source, tested on one machine (RTX 4070 Ti SUPER + 2× Radeon AI PRO
-> R9700, Qwen3.8-Flash-Next). Setup, tested hardware and known issues: **[docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md)**.
+> R9700, Qwen3.8-Flash-Next). Setup and known issues: **[docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md)**; the test machine, its
+> configuration and results: **[docs/TEST_SETUP.md](docs/TEST_SETUP.md)**.
 
 ## Native heterogeneous GPU inference
 

@@ -17,6 +17,7 @@ the NVIDIA card's VRAM and compute to work on the same model instead of leaving 
 ## Tested setup
 
 Everything here has been tested on **one machine only**. Other cards, drivers or models may work, or may not.
+The full description of that machine, its daily configuration and its results: **[TEST_SETUP.md](TEST_SETUP.md)**.
 The NVIDIA card sits on a narrow link (PCIe 4.0 x4 over OCuLink); no wider link was tried, so results there may differ.
 
 | | |

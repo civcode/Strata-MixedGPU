@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="790" viewBox="0 0 1200 790" role="img" aria-labelledby="title desc"><title id="title">Strata MixedGPU workstation hardware topology</title><desc id="desc">AMD Ryzen 9 9950X and 64 GB DDR5 RAM on ASUS ProArt X870E-Creator WiFi. Two Radeon AI PRO R9700 32 GB GPUs each connect via CPU PCIe 5.0 x8, while an RTX 4070 Ti SUPER 16 GB connects via CPU M.2_1 and OCuLink at PCIe 4.0 x4. Total installed discrete VRAM 80 GB across three GPUs.</desc>
+<rect x="0" y="0" width="1200" height="790" rx="22" fill="#0c1421" stroke="none" stroke-width="1"/>
+<rect x="32" y="32" width="8" height="66" rx="4" fill="#27c7a2" stroke="none" stroke-width="1"/>
+<text x="56" y="52" fill="#58d8bc" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" text-anchor="start">STRATA / MIXEDGPU</text>
+<text x="56" y="90" fill="#f3f7fc" font-family="Arial, Helvetica, sans-serif" font-size="35" font-weight="700" text-anchor="start">Workstation hardware topology</text>
+<text x="1168" y="52" fill="#91a7bc" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" text-anchor="end">AM5  /  X870E</text>
+<text x="1168" y="86" fill="#f3f7fc" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" text-anchor="end">3 discrete GPUs</text>
+<rect x="32" y="118" width="1136" height="316" rx="16" fill="#132234" stroke="#40536a" stroke-width="1.5"/>
+<text x="54" y="149" fill="#f0f5fb" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="start">ASUS ProArt X870E-CREATOR WIFI</text>
+<text x="1145" y="149" fill="#a9bdd1" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="600" text-anchor="end">BIOS 2503</text>
+<rect x="60" y="179" width="292" height="98" rx="10" fill="#1b2e43" stroke="#56718e" stroke-width="1.5"/>
+<text x="78" y="203" fill="#9bb2cb" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" text-anchor="start">SYSTEM MEMORY</text>
+<text x="78" y="232" fill="#f0f5fb" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="700" text-anchor="start">64 GB DDR5-5600</text>
+<text x="78" y="254" fill="#bdcde0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="400" text-anchor="start">Crucial 2 × 32 GB</text>
+<text x="78" y="270" fill="#9bb2cb" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="400" text-anchor="start">CT2K32G56C46U5</text>
+<rect x="430" y="179" width="340" height="98" rx="10" fill="#1b2e43" stroke="#6a8bab" stroke-width="1.5"/>
+<text x="600" y="203" fill="#a4bdd4" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" text-anchor="middle">CPU / PCIe ROOT COMPLEX</text>
+<text x="600" y="233" fill="#f0f5fb" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" text-anchor="middle">AMD Ryzen 9 9950X</text>
+<text x="600" y="258" fill="#bdcde0" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="400" text-anchor="middle">16 cores · 32 threads</text>
+<path d="M 352 227 H 430" fill="none" stroke="#9bb2cb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="391" y="215" fill="#b7c8da" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" text-anchor="middle">DDR5</text>
+<path d="M 600 277 V 302 H 230 V 352" fill="none" stroke="#f28585" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 600 302 V 352" fill="none" stroke="#f28585" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="600" cy="302" r="4" fill="#f28585"/>
+<path d="M 770 227 H 970 V 352" fill="none" stroke="#a1dc67" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="414" y="294" fill="#f5a4a4" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" text-anchor="middle">CPU PEG lanes · x8 / x8 split</text>
+<text x="970" y="215" fill="#b7e88f" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" text-anchor="middle">Dedicated CPU x4 link</text>
+<rect x="70" y="352" width="320" height="63" rx="9" fill="#0f1b2b" stroke="#f28585" stroke-width="1.5"/>
+<text x="230" y="376" fill="#eaf1f8" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" text-anchor="middle">PCIEX16(G5)_1</text>
+<text x="230" y="398" fill="#f28585" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="600" text-anchor="middle">PCIe 5.0 ×8</text>
+<rect x="440" y="352" width="320" height="63" rx="9" fill="#0f1b2b" stroke="#f28585" stroke-width="1.5"/>
+<text x="600" y="376" fill="#eaf1f8" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" text-anchor="middle">PCIEX16(G5)_2</text>
+<text x="600" y="398" fill="#f28585" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="600" text-anchor="middle">PCIe 5.0 ×8</text>
+<rect x="810" y="352" width="320" height="63" rx="9" fill="#0f1b2b" stroke="#a1dc67" stroke-width="1.5"/>
+<text x="970" y="376" fill="#eaf1f8" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" text-anchor="middle">M.2_1</text>
+<text x="970" y="398" fill="#a1dc67" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="600" text-anchor="middle">Gen5 ×4-capable slot</text>
+<path d="M 230 415 V 509" fill="none" stroke="#f28585" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="163" y="453" width="134" height="25" rx="5" fill="#0c1421" stroke="none" stroke-width="1"/>
+<text x="230" y="471" fill="#f28585" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" text-anchor="middle">PCIe 5.0 ×8</text>
+<path d="M 600 415 V 509" fill="none" stroke="#f28585" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="533" y="453" width="134" height="25" rx="5" fill="#0c1421" stroke="none" stroke-width="1"/>
+<text x="600" y="471" fill="#f28585" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" text-anchor="middle">PCIe 5.0 ×8</text>
+<path d="M 970 415 V 509" fill="none" stroke="#a1dc67" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="856" y="440" width="228" height="34" rx="8" fill="#203727" stroke="#83c653" stroke-width="1.5"/>
+<text x="970" y="462" fill="#c4f1a4" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" text-anchor="middle">M.2 → OCuLink adapter</text>
+<rect x="900" y="480" width="140" height="21" rx="4" fill="#0c1421" stroke="none" stroke-width="1"/>
+<text x="970" y="496" fill="#a1dc67" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" text-anchor="middle">PCIe 4.0 ×4</text>
+<rect x="70" y="509" width="320" height="136" rx="12" fill="#2b202b" stroke="#f28585" stroke-width="1.5"/>
+<rect x="85" y="524" width="5" height="106" rx="2" fill="#f28585" stroke="none" stroke-width="1"/>
+<text x="102" y="535" fill="#f28585" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" text-anchor="start">GPU 1  /  GIGABYTE / AMD</text>
+<text x="102" y="566" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" text-anchor="start">Radeon AI PRO R9700</text>
+<text x="102" y="602" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" text-anchor="start">32 GB GDDR6</text>
+<text x="102" y="625" fill="#bac9d6" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" text-anchor="start">Onboard PCIe slot</text>
+<rect x="440" y="509" width="320" height="136" rx="12" fill="#2b202b" stroke="#f28585" stroke-width="1.5"/>
+<rect x="455" y="524" width="5" height="106" rx="2" fill="#f28585" stroke="none" stroke-width="1"/>
+<text x="472" y="535" fill="#f28585" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" text-anchor="start">GPU 2  /  GIGABYTE / AMD</text>
+<text x="472" y="566" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" text-anchor="start">Radeon AI PRO R9700</text>
+<text x="472" y="602" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" text-anchor="start">32 GB GDDR6</text>
+<text x="472" y="625" fill="#bac9d6" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" text-anchor="start">Onboard PCIe slot</text>
+<rect x="810" y="509" width="320" height="136" rx="12" fill="#1d3028" stroke="#a1dc67" stroke-width="1.5"/>
+<rect x="825" y="524" width="5" height="106" rx="2" fill="#a1dc67" stroke="none" stroke-width="1"/>
+<text x="842" y="535" fill="#a1dc67" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" text-anchor="start">GPU 3  /  ASUS / NVIDIA</text>
+<text x="842" y="566" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" text-anchor="start">GeForce RTX 4070 Ti SUPER</text>
+<text x="842" y="602" fill="#f1f5fa" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" text-anchor="start">16 GB GDDR6X</text>
+<text x="842" y="625" fill="#bac9d6" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" text-anchor="start">OCuLink connection</text>
+<rect x="32" y="667" width="1136" height="72" rx="12" fill="#142335" stroke="#31465d" stroke-width="1"/>
+<text x="56" y="698" fill="#f4f8fc" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" text-anchor="start">80 GB</text>
+<text x="56" y="721" fill="#a6bace" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" text-anchor="start">TOTAL DISCRETE VRAM</text>
+<text x="437" y="698" fill="#f4f8fc" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" text-anchor="start">64 GB</text>
+<text x="437" y="721" fill="#a6bace" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" text-anchor="start">SYSTEM RAM</text>
+<text x="818" y="698" fill="#f4f8fc" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" text-anchor="start">3 GPUs</text>
+<text x="818" y="721" fill="#a6bace" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" text-anchor="start">2 AMD + 1 NVIDIA</text>
+<path d="M 414 681 V 725 M 795 681 V 725" fill="none" stroke="#34495f" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="32" y="765" fill="#a8b9cb" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="400" text-anchor="start">PCIe link rates as reported · VRAM is aggregate capacity across separate devices, not a unified memory pool.</text>
+</svg>

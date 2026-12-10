@@ -1,0 +1,79 @@
+# Test setup: the developer's workstation
+
+The mixed split was developed and tested on one machine. This page describes that machine, the configuration it
+runs every day, the workload it was tested with and the results. For setting up your own machine, see
+[MIXED_SPLIT.md](MIXED_SPLIT.md).
+
+![Workstation hardware topology: Ryzen 9 9950X, 64 GB DDR5, two Radeon AI PRO R9700 on PCIe 5.0 x8 each, an RTX 4070 Ti SUPER over OCuLink on PCIe 4.0 x4](media/mixedgpu-topology.svg)
+
+## Hardware
+
+| Part | Model | Connection |
+| --- | --- | --- |
+| CPU | AMD Ryzen 9 9950X, 16 cores / 32 threads | |
+| Mainboard | ASUS ProArt X870E-Creator WiFi, BIOS 2503 | |
+| Memory | 64 GB DDR5-5600, Crucial 2× 32 GB (CT2K32G56C46U5) | |
+| GPU 1 | Gigabyte Radeon AI PRO R9700, 32 GB GDDR6 (gfx1201) | PCIEX16(G5)_1, PCIe 5.0 x8 from the CPU |
+| GPU 2 | Gigabyte Radeon AI PRO R9700, 32 GB GDDR6 (gfx1201) | PCIEX16(G5)_2, PCIe 5.0 x8 from the CPU |
+| GPU 3 | ASUS GeForce RTX 4070 Ti SUPER, 16 GB GDDR6X (sm_89) | M.2_1 (CPU lanes) with an M.2-to-OCuLink adapter, PCIe 4.0 x4 |
+
+80 GB of VRAM in total, on three separate devices (not one memory pool). The NVIDIA card sits on the narrowest link
+of the three. What crosses it per draft window is small (the activation rows of the window's tokens), but the effect
+of a wider link was not measured.
+
+## Software
+
+| | |
+| --- | --- |
+| System | Ubuntu 24.04, Linux 7.0, 16 GB swap |
+| NVIDIA | driver 580, CUDA toolkit 13.0 |
+| AMD | ROCm 10.1 |
+| Strata | vanilla 0.2.15 with the mixed split (this repository) |
+| Model | Qwen3.8-Flash-Next, GSQ-RCO IQ3_XXS (daily use and most measurements); Q2_0 in earlier tests |
+
+## Layer placement
+
+| Device | Layers | Role |
+| --- | --- | --- |
+| RTX 4070 Ti SUPER (CUDA process) | 0 – 14 (15 layers) | front stage |
+| 2× R9700 (HIP process) | 15 – 47, split by vanilla's `layer_split: auto` | host: the rest of the layers, output head, MTP drafter, caches, API |
+
+## Configuration
+
+The configuration in daily use is published with placeholders for the paths:
+[`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json). It has been in
+daily coding-agent use for two weeks (up to 2026-12-10) without a failure.
+
+| Setting | Value | What it does |
+| --- | --- | --- |
+| `--front-layers` | 15 | Layers on the NVIDIA card. |
+| `--front-arg --vram-reserve-mib --front-arg` | 450 | The NVIDIA card's VRAM reserve; at 450 MiB its expert cache gets all its slots. |
+| `--vram-reserve-mib` | 700 | The AMD cards' VRAM reserve. |
+| `--pipeline-windows` | 2 | Pipelined speculative windows (off by default with the mixed split). |
+| `--spec` / `--mtp-max-t` | 5 / 2 | Draft windows: the MTP layer drafts up to 2 tokens, copied text up to 5. |
+| `--spec-min-p` | 0.5 | How sure the MTP layer must be to extend a draft by another token. |
+| `--mtp-window` | 16384 | The MTP layer attends to the last 16,384 tokens (vanilla's default: 32,768). |
+| `--max-context`, `--kv` | 262144, int8 | 256K context with an int8 KV cache. |
+| `--expert-cache auto`, `--mmap-experts` | | Experts cached in VRAM, the rest shared from RAM by both processes. |
+| `--vision` | | Image input (GPU encoder on the AMD cards). |
+| `"env"` | `HSA_ENABLE_SDMA=0` | Required: avoids a known AMD driver fault. |
+| | `STRATA_SPLIT_OVERLAP=1`, `STRATA_PIPELINE_AUTO=0`, `STRATA_MTP_STAGE0=0`, `HIP_FORCE_DEV_KERNARG=0`, `GPU_MAX_HW_QUEUES=4` | Strata and ROCm tuning carried over from the HIP-only configuration; `GPU_MAX_HW_QUEUES=4` is ROCm's default. |
+
+## Workload
+
+The pi coding agent working on real code: up to 256K tokens of context,
+compaction at 92% of it, several compactions per long session, and an extension that prunes old tool calls. One such
+session (106 requests) was recorded and is replayed for measurements, so different setups can be compared on exactly
+the same requests.
+
+## Results
+
+<!-- Filled in from report 0097 (same-workload replays) and the developer's own measurements. -->
+
+## Stability record
+
+- Two weeks of daily use with the configuration above (up to 2026-12-10): no crash, no driver fault, no non-finite
+  logits.
+- During development, before that: one host crash (19 November, during a long run with swap in use) and one case of
+  non-finite logits after a conversation restore (24 November, caught by vanilla's guard). Both led to safety rules
+  that this configuration follows; see [MIXED_SPLIT.md](MIXED_SPLIT.md#known-issues).
