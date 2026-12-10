@@ -19,13 +19,13 @@ git fetch origin
 # main holds the release history from before the author rewrite (2026-12-10 17:36, ece4e777b): replace it
 git push --force-with-lease=main:ece4e777b0 origin origin/release/mixed-split-preview:refs/heads/main
 git fetch origin                                                       # main now at the release head
-git tag -a mixed-split-preview-1 origin/main -m "Strata-MixedGPU preview 1 (Strata 0.2.15 + mixed split)"
-git tag -a mixed-split-tested-1plus2 70cff17f8 -m "Engine sources of the build used for two weeks (1 NVIDIA + 2 AMD)"
-git push origin mixed-split-preview-1 mixed-split-tested-1plus2
+git tag -a mixed-split-0.2.15-preview-1 origin/main -m "Strata-MixedGPU preview 1 (Strata 0.2.15 + mixed split)"
+git tag -a mixed-split-0.2.15-tested-1plus2 70cff17f8 -m "Engine sources of the build used for two weeks (1 NVIDIA + 2 AMD)"
+git push origin mixed-split-0.2.15-preview-1 mixed-split-0.2.15-tested-1plus2
 ```
 
 Then on GitHub:
-- **Release:** Releases → Draft a new release → tag `mixed-split-preview-1`, title and text below, tick "Set as a
+- **Release:** Releases → Draft a new release → tag `mixed-split-0.2.15-preview-1`, title and text below, tick "Set as a
   pre-release".
 - **Issues:** Settings → General → Features → Issues on.
 - **About** (the gear beside "About"): the description below, website empty, topics
