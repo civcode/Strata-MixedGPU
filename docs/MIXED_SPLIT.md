@@ -149,6 +149,13 @@ Setup builds both engines with the options of the tested build (below), so most 
 developers, and for anyone who wants the same build without setup. The commands are those of the test machine's
 `build-0093-*`; change the architectures (`gfx1201`, `89`) and the paths for your cards and toolkits.
 
+**Two builds, by design.** The mixed split needs two engines from the same source and the same commit: one built for
+HIP (the host, on the AMD cards) and one built for CUDA (the front stage, on the NVIDIA card). Vanilla Strata compiles
+one GPU backend per build and refuses both in one (`STRATA_ENABLE_CUDA and STRATA_ENABLE_HIP are separate backends`).
+The mixed split keeps it that way: each engine stays an ordinary vanilla build for its own backend, and the two run as
+separate processes connected through shared memory. The HIP engine starts the CUDA one itself (`--front-exe`).
+[ARCHITECTURE.md](ARCHITECTURE.md#two-builds-two-processes) explains why.
+
 ```sh
 export ROCM_PATH=/opt/rocm/core-10.1                    # your ROCm folder
 export HIP_PLATFORM=amd                                  # else hipcc may pick NVIDIA on a PC with CUDA installed

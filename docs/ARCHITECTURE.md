@@ -101,6 +101,28 @@ lines in 7 files, none deleted, and every one is inside `#if defined(STRATA_MIXE
 the engine is vanilla 0.2.15; [`mixed_split/tools/check_off_is_vanilla.py`](../mixed_split/tools/check_off_is_vanilla.py) checks this without a GPU. The full list
 of changes and the reasons for them: [.ai/DIVERGENCE.md](../.ai/DIVERGENCE.md).
 
+## Two builds, two processes
+
+The mixed split runs two engines built from the same source: a HIP build on the AMD cards and a CUDA build on the
+NVIDIA card, each in its own process. This is a design decision, not a limitation to work around later:
+
+- **Vanilla builds one backend at a time.** Strata's CMake refuses `STRATA_ENABLE_CUDA` and `STRATA_ENABLE_HIP`
+  together. The kernels, the graph capture and the memory handling are compiled for one GPU runtime per binary.
+  Putting both into one program would mean changing vanilla's build and engine throughout, which the mixed split
+  avoids on purpose.
+- **Each runtime stays alone in its process.** The CUDA and HIP runtimes, their drivers, streams and memory
+  registrations never share an address space, so neither can disturb the other.
+- **Each side stays vanilla.** The HIP process is the ordinary Strata engine with its generation loop, head, caches
+  and server; the CUDA process is the same engine started for the first layers only. The mixed split adds the link
+  between them, not a second way of running a model.
+- **The seam is where vanilla already has one.** A layer split already hands activations between stages through
+  pinned host memory; between two processes that memory is a shared mapping, and a small control protocol replaces
+  the in-process calls.
+
+The two builds must come from the same commit; `mixed_split/tools/check_launch.py` checks that before a start, and
+setup builds both together. The commands for a manual build are in
+[MIXED_SPLIT.md](MIXED_SPLIT.md#build-by-hand).
+
 ## Pipelined prefill
 
 A long prompt is read in chunks. While the AMD cards process chunk *c*, the NVIDIA card already computes chunk *c+1*
