@@ -31,6 +31,8 @@ of the incident stay local (Human User's evidence).
   succeeds. An invalid image is still discarded without telling the front stage, as before the commit.
 - Reference branch `base/vanilla-0.2.15-pinned-readback`: vanilla 0.2.15 (`c775728`) plus this commit alone, with the
   same conflict resolved the same way. `check_off_is_vanilla.py` compares against it by default.
+- In the public history (2026-12-10) this commit is the first one on top of vanilla 0.2.15, tagged
+  `base-0.2.15-pinned-readback`; the reference branch is not published.
 
 **Checked by Chat AI without a GPU (2026-11-19):**
 - `check_off_is_vanilla.py`: 6 of 6 against the reference.
@@ -40,6 +42,22 @@ of the incident stay local (Human User's evidence).
   option off and on: the same 10 errors as before the commit (defines CMake sets), nothing new.
 - Not checked: the HIP and CUDA builds, the commit's GPU tests (`conversation_readback_test`,
   `conversation_prepare_test`, `conversation_copy_streams_test`), a run.
+
+## The 19 November crash case
+
+The host crashed in a long mixed session at a 214K-token context, while Linux was swapping (about 8 GB written out,
+about 39 GB still available) and the AMD driver kept restoring GPU-mapped host memory. Its signs, in the order they
+appeared (the first three are warnings, recorded; the last two are stop signals in `.ai/PROJECT.md`):
+- kernel: `workqueue: amdgpu_amdkfd_restore_userptr_worker ... hogged CPU` and `svm_range_restore_work ... hogged CPU`;
+- engine: `the graphics driver paused the GPU for N ms ... while Linux moved memory the GPU uses` (up to 23 s);
+- swap use growing during the run;
+- engine: `non-finite logits` after a conversation restore;
+- kernel: `BUG: Bad page map`, an `Oops`, RCU stalls; the boot ended uncleanly.
+
+Response: this carried commit, and `HSA_ENABLE_SDMA=0` for every GPU process. Swap stays on (Human User's decision);
+`HSA_USERPTR_FOR_PAGED_MEM=0` (vanilla's `docs/AMD_HIP.md`) is held in reserve. Since then: one `non-finite logits`
+after a restore at about 107K tokens in the report 0095 queue sweep (caught by vanilla's guard, prompt re-read, no
+kernel fault), and none in the Human User's two weeks of heavy use up to 2026-12-10.
 
 ## Withdrawn on 2026-11-18: the rest
 

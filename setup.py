@@ -5347,7 +5347,7 @@ def mixed_split_pick(a, found, amd_ok) -> None:
         say(f"  Tested: 15 layers on a 16 GB card (Qwen3.8-Flash-Next). Fewer layers leave more of its VRAM for experts.")
         MIXED_LAYERS = int(ask("Layers on the NVIDIA card?", [str(i) for i in range(2, 41)], str(default), a.yes or a.check))
     ok(f"mixed split: layers 0-{MIXED_LAYERS - 1} on {gpu_name(MIXED_FRONT)} (CUDA), the rest on AMD GPUs {a.gpus} (HIP); "
-       "experimental (mixed_split/README.md)")
+       "experimental (docs/MIXED_SPLIT.md)")
 
 
 def mixed_hip_wanted(meta: dict) -> bool:
@@ -9707,7 +9707,7 @@ def main() -> int:
                          "Linux or Windows (chosen by itself when the PC has no NVIDIA card Strata can use), "
                          "sycl = Intel Arc, EXPERIMENTAL: Linux, built from source (docs/INTEL_ARC.md), "
                          "mixed_split = an NVIDIA card and two or more AMD cards sharing one model, EXPERIMENTAL: Linux, "
-                         "built from source (mixed_split/README.md)")
+                         "built from source (docs/MIXED_SPLIT.md)")
     ap.add_argument("--skip-build", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args()
     if getattr(a, "gguf_dir", None):                   # the person's own files: their finish marks go to Strata's marks/, never beside them

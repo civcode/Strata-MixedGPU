@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Vanilla Strata (not the mixed split)
+    url: https://github.com/Niko1221/Strata/issues
+    about: This fork adds the mixed split only. Problems that also happen with vanilla Strata belong upstream.
   - name: Troubleshooting and known issues
     url: https://github.com/Niko1221/Strata/blob/main/docs/TROUBLESHOOTING.md
     about: Symptom-to-fix table for crashes, out of memory, hangs, and port problems.

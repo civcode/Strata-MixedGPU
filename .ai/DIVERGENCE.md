@@ -61,6 +61,18 @@ What `generate.cpp` adds:
   - `--mmap-experts`, or the host's `--shared-expert-arena`;
   - lookup windows capped at the hand-off's rows.
 
+## Setup (`setup.py`, a vanilla Python file)
+
+`./setup.sh` offers the mixed split as answer 3 of its first question (NVIDIA and AMD cards in one PC) and as
+`--backend mixed_split` / `--front-layers K` (`docs/MIXED_SPLIT.md`). The code is one block marked
+`MIXED_SPLIT (this branch)` plus five marked hooks of one or a few lines: the HIP build's `-DSTRATA_MIXED_SPLIT` and
+its build stamp, `write_setup_config`, the start's file check, the flags and the first question. The run config keeps
+vanilla's keys only: the mixed split is the engine options `--front-exe` / `--front-layers` in `"args"`, plus
+`"HSA_ENABLE_SDMA": "0"` in `"env"` and `--mmap-experts`. Without `--backend mixed_split` or answer 3, and with no
+`--front-exe` in a run config, setup does what vanilla does (the HIP build passes `-DSTRATA_MIXED_SPLIT=OFF`
+explicitly). Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
+results as on vanilla.
+
 ## Refused in mixed mode (the engine says so at start)
 
 The reasons are Chat AI's reading of the code, not measured.

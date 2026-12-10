@@ -23,6 +23,12 @@
 
 <p align="center"><sub><b>English</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.pl.md">Polski</a></sub></p>
 
+> [!NOTE]
+> **This is Strata-MixedGPU, a fork of [Strata](https://github.com/Niko1221/Strata) 0.2.15.** It adds the
+> **mixed split**: one model on an NVIDIA card and two or more AMD cards together (Linux, built from source,
+> experimental). How to set it up, what was tested and the known issues: **[docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md)**.
+> Everything below is vanilla Strata's README; its download links and badges point to the upstream project.
+
 **Free, open source, and yours to run.** Use Strata on your desktop or with your favorite coding tools. No account needed.
 
 ## Models

@@ -1,0 +1,75 @@
+name: Mixed split report
+description: Tell us how the mixed split (an NVIDIA card plus AMD cards) works on your PC, or report a problem with it
+title: "[Engine] Mixed split: <NVIDIA card> + <AMD cards>"
+labels: ["engine", "mixed-split"]
+body:
+  - type: markdown
+    value: |
+      The mixed split has been tested on one machine only (RTX 4070 Ti SUPER + 2x Radeon AI PRO R9700, see docs/MIXED_SPLIT.md). Every report from other hardware helps, including "it did not start".
+
+      Write only what you saw. Remove anything private from logs and configs (paths, host names, keys).
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What are you reporting?
+      options:
+        - It works (results, speed)
+        - It does not start or setup fails
+        - A crash, hang or wrong output while running
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: nvidia
+    attributes:
+      label: NVIDIA card, driver and CUDA toolkit
+      description: For example "RTX 4070 Ti SUPER 16 GB, driver 580.x, CUDA 13.0" (`nvidia-smi`, `nvcc --version`)
+    validations:
+      required: true
+  - type: input
+    id: amd
+    attributes:
+      label: AMD cards and ROCm
+      description: For example "2 x Radeon AI PRO R9700 32 GB, gfx1201, ROCm 10.1" (`rocminfo | grep gfx`, `amd-smi version`)
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Linux distribution, kernel, RAM and swap
+      description: For example "Ubuntu 24.04, 7.0.0-43-generic, 64 GB RAM, 16 GB swap" (`uname -r`, `free -g`)
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model and quantization, layers on the NVIDIA card
+      description: For example "Qwen3.8-Flash-Next IQ3_XXS, --front-layers 15"
+    validations:
+      required: true
+  - type: checkboxes
+    id: sdma
+    attributes:
+      label: Safety rule
+      options:
+        - label: The run config has "HSA_ENABLE_SDMA" set to "0", and my shell does not override it
+          required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw. For speed reports, the decode tok/s and how you measured it.
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Run config
+      description: The model's strata-<model>.json (paths may be shortened)
+      render: json
+  - type: textarea
+    id: log
+    attributes:
+      label: Server log and kernel lines
+      description: The part of strata-<model>.log around the problem, and any amdgpu or NVRM lines from `journalctl -k` at that time
+      render: text

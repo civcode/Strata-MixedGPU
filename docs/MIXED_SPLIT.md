@@ -1,0 +1,165 @@
+# Mixed split: one model on an NVIDIA card and AMD cards together
+
+**Experimental preview.** This fork of [Strata](https://github.com/Niko1221/Strata) splits one model across GPUs of
+both makes. The model's first layers run on an NVIDIA card, in a CUDA engine called the *front stage*. The remaining
+layers run on two or more AMD cards, in the HIP engine with vanilla Strata's own layer split. The two engines run as
+separate processes on the same PC and pass each token's state through shared memory.
+
+Vanilla Strata drives the cards of one make only. If your PC has an NVIDIA card next to AMD cards, the mixed split puts
+the NVIDIA card's VRAM and compute to work on the same model instead of leaving it idle.
+
+- Base: vanilla Strata **0.2.15**. Later vanilla releases were slower on the AMD cards of the test machine, and the
+  cause is not known yet, so this preview stays on 0.2.15. Moving to a current vanilla release is the next milestone.
+- Linux only, built from source.
+- With the mixed split switched off, the engine is vanilla 0.2.15 plus one documented change (see
+  [What differs from vanilla](#what-differs-from-vanilla)).
+
+## Tested setup
+
+Everything here has been tested on **one machine only**. Other cards, drivers or models may work, or may not.
+
+| | |
+| --- | --- |
+| NVIDIA | GeForce RTX 4070 Ti SUPER, 16 GB (sm_89); driver 580; CUDA toolkit 13.0 |
+| AMD | 2× Radeon AI PRO R9700, 32 GB each (gfx1201); ROCm 10.1 |
+| System | Ubuntu 24.04, Linux 7.0, 16 GB swap |
+| Model | Qwen3.8-Flash-Next, IQ3_XXS (main testing) and Q2_0 |
+| Workload | a coding agent: 256K context, several compactions per session, tool-call pruning |
+
+## Performance
+
+All figures are decode speed (tokens per second, generated tokens only) on the tested setup with IQ3_XXS.
+
+| Setup | Workload | Decode tok/s |
+| --- | --- | ---: |
+| Vanilla 0.2.15, HIP only, 2× R9700, `--pipeline-windows 2` | the developer's own agent sessions, untraced | ~120 (median) |
+| Mixed split, settings below | replay of a recorded 106-request coding-agent session, 5 runs | 140 – 144.5 |
+| Mixed split, settings below | one live 15-minute agent session | 144 |
+
+These are not yet a controlled comparison on one workload; a side-by-side replay of both setups will replace this
+table. Single live sessions vary by about ±7% on their own, so differences smaller than that are not meaningful.
+
+Settings used (the engine options in the model's run config):
+
+```text
+--spec 4 --mtp-max-t 2 --mtp-window 16384 --pipeline-windows 2
+--front-layers 15 --front-arg --vram-reserve-mib --front-arg 450
+```
+
+and `"layer_split": "auto"` for the AMD cards.
+
+## Before you start: two rules for your system's safety
+
+1. **`HSA_ENABLE_SDMA=0` in every run.** The AMD driver's SDMA copy engine has a known fault that showed up as GPU page
+   faults on the test machine. Setup writes `"HSA_ENABLE_SDMA": "0"` into the model's run config, and the project's
+   launch check refuses a config without it. Do not change it, and do not export `HSA_ENABLE_SDMA=1` in your shell.
+2. **Stop the server with Ctrl-C and let it finish.** It saves state and releases the GPUs on the way out. Do not use
+   `kill -9` on a running engine: a GPU process killed by force can leave the driver in a bad state.
+
+Also keep swap enabled and some RAM free. The host and the front stage share the model's experts through
+`--mmap-experts`, which setup adds.
+
+## Install
+
+You need everything vanilla Strata needs for both makes: the NVIDIA driver, and the AMD `amdgpu` driver with ROCm
+(see vanilla's [docs/AMD_HIP.md](AMD_HIP.md)). Setup installs the CUDA toolkit for the front stage if it is missing,
+as it does for an NVIDIA engine.
+
+```sh
+git clone https://github.com/civcode/Strata-MixedGPU.git
+cd Strata-MixedGPU
+./setup.sh --setup
+```
+
+On a PC with NVIDIA and AMD cards, the first question offers a third answer:
+
+```text
+  1) NVIDIA: ...
+  2) AMD: ...
+  3) Both together: mixed split - the first layers on the NVIDIA card, the rest on the AMD cards
+Which cards? [1]:
+```
+
+Answer `3`. Setup asks how many layers go on the NVIDIA card (15 on a 16 GB card, scaled by its VRAM), then continues
+with vanilla's questions: the model, the context, pictures, and so on. It compiles two engines from this checkout:
+
+- the HIP engine with the mixed split built in, into `engine/`;
+- the CUDA front-stage engine, into `engine-front/` (10 to 20 minutes, once).
+
+Without questions: `./setup.sh --setup --backend mixed_split --front-layers 15 --yes`, plus any of vanilla's options.
+
+## Start
+
+Start it the way you start vanilla Strata: `./setup.sh`, or the `run-<model>.sh` script that setup wrote. The start
+prints a line such as:
+
+```text
+mixed split: layers 0-14 on the NVIDIA card (CUDA), the rest on the AMD cards (HIP)
+```
+
+The server offers the same OpenAI- and Anthropic-compatible API on localhost as vanilla.
+
+## Tuning
+
+Your options go into the model's run config, `strata-<model>.json`, under `"args"`, as in vanilla. Setup keeps your own
+options when it runs again.
+
+- **Layers on the NVIDIA card** (`--front-layers K`): more layers move work off the AMD cards but leave less of the
+  NVIDIA card's VRAM for experts. Check the front stage's start-up log for its expert cache: if it reports fewer slots
+  than it wants, use fewer layers or a smaller reserve.
+- **The front stage's VRAM reserve** (`--front-arg --vram-reserve-mib --front-arg 450`): lower values give the front
+  stage more expert slots. On the test machine, 450 MiB filled all of them.
+- **Speculative windows**: `--spec 4 --mtp-max-t 2` limits the model's own draft (MTP) to 2 tokens and lets drafts
+  copied from earlier text run to 4. `--spec 2` without `--mtp-max-t` is the same setting.
+- `--pipeline-windows 2` is faster than serial windows on the test machine.
+
+## Switch it off
+
+Run `./setup.sh --setup` again and answer `2` (or `--backend hip`). Setup compiles the HIP engine without the mixed
+split and removes the front stage from the model's config.
+
+## Limits
+
+- Two or more AMD cards; a single AMD card is not supported yet.
+- One request at a time (`"parallel": 1`).
+- Options the engine refuses beside the mixed split, which setup leaves out and names: `--split-skip-if-fits`,
+  `--batch`, `--slots`, `--peer-device`, `--expert-cache-remote`. No DFlash2 drafter.
+- Tested with Qwen3.8-Flash-Next only. Setup warns for other models.
+- Setup from a source checkout only; the desktop app and `strata launch` do not know the mixed split.
+
+## Known issues
+
+- **Seen once each during development, not in the two weeks of heavy use since:**
+  - *Non-finite logits after a conversation restore* (at about 107K tokens of context). Vanilla's guard caught it: no
+    wrong tokens were sent, and the engine re-read the prompt, which costs time. If you see `non-finite logits` in the
+    log, please report it.
+  - *A host crash* (19 November) during a long run with swap in use and the AMD driver busy restoring user memory. The
+    cause was not found; it led to the one change to vanilla described below and to the SDMA rule above.
+- Run-to-run variation of about ±7% in live sessions (see [Performance](#performance)).
+
+## Reporting a problem
+
+Please open an issue with the **Mixed split report** form. It asks for:
+
+- your cards, driver versions (NVIDIA driver, CUDA toolkit, ROCm) and Linux distribution;
+- the model file and the run config `strata-<model>.json` (remove anything private);
+- the server log around the problem (`strata-<model>.log`), and any `amdgpu` or `NVRM` lines from `journalctl -k` at
+  that time.
+
+## What differs from vanilla
+
+- **With the mixed split off:** every change to a vanilla engine file is inside `#if defined(STRATA_MIXED_SPLIT)`, so
+  the engine compiles to vanilla 0.2.15. `python3 mixed_split/tools/check_off_is_vanilla.py` checks this without a GPU.
+  The one exception is a hardening of conversation snapshots on HIP (pinned readback buffers and a checked restore),
+  carried as a single labelled commit; see [.ai/HARDENING.md](../.ai/HARDENING.md).
+- **With it on:** [.ai/DIVERGENCE.md](../.ai/DIVERGENCE.md) lists every change and the reason for it, and
+  [.ai/SEAM.md](../.ai/SEAM.md) describes the link between the two engines.
+- `setup.py` gains one marked block and a few marked hooks; without answer 3 or `--backend mixed_split` it does what
+  vanilla does.
+
+## How this was built
+
+The project was developed with an AI-assisted workflow: a chat AI wrote most of the code, the handoffs and the
+reviews, and a coding agent built, ran and measured it on the test machine. Every handoff and report is kept in
+[.ai/](../.ai/), starting from [.ai/WORKFLOW.md](../.ai/WORKFLOW.md). The raw run data stays private
+([.ai/runs/README.md](../.ai/runs/README.md)).
