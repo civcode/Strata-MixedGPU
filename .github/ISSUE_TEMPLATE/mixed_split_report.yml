@@ -5,7 +5,7 @@ labels: ["engine", "mixed-split"]
 body:
   - type: markdown
     value: |
-      The mixed split has been tested on one machine only (RTX 4070 Ti SUPER + 2x Radeon AI PRO R9700, see docs/MIXED_SPLIT.md). Every report from other hardware helps, including "it did not start".
+      The mixed split has been tested on one machine only (RTX 4070 Ti SUPER + 2x Radeon AI PRO R9700, see docs/TEST_SETUP.md). Reports from other hardware are welcome when they help to fix something: what you found out, what you tried, and ideally a fix or a pull request. Reports that only say something did not work cannot be followed up.
 
       Write only what you saw. Remove anything private from logs and configs (paths, host names, keys).
   - type: dropdown
@@ -59,6 +59,13 @@ body:
     attributes:
       label: What happened
       description: What you did, what you expected and what you saw. For speed reports, the decode tok/s and how you measured it.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnosis
+    attributes:
+      label: Diagnosis and fix
+      description: What you found out about the cause, what you tried, and a fix or a pull request if you have one. For a "works" report, your settings and speed.
     validations:
       required: true
   - type: textarea

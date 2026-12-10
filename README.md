@@ -59,15 +59,23 @@ cd Strata-MixedGPU
 ./setup.sh --setup        # answer 3: both together (mixed split)
 ```
 
+Already have the model, for example from vanilla Strata? Setup finds it and downloads nothing: see
+[using model files you already have](docs/MIXED_SPLIT.md#use-model-files-you-already-have).
+
 Two rules before your first run: keep `HSA_ENABLE_SDMA=0` (setup writes it; it avoids a known AMD driver fault), and
 stop the server with Ctrl-C, never `kill -9`. Everything else, including tuning and switching it off, is in
 [docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md).
 
-## Help test it
+## Contributing
 
-The mixed split has been tested on one machine so far. If you have an NVIDIA card and AMD cards in one PC, a report
-from your hardware is the most useful thing right now, including "it did not start". Please use the **Mixed split
-report** issue form. Problems that also happen with vanilla Strata belong
+This project is for people who like to dig in. If you have an NVIDIA card and AMD cards in one PC and can debug a
+build or a crash yourself, or with an AI coding agent, your help is very welcome: **pull requests, and issues that come
+with a diagnosis**. The developer cannot work through reports that only say something went wrong.
+
+To get up to speed, you or your agent can start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (how it works),
+[.ai/DIVERGENCE.md](.ai/DIVERGENCE.md) (every change against vanilla Strata and why) and
+[.ai/PROJECT.md](.ai/PROJECT.md) (the project's rules, including the safety rules for GPU runs). The whole development
+record, written for AI agents to pick up, is in [.ai/](.ai/). Problems that also happen with vanilla Strata belong
 [upstream](https://github.com/Niko1221/Strata/issues).
 
 ## Learn more
