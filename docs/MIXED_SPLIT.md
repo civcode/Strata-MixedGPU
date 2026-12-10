@@ -294,6 +294,10 @@ options when it runs again.
   card it costs a second set of window buffers and splits the AMD expert cache in two. That can mean smaller prompt
   chunks and slower prompt reading. If your workload is slower, try `--pipeline-windows 0`. Prompt chunks can still
   overlap across NVIDIA and AMD with decode pipelining off.
+- **Experimental on one AMD card:** Add `"STRATA_MIXED_SHARED_PREFILL": "1"` to the run config's `"env"` to use one
+  loan from the larger cache for both AMD prompt paths with `--mmap-experts`. On the tested RTX 4070 Ti SUPER + R9700
+  with IQ3_XXS, this restored prompt speed to within 2% of serial at 1,421 and 20,318 tokens, but the short decode
+  suite was 9% slower than serial. It is off by default. See [report 0101](../.ai/reports/report-0101.md).
 
 ## Switch it off
 
@@ -305,7 +309,8 @@ split and removes the front stage from the model's config.
 - Requests with repetition penalties (including presence or frequency penalties) or coupled draft sampling decode
   serially even if pipelining is enabled. This is also true with two AMD cards.
 - On one AMD card, let MixedGPU choose the local stages. Don't set `--split-device 0`: vanilla's same-card mode
-  shares a session and does not support parking conversations.
+  shares a session and does not support parking conversations. The experimental shared prompt loan requires
+  file-mapped experts. The RAM-complement and prefill head-alias modes keep their existing loan rules.
 - One request at a time (`"parallel": 1`).
 - Options the engine refuses beside the mixed split, which setup leaves out and names: `--split-skip-if-fits`,
   `--batch`, `--slots`, `--peer-device`, `--expert-cache-remote`. No DFlash2 drafter.

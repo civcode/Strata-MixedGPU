@@ -63,6 +63,12 @@ What `generate.cpp` adds:
   buffers and any owned prompt buffers. The verifier attachment and vanilla window and cache logic are unchanged.
   The existing per-request serial fallback uses those same two stages. The RTX 4070 Ti SUPER + R9700 measured
   146.3 vs 138.4 decode tok/s across the short no-penalty suite; prose alone was slower.
+- **Shared prompt loan (opt-in, report 0101):** under `STRATA_MIXED_SHARED_PREFILL=1`, the two prompt paths on one HIP
+  GPU use separate slices of the last stage's expert-cache tail. The existing lender restores only that cache's
+  borrowed slots. The ring choice counts only the host's experts (64 slots per ring when at least 75% of those
+  experts are resident; explicit `STRATA_SPLIT_RING` still wins). The split's chunk ceiling rose from 1,024 to 8,192 on the
+  tested R9700. The option restores prompt throughput, but did not retain the 0100 decode gain on the same suite.
+  The default, multi-card paths and cache policies without this option are unchanged.
 - **Timing** (`STRATA_SPLIT_TIMING`, logging only): GPU events for the front stage's window, the link round trips, the
   host's wait on the ready word and each local stage's window.
 - **Front stage settings,** all vanilla options:

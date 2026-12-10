@@ -11,6 +11,13 @@ suite was 146.3 tok/s vs 138.4 in serial mode. Python and counting improved; pro
 recorded pi requests had no explicit penalties, but vanilla still uses its usual per-request serial fallback if the
 request's effective settings include them. See [report 0100](../reports/report-0100.md) for measurements and limits.
 
+**Follow-up (report 0101):** The small stage's 1,024-slot cache restricted the entire two-stage prompt read to
+1,024-token chunks. The opt-in `STRATA_MIXED_SHARED_PREFILL=1` keeps those experts resident and lends separate
+buffer slices to the two prompt paths from the larger cache. No extra permanent buffers or new scheduling.
+On the tested pair this raised the chunk ceiling to 8,192 and recovered short and long prompt throughput, but
+suite decode was 126.6 vs 138.5 tok/s in serial mode. Stays opt-in; the 0100 layout and defaults remain the
+baseline for further decode work. See [report 0101](../reports/report-0101.md).
+
 ## Design before 0100
 
 **Update after report 0099 (2026-12-10):** path (b) is built (`single_mixed_host`, commit `3cfcca56e`): one NVIDIA +

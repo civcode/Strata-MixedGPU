@@ -4928,6 +4928,8 @@ int main(int argc, char** argv) {
     }();
     // A small first HIP stage carries the remote window; the last stage is a full GpuStage on the same device.
     const bool shared_mixed_stages = single_mixed_host && o.pipeline_windows > 0 && !o.mtp.empty() && o.spec >= 2;
+    const char* shared_prefill_env = std::getenv("STRATA_MIXED_SHARED_PREFILL");
+    const bool shared_mixed_prefill = shared_mixed_stages && shared_prefill_env != nullptr && shared_prefill_env[0] == '1';
     size_t front_parts_cap = 0, front_images_cap = 0;   // the front stage's session store (set below)
     bool front_pipe = false;   // the front stage of a host with --pipeline-windows: a verifier per window parity (set below)
     MixedSplitHost mixed_host;
@@ -11790,8 +11792,19 @@ int main(int argc, char** argv) {
         split_ring_decided = true;
         int64_t res_n = 0;
         for (const int32_t r : host_res) res_n += r >= 0;
+#if defined(STRATA_MIXED_SPLIT)
+        // Both local caches share a device; the CUDA worker's layers do not use its streamed ring.
+        const bool shared_ring = shared_mixed_prefill && o.mmap_experts && !o.resident_cpu_experts && !o.prefill_head_alias;
+        const size_t local_pairs = shared_ring ? host_res.size() - (size_t) (front_lb * g.n_expert) : host_res.size();
+        const double res_share = (double) res_n / (double) local_pairs;
+        const char* ring_env = std::getenv("STRATA_SPLIT_RING");
+        // Two rings are carved in one loan. 64 slots each reduced the refill cost on short prompts.
+        const int ring = shared_ring && ring_env == nullptr && res_share >= 0.75
+            ? 64 : strata::program::split_ring_slots(ring_env, res_share);
+#else
         const double res_share = (double) res_n / (double) host_res.size();
         const int ring = strata::program::split_ring_slots(std::getenv("STRATA_SPLIT_RING"), res_share);
+#endif
         if (ring > 0) {
             strata::prefill::Prefill::set_ring_override(ring);
             std::fprintf(stderr, "strata serve: layer split: %.0f%% of the experts resident, the prompt path's "
@@ -12253,6 +12266,14 @@ int main(int argc, char** argv) {
             int64_t lent_chunk = 0;
             std::vector<std::pair<int32_t, int32_t>> lent;
         };
+#if defined(STRATA_MIXED_SPLIT)
+        // On one device, the two prefill paths can take disjoint slices of one loan from the larger cache.
+        // Keep the RAM-complement and hybrid-head loan policies as they were.
+        bool shared_prefill_loan = shared_mixed_prefill && o.mmap_experts && !o.resident_cpu_experts && !o.prefill_head_alias;
+        auto first_slice_bytes = [&](int64_t c, int64_t tail = -1) -> uint64_t {
+            return (strata::prefill::Prefill::bytes_needed(g, ss, c, srcp != nullptr, tail) + 255) & ~255ull;
+        };
+#endif
         // bytes -> slots for one cache: exact when it knows its per-slot offsets (a native pack's blobs differ
         // per layer), otherwise max_blob each.
         auto cache_slots_for = [&](const strata::core::ExpertCache& xc, uint64_t need) -> int64_t {
@@ -12263,6 +12284,10 @@ int main(int argc, char** argv) {
         // `tail` (>= 0): the lent fused layout's MMQ tail in tokens (loan_rules.hpp); -1: today's floor - 1
         auto part_slots = [&](const PfPart& p, int64_t c, int64_t tail = -1) -> int64_t {
             return cache_slots_for(*p.cache, strata::program::split_part_figure(on_part_device, p.dev, [&] {
+#if defined(STRATA_MIXED_SPLIT)
+                if (shared_prefill_loan && p.sp != &sp)
+                    return first_slice_bytes(c, tail) + strata::prefill::Prefill::bytes_needed(g, *p.ses, c, srcp != nullptr, tail);
+#endif
                 return strata::prefill::Prefill::bytes_needed(g, *p.ses, c, srcp != nullptr, tail);
             }));
         };
@@ -12312,8 +12337,13 @@ int main(int argc, char** argv) {
             // `only`: CUDA0's cache alone (#448: what one GPU would choose, for the log below); null: every one
             auto fits = [&](int64_t c, bool cap, const PfPart* only = nullptr) -> bool {
                 if (only != nullptr) return fits_one(*only, c, cap);
+#if defined(STRATA_MIXED_SPLIT)
+                for (const PfPart& p : pf_parts)
+                    if ((!shared_prefill_loan || p.sp != &sp) && !fits_one(p, c, cap)) return false;
+#else
                 for (const PfPart& p : pf_parts)
                     if (!fits_one(p, c, cap)) return false;
+#endif
                 return true;
             };
             // The chunk and the ring are one budget.  The ring used to be a fixed 384 slots taken off the top
@@ -12335,6 +12365,9 @@ int main(int argc, char** argv) {
                 int64_t room = cap;
                 for (const PfPart& p : pf_parts) {
                     if (only != nullptr && &p != only) continue;
+#if defined(STRATA_MIXED_SPLIT)
+                    if (shared_prefill_loan && p.sp == &sp) continue;
+#endif
                     // clamped at 0: a cache under 128 slots has a negative lend budget, and `slots - budget` is
                     // then `slots`, which is off_[slots] - the end of the prefix sum, so that cache lends 0 bytes
                     // rather than reading one entry past its offsets
@@ -12353,6 +12386,12 @@ int main(int argc, char** argv) {
                         return strata::prefill::Prefill::bytes_needed_no_ring(g, *p.ses, c, srcp != nullptr);
 #endif
                     });
+#if defined(STRATA_MIXED_SPLIT)
+                    if (shared_prefill_loan) {
+                        const uint64_t first = strata::prefill::Prefill::bytes_needed_no_ring(g, ss, c, srcp != nullptr);
+                        room = std::min(room, (int64_t) ((avail - std::min(avail, nonring + first + 255)) / (2 * (uint64_t) kBlob)));
+                    } else
+#endif
                     room = std::min(room, (int64_t) ((avail - std::min(avail, nonring)) / (uint64_t) kBlob));
                 }
                 return room;
@@ -12402,6 +12441,12 @@ int main(int argc, char** argv) {
                 return std::max(c, small);   // never a smaller chunk than 0.1.39's
             };
             int64_t chunk = scan(nullptr);
+#if defined(STRATA_MIXED_SPLIT)
+            if (shared_prefill_loan && chunk <= 0) {
+                shared_prefill_loan = false;
+                chunk = scan(nullptr);
+            }
+#endif
             // The small-card prompt path (strata::small_card_prompt_path; owner's yes 2026-11-02): this chunk is what the DEFAULT prompt path got from the cache.
             // Below 8,192 tokens the default streams every expert again for every chunk, and the unfused experts plus (from two chunks) the layer-major walk
             // read the same prompt 9-50% sooner (RESULTS-DF2MEM.md); the chunk is then sized again for that layout.  One CUDA card, a native pack, an auto
@@ -12458,7 +12503,11 @@ int main(int argc, char** argv) {
             // #448: a small card in a layer split caps every stage's chunk (an RTX 3080's 512-slot cache held a
             // 32 GB card's split to 512 tokens: prompts 6.2x slower, decode the same).  Named when it bites, so the
             // regression is one log line: each stage that cannot fund the chunk CUDA0 alone would read in.
+#if defined(STRATA_MIXED_SPLIT)
+            const int64_t alone = shared_prefill_loan ? chunk : pf_parts.size() > 1 ? scan(&pf_parts[0]) : chunk;
+#else
             const int64_t alone = pf_parts.size() > 1 ? scan(&pf_parts[0]) : chunk;
+#endif
             // both scans left the ring override on their own last trial: put it back on the chunk that won, which
             // is what `init` lays out and what the INFO line reports
             if (chunk > 0 && o.prefill_auto && strata::prefill::Prefill::ring_bytes_enabled()) {
@@ -12606,6 +12655,9 @@ int main(int argc, char** argv) {
                                          "every expert cache\n", (long long) o.prefill_chunk, (long long) chunk);
                 o.prefill_chunk = chunk;
                 for (PfPart& p : pf_parts) {
+#if defined(STRATA_MIXED_SPLIT)
+                    if (shared_prefill_loan && p.sp == &sp) continue;
+#endif
                     p.first = (int32_t) (p.cache->slots() - part_slots(p, chunk));
                     p.first_now = p.first;
                 }
@@ -12619,6 +12671,11 @@ int main(int argc, char** argv) {
                     const char* v = std::getenv("STRATA_SPLIT_OWN_BUFFERS");
                     return v == nullptr || v[0] != '0';
                 }();
+#if defined(STRATA_MIXED_SPLIT)
+                if (shared_prefill_loan)
+                    std::fprintf(stderr, "strata serve: mixed split: both local prompt paths borrow from the last expert cache\n");
+                else
+#endif
                 if (pf_parts.size() > 1 && own_ok) {
                     for (PfPart& p : pf_parts) {
                         const strata::core::OnDevice on(p.dev);
@@ -12933,6 +12990,10 @@ int main(int argc, char** argv) {
 #endif
         auto init_prompt_paths = [&]() -> int {   // 0: ready; 1: failed (err set); 2: failed with "do not fit"
             room_path = nullptr;
+#if defined(STRATA_MIXED_SPLIT)
+            void* primary_borrow = borrow;
+            uint64_t primary_borrow_bytes = borrow_bytes;
+#endif
             for (size_t i = 0; i < stages.size(); ++i) {
                 GpuStage& st = *stages[i];
                 st.sp.set_stage(st.lb, i + 1 < stages.size() ? st.le : -1, i + 1 < stages.size() ? &stages[i + 1]->sp : nullptr);
@@ -12943,6 +13004,16 @@ int main(int argc, char** argv) {
                 if (i + 1 < pf_parts.size() && pf_parts[i + 1].first >= 0) {
                     sb = st.cache.device_slot(pf_parts[i + 1].first);
                     sbb = part_bytes(pf_parts[i + 1], pf_parts[i + 1].first);
+#if defined(STRATA_MIXED_SPLIT)
+                    if (shared_prefill_loan) {
+                        const uint64_t first = first_slice_bytes(o.prefill_chunk);
+                        if (first >= sbb) { err = "mixed split: shared prompt buffers do not fit"; return 2; }
+                        primary_borrow = sb;
+                        primary_borrow_bytes = first;
+                        sb = (uint8_t*) sb + first;
+                        sbb -= first;
+                    }
+#endif
                 }
                 // STRATA_MTP_ROOM_MIN: the drafter's card is the one whose prompt path is laid out with the room
                 const bool room_here = mtp_room_slots > 0 && mtp.device() == st.dev;
@@ -12984,8 +13055,13 @@ int main(int argc, char** argv) {
             if (room_here) room_path = &sp;
             sp.set_ring_room(room_here ? mtp_room_slots : 0);
             sp.set_ring_room_base(room_here ? mtp.experts_base() : nullptr, room_here ? mtp.experts_bytes() : 0);
+#if defined(STRATA_MIXED_SPLIT)
+            if (!sp.init(wt, g, ss, prefill_src, &xcache, host_res.data(), o.prefill_chunk, main_cs, err,
+                         primary_borrow, primary_borrow_bytes, o.prefill_head_alias))
+#else
             if (!sp.init(wt, g, ss, prefill_src, &xcache, host_res.data(), o.prefill_chunk, main_cs, err, borrow, borrow_bytes,
                          o.prefill_head_alias))
+#endif
                 return err.find("do not fit") != std::string::npos ? 2 : 1;
             if (mtp_room_slots > 0 && room_path == nullptr)   // the drafter's card holds none of the prompt paths
                 std::fprintf(stderr, "strata serve: prompt room: no prompt path runs on CUDA%d, the drafter's card: the "
@@ -13001,6 +13077,9 @@ int main(int argc, char** argv) {
             auto own_fits = [&](int64_t c, int& dev_out, int64_t& need_out, int64_t& free_out) -> bool {
                 for (size_t i = 0; i <= stages.size(); ++i) {
                     const bool loan = i == 0 ? borrow != nullptr : (i < pf_parts.size() && pf_parts[i].first >= 0);
+#if defined(STRATA_MIXED_SPLIT)
+                    if (i == 0 && shared_prefill_loan && pf_parts.size() > 1 && pf_parts[1].first >= 0) continue;
+#endif
                     if (loan) continue;
                     const int dev = i == 0 ? -1 : stages[i - 1]->dev;
                     const strata::core::OnDevice on(dev);
@@ -19940,7 +20019,20 @@ int main(int argc, char** argv) {
                     }
                     if (want_p != p.sp->chunk() || first != p.first_now || (tail_p >= 0 && tail_p != p.sp->layout_tail())) {
                         const auto t_rl = Clock::now();
+#if defined(STRATA_MIXED_SPLIT)
+                        void* region = p.cache->device_slot(first);
+                        uint64_t bytes = part_bytes(p, first);
+                        if (shared_prefill_loan) {
+                            const uint64_t slice = first_slice_bytes(want_p, tail_p);
+                            if (slice >= bytes) { e = "mixed split: shared prompt buffers do not fit"; return false; }
+                            if (!sp.relayout(want_p, region, slice, e, tail_p)) return false;
+                            region = (uint8_t*) region + slice;
+                            bytes -= slice;
+                        }
+                        if (!p.sp->relayout(want_p, region, bytes, e, tail_p)) return false;
+#else
                         if (!p.sp->relayout(want_p, p.cache->device_slot(first), part_bytes(p, first), e, tail_p)) return false;
+#endif
                         p.first_now = first;
                         if (tail_p >= 0) {
                             static bool said = false;
