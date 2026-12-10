@@ -76,6 +76,16 @@ cd Strata-MixedGPU
 ./setup.sh --setup
 ```
 
+**Where is your ROCm?** Setup uses the ROCm in `/opt/rocm`, or the one `ROCM_PATH` names. If yours is elsewhere, for
+example ROCm 10 in `/opt/rocm/core-10.1`, name it, or setup will not find it and downloads AMD's ROCm packages into the
+checkout instead (about 10 GB):
+
+```sh
+ROCM_PATH=/opt/rocm/core-10.1 ./setup.sh --setup
+```
+
+The test machine uses ROCm 10.1 from `/opt/rocm/core-10.1` this way.
+
 On a PC with NVIDIA and AMD cards, the first question offers a third answer:
 
 ```text
