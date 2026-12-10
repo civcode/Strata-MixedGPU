@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0098 reviewed 2026-12-10; no open handoff).
+Turn holder: **Coding Agent (Tier 1)**, handoff 0099 (MixedGPU with one NVIDIA + one AMD card, before publication). Up to 90 minutes of GPU time.
 
 - **Milestone:** public preview on vanilla 0.2.15, on `release/mixed-split-preview` (all docs branches merged). Not
   published yet: `main` still at vanilla 0.2.12, no release tag, Issues off.
