@@ -92,7 +92,7 @@ On a PC with NVIDIA and AMD cards, the first question offers a third answer:
 ```text
   1) NVIDIA: ...
   2) AMD: ...
-  3) Both together: mixed split - the first layers on the NVIDIA card, the rest on the AMD cards
+  3) MixedGPU: NVIDIA GeForce RTX 4070 Ti SUPER (16 GB) + 2x AMD Radeon ... (32 GB), one model on all three   (experimental - docs/MIXED_SPLIT.md)
 Which cards? [1]:
 ```
 
@@ -197,7 +197,7 @@ Start it the way you start vanilla Strata: `./setup.sh`, or the `run-<model>.sh`
 prints a line such as:
 
 ```text
-mixed split: layers 0-14 on the NVIDIA card (CUDA), the rest on the AMD cards (HIP)
+MixedGPU: layers 0-14 on the NVIDIA card (CUDA), the rest on the AMD cards (HIP)
 ```
 
 The server offers the same OpenAI- and Anthropic-compatible API on localhost as vanilla.

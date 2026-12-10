@@ -5319,6 +5319,28 @@ def mixed_split_installed() -> bool:
     return False
 
 
+def mixed_cards(cards: list) -> str:
+    """Cards for a MixedGPU line: identical ones grouped ("2x AMD Radeon ... (32 GB)"), different ones joined with " + "."""
+    keys = [(g["name"], round(float(g.get("vram_gb") or 0))) for g in cards]
+    return " + ".join((f"{keys.count(k)}x " if keys.count(k) > 1 else "") + f"{k[0]} ({k[1]} GB)" for k in dict.fromkeys(keys))
+
+
+def mixed_front_card(found: list) -> dict | None:
+    """The NVIDIA card the front stage takes: the usable one with the most VRAM (as mixed_split_pick chooses)."""
+    nv = [g for g in found if gpu_problem(g) is None and int(g["arch"]) >= CUDA13_MIN_ARCH]
+    return max(nv, key=lambda g: (round(g["vram_gb"]), -g["index"])) if nv else None
+
+
+def mixed_offer_line(found: list, amd_ok: list) -> str:
+    """Answer 3 of the first question: MixedGPU, the cards by name, and how many share the model."""
+    front = mixed_front_card(found)
+    cards = ([front] if front else []) + list(amd_ok)
+    n = len(cards)
+    words = {2: "both", 3: "all three", 4: "all four", 5: "all five", 6: "all six"}
+    return (f"  3) MixedGPU: {mixed_cards(cards)}, one model on {words.get(n, f'all {n}')}"
+            "   (experimental - docs/MIXED_SPLIT.md)")
+
+
 def mixed_split_off() -> None:
     global MIXED_CHOICE
     MIXED_CHOICE = False
@@ -5346,12 +5368,14 @@ def mixed_split_pick(a, found, amd_ok) -> None:
             fail("--front-layers takes a number of layers from 2 to 40", f"e.g. --front-layers {default}")
         MIXED_LAYERS = a.front_layers
     else:
-        say(f"  Mixed split: the first layers of the model run on {gpu_name(MIXED_FRONT)}, the rest on the AMD cards.")
+        say(f"  MixedGPU: the first layers of the model run on {gpu_name(MIXED_FRONT)}, the rest on the AMD cards.")
         say(f"  Tested: 15 layers on a 16 GB card, with Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS. Fewer layers leave more of its VRAM")
         say(f"  for experts. You can change it later: --front-layers in the model's strata-<model>.json.")
         MIXED_LAYERS = int(ask("Layers on the NVIDIA card?", [str(i) for i in range(2, 41)], str(default), a.yes or a.check))
-    ok(f"mixed split: layers 0-{MIXED_LAYERS - 1} on {gpu_name(MIXED_FRONT)} (CUDA), the rest on AMD GPUs {a.gpus} (HIP); "
-       "experimental (docs/MIXED_SPLIT.md)")
+    wanted = {int(x) for x in str(a.gpus).split(",") if x.strip().isdigit()} if a.gpus else set()
+    host = [g for g in amd_ok if g["index"] in wanted] or list(amd_ok)
+    ok(f"MixedGPU: layers 0-{MIXED_LAYERS - 1} on {MIXED_FRONT['name']} (CUDA), the rest on {mixed_cards(host)} (HIP); "
+       "one request at a time; experimental (docs/MIXED_SPLIT.md)")
 
 
 def vision_portable_def(meta: dict) -> str:
@@ -5480,7 +5504,7 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     had = any(str(x) in MIXED_FLAGS for x in cfg.get("args") or []) or (
         MIXED_CHOICE is False and bool(front_options((old or {}).get("args"))))
     if front is not None and not (isinstance(cfg.get("gpu"), list) and len(cfg["gpu"]) >= 2):
-        warn("mixed split: this model is set up on one AMD card, and the mixed split needs two or more: it runs without it")
+        warn("MixedGPU: this model is set up on one AMD card, and MixedGPU needs two or more: it runs without it")
         front = None
     if front is None:
         if had:
@@ -5489,13 +5513,13 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
                 cfg["env"].pop("HSA_ENABLE_SDMA")
                 if not cfg["env"]:
                     cfg.pop("env")
-            ok("mixed split: off for this model")
+            ok("MixedGPU: off for this model")
         return
     args, out, i = mixed_strip([str(x) for x in cfg.get("args") or []]), [], 0
     while i < len(args):
         n = MIXED_REFUSED.get(args[i])
         if n is not None:
-            warn(f"mixed split: {args[i]} is not supported beside it, left out (.ai/DIVERGENCE.md)")
+            warn(f"MixedGPU: {args[i]} is not supported with it, left out (docs/MIXED_SPLIT.md)")
             i += 1 + n
             continue
         out.append(args[i])
@@ -5510,10 +5534,10 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     cfg["args"] = out
     cfg["env"] = {**(cfg.get("env") if isinstance(cfg.get("env"), dict) else {}), "HSA_ENABLE_SDMA": "0"}
     if (cfg.get("parallel") or 1) > 1:
-        warn("mixed split: one request at a time (parallel requests are not supported beside it yet)")
+        warn("MixedGPU: one request at a time (parallel requests are not supported with it yet)")
     cfg["parallel"] = 1
     if "qwen3.8" not in str(cfg.get("model_name") or "").lower():
-        warn("mixed split: tested with Qwen3.8-Flash-Next only; this model is untested")
+        warn("MixedGPU: tested with Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS only; this model is untested")
 
 
 def mixed_split_files(cfg: dict) -> list:
@@ -7954,7 +7978,7 @@ def _start(cfg_path: Path, port: int | None, gpu: int | list | None = None, open
         fail(f"{cfg_path.name} refers to missing files: {missing[0]}", "run it again with --setup to repair")
     front = front_options(cfg.get("args"))             # MIXED_SPLIT (this branch)
     if front:
-        ok(f"mixed split: layers 0-{int(front['layers']) - 1} on the NVIDIA card (CUDA), the rest on the AMD cards (HIP)")
+        ok(f"MixedGPU: layers 0-{int(front['layers']) - 1} on the NVIDIA card (CUDA), the rest on the AMD cards (HIP)")
     keep = {k: v for k, v in (keep or {}).items() if v is not None}
     reserve = keep.pop("vram_reserve_mib", None)       # #493: an engine argument, kept in the config's args
     if reserve is not None:
@@ -9953,8 +9977,7 @@ def main() -> int:
               " - docs/AMD_HIP.md)")
         mixed_offer = mixed_split_available() and len(amd_ok) >= 2   # MIXED_SPLIT (this branch)
         if mixed_offer:
-            say("  3) Both together: mixed split - the first layers on the NVIDIA card, the rest on the AMD cards")
-            say("     (experimental, this checkout's mixed_split/: compiled here, one request at a time)")
+            say(mixed_offer_line(found, amd_ok))
         else:
             say("  One engine drives the cards of one make: a model is never split across NVIDIA and AMD cards, and two models at the same")
             say("  time, one on each, is not supported yet.")

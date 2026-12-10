@@ -353,10 +353,22 @@ class AskModelFolder(Base):
         self.assertIn("own = mixed_split_ask_gguf_dir(a, fam, model, models_dir)", src)
 
 
+class MixedGPUNames(unittest.TestCase):
+    def test_offer_line_names_the_cards_and_groups_identical_ones(self):
+        with mock.patch.object(setup, "gpu_problem", return_value=None):
+            line = setup.mixed_offer_line([NV], AMD)
+        self.assertEqual(line, "  3) MixedGPU: NVIDIA GeForce RTX 4070 Ti SUPER (16 GB) + 2x AMD Radeon AI PRO R9700 (32 GB), "
+                               "one model on all three   (experimental - docs/MIXED_SPLIT.md)")
+
+    def test_different_cards_are_listed_one_by_one(self):
+        cards = [AMD[0], {**AMD[1], "name": "AMD Radeon RX 7900 XTX", "vram_gb": 24.0}]
+        self.assertEqual(setup.mixed_cards(cards), "AMD Radeon AI PRO R9700 (32 GB) + AMD Radeon RX 7900 XTX (24 GB)")
+
+
 class Question(unittest.TestCase):
     def test_the_first_question_offers_three_and_the_flag_exists(self):
         src = (ROOT / "setup.py").read_text(encoding="utf-8")
-        self.assertIn('3) Both together: mixed split', src)
+        self.assertIn('say(mixed_offer_line(found, amd_ok))', src)
         self.assertIn('["1", "2", "3"] if mixed_offer else ["1", "2"]', src)
         self.assertIn('choices=["cuda", "hip", "sycl"] + ["mixed_split"]', src)
 

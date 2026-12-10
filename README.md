@@ -56,7 +56,7 @@ You need Linux, an NVIDIA card, two or more AMD cards, the NVIDIA driver and ROC
 ```sh
 git clone https://github.com/civcode/Strata-MixedGPU.git
 cd Strata-MixedGPU
-./setup.sh --setup        # answer 3: both together (mixed split)
+./setup.sh --setup        # answer 3: MixedGPU
 ```
 
 **Already have a Strata install or the model?** Name them, and setup downloads nothing it can find:
