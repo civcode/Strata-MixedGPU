@@ -250,6 +250,31 @@ class HipBuild(Base):
         self.assertTrue(c["front"])
 
 
+class InstalledLaunchCheck(unittest.TestCase):
+    def test_installed_executable_and_source_must_match_build(self):
+        sys.path.insert(0, str(ROOT / "mixed_split" / "tools"))
+        import check_launch
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            eng, build = root / "engine", root / "build-hip"
+            eng.mkdir()
+            build.mkdir()
+            (eng / "strata").write_bytes(b"executable")
+            (build / "strata").write_bytes(b"executable")
+            (build / "CMakeCache.txt").write_text("")
+            (eng / "BUILD.json").write_text(json.dumps({"src": "current"}))
+            with mock.patch.object(check_launch, "REPO", root), \
+                    mock.patch.object(setup, "source_hash", return_value="current"):
+                self.assertEqual(check_launch.installed_build(eng / "strata", "host"), build)
+                (eng / "strata").write_bytes(b"different")
+                with self.assertRaisesRegex(ValueError, "differs"):
+                    check_launch.installed_build(eng / "strata", "host")
+                (eng / "strata").write_bytes(b"executable")
+                (eng / "BUILD.json").write_text(json.dumps({"src": "stale"}))
+                with self.assertRaisesRegex(ValueError, "stale"):
+                    check_launch.installed_build(eng / "strata", "host")
+
+
 class Question(unittest.TestCase):
     def test_the_first_question_offers_three_and_the_flag_exists(self):
         src = (ROOT / "setup.py").read_text(encoding="utf-8")

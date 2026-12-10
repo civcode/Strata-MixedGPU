@@ -72,8 +72,11 @@ def installed_build(exe, role):
     if meta.get('src') != setup.source_hash(setup.ENGINE_SOURCES + setup.MIXED_SOURCES):
         fail(f'{role}: setup build source hash is stale')
     def digest(path):
+        h = hashlib.sha256()
         with path.open('rb') as f:
-            return hashlib.file_digest(f, 'sha256').digest()
+            for block in iter(lambda: f.read(1024 * 1024), b''):
+                h.update(block)
+        return h.digest()
     if digest(exe) != digest(original):
         fail(f'{role}: installed executable differs from its setup build')
     return build
@@ -122,6 +125,8 @@ def check_config(cfg):
             fail(f'{role}: no enclosing CMake build: {exe}')
         cache = (build / 'CMakeCache.txt').read_text().splitlines()
         values = dict(line.split('=', 1) for line in cache if '=' in line and not line.startswith(('#', '//')))
+        if fronts and role in ('host', 'front') and values.get('STRATA_MIXED_SPLIT:BOOL') != 'ON':
+            fail(f'{role}: build does not have STRATA_MIXED_SPLIT enabled')
         home = Path(values.get('CMAKE_HOME_DIRECTORY:INTERNAL', '/')).resolve()
         if home != REPO and not (role.startswith('vision.') and home == VISION):
             fail(f'{role}: build is not from this checkout: {build}')

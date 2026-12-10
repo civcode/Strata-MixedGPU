@@ -32,12 +32,12 @@ All figures are decode speed (tokens per second, generated tokens only) on the t
 
 | Setup | Workload | Decode tok/s |
 | --- | --- | ---: |
-| Vanilla 0.2.15, HIP only, 2× R9700, `--pipeline-windows 2` | the developer's own agent sessions, untraced | ~120 (median) |
-| Mixed split, a similar tuned config (`GPU_MAX_HW_QUEUES` 1 to 4) | replay of a recorded 106-request coding-agent session, 5 runs | 140 – 144.5 |
-| Mixed split, settings below | one live 15-minute agent session | 144 |
+| Mixed split | one untraced replay of a recorded 106-request coding-agent session | 129.69 |
+| HIP only, 2× R9700 | one untraced replay of the same session | 123.50 |
 
-These are not yet a controlled comparison on one workload; a side-by-side replay of both setups will replace this
-table. Single live sessions vary by about ±7% on their own, so differences smaller than that are not meaningful.
+These are single runs, not a measured spread or a reliable speed comparison. A second mixed run was stopped after
+non-finite logits; the second HIP run was not started. The recording supplies the same prompts, but generated token
+counts can differ. The runs used text only; the engine's settings were the same except for the front-stage options.
 
 Settings used (the engine options in the model's run config):
 
@@ -66,7 +66,7 @@ You need everything vanilla Strata needs for both makes: the NVIDIA driver, and 
 as it does for an NVIDIA engine.
 
 ```sh
-git clone https://github.com/civcode/Strata-MixedGPU.git
+git clone --branch release/mixed-split-preview https://github.com/civcode/Strata-MixedGPU.git
 cd Strata-MixedGPU
 ./setup.sh --setup
 ```
@@ -87,6 +87,8 @@ with vanilla's questions: the model, the context, pictures, and so on. It compil
 - the CUDA front-stage engine, into `engine-front/` (10 to 20 minutes, once).
 
 Without questions: `./setup.sh --setup --backend mixed_split --front-layers 15 --yes`, plus any of vanilla's options.
+To use model files you already have, add `--family qwen --model IQ3_XXS --gguf-dir /path/to/gguf-folder` (choose the
+family and model that match your files). Add `--vision no` for text only and `--no-start` to install without starting.
 
 ## Start
 
@@ -129,12 +131,11 @@ split and removes the front stage from the model's config.
 
 ## Known issues
 
-- **Seen once each during development, not in the two weeks of heavy use since:**
-  - *Non-finite logits after a conversation restore* (at about 107K tokens of context). Vanilla's guard caught it: no
-    wrong tokens were sent, and the engine re-read the prompt, which costs time. If you see `non-finite logits` in the
-    log, please report it.
-  - *A host crash* (19 November) during a long run with swap in use and the AMD driver busy restoring user memory. The
-    cause was not found; it led to the one change to vanilla described below and to the SDMA rule above.
+- *Non-finite logits after a conversation restore* at about 107K tokens of context occurred again during a replay.
+  Vanilla's guard reports that affected tokens are not emitted and rereads the prompt. If you see `non-finite logits`
+  in the log, please report it.
+- *A host crash* (19 November) during a long run with swap in use and the AMD driver busy restoring user memory. The
+  cause was not found; it led to the one change to vanilla described below and to the SDMA rule above.
 - Run-to-run variation of about ±7% in live sessions (see [Performance](#performance)).
 
 ## Reporting a problem
