@@ -65,6 +65,22 @@ Open questions for the build: does anything in stage 0 assume layers (embedding,
 expert cache's sizing with zero layers, graph capture of an empty window); the VRAM of a second `GpuStage` on the same
 card (its own expert cache next to stage 0's empty one); the hand-off copy's cost (a few rows of `n_embd`).
 
+**Two ways to build (c2)**, checked further in the code (still not built):
+
+- **(c2a) zero layers in stage 0.** `Verifier::init` refuses an empty range (`verify.cpp`: `if (lb_ < 0 || lb_ >= le_ ||
+  ...)` is an error), so it needs a guarded exception there. Past that, a window of a later stage reads its hand-off
+  into `R_`, `bo_`, `inj2_`, runs its layers and writes the same buffers to its hand-off out (near "in a later stage of
+  a layer split, the previous stage's residual"), so with no layers it is a pass-through. `Prefill` has no such range
+  check but has not been read for zero layers; the local stage 0's weights, session and expert cache would be sized for
+  zero layers (untested).
+- **(c2b) a small stage 0 (recommended first).** Stage 0 keeps vanilla's minimum of two AMD layers
+  (`[front_lb, front_lb + 2)`), stage 1 the rest, as a full `GpuStage` **on the same card**. No zero-layer case: the
+  only exception is a later stage on device 0 beside stage 0 when `front_lb > 0` (vanilla requires `split_devs[i] > 0`,
+  and its own same-card mode `split_same` is the restricted one above). Overlap: the NVIDIA card's 15 layers of window
+  K+1 run beside stage 1's window K; stage 0's two layers of K+1 share the AMD card with stage 1. Open: two expert caches
+  on one card (both take a share of its VRAM: the planner must split it), the free-VRAM readings of two stages on one
+  device (loaded one after the other), and two streams of one card in the pipeline (`pl_stream`).
+
 **(c3) The front stage as a pipeline stage in the loop.** Teach the pipelined loop that `pl_nf` counts the remote front
 stage (`VF(0, w)` = a front-only call, `snap_take` = the front stage's own snapshot). Cleanest in concept, but a
 change to vanilla's scheduling code, which `.ai/PROJECT.md` rules out without the Human User's agreement. Fallback if
