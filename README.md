@@ -44,9 +44,8 @@ across both kinds of card.
 ## Results
 
 On the test machine (an RTX 4070 Ti SUPER and two Radeon AI PRO R9700, with Qwen3.8-Flash-Next), the best session of
-a coding agent so far ran at **146 tokens per second**, and at 163 while writing tool calls. In a first side-by-side
-test on the same recorded agent session, the mixed split was about 5% faster than the two AMD cards alone (130 against
-124 tokens per second, one run each); more runs are planned.
+a coding agent so far ran at **146 tokens per second**, and at 163 while writing tool calls. Speed depends strongly on
+the task; comparisons with other setups will follow.
 
 The machine, its configuration and every result: **[docs/TEST_SETUP.md](docs/TEST_SETUP.md)**.
 

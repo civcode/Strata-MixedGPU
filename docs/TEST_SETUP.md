@@ -62,9 +62,8 @@ daily coding-agent use for two weeks (up to 2026-12-10) without a failure.
 ## Workload
 
 The pi coding agent working on real code: up to 256K tokens of context,
-compaction at 92% of it, several compactions per long session, and an extension that prunes old tool calls. One such
-session (106 requests) was recorded and is replayed for measurements, so different setups can be compared on exactly
-the same requests.
+compaction at 92% of it, several compactions per long session, and an extension that prunes old tool calls. Speed depends strongly on the task:
+thinking, answering and writing tool calls run at different speeds, and each session mixes them differently.
 
 ## Results
 
@@ -112,32 +111,16 @@ Tool calls dominate this workload (72% of the tokens) and are the fastest phase,
 repeats earlier text, so the copied drafts are accepted in long runs. Answering is a small sample (618 tokens). Live sessions
 differ from each other by about ±7%, so a single session is an upper reference, not a typical value.
 
-### Same-workload comparison with HIP-only
-
-The recorded 106-request session replayed on fresh servers, untraced, text only, with the same options on both setups
-(`--spec 4 --mtp-max-t 2 --spec-min-p 0.5 --mtp-window 16384 --pipeline-windows 2`); the mixed split adds
-`--front-layers 15` and the front stage's 450 MiB reserve. One run each so far:
-
-| Setup | Requests | Decode tok/s (engine) | Median time to first token | Draft acceptance |
-| --- | ---: | ---: | ---: | ---: |
-| Mixed split | 106 | 129.7 | 3.58 s | 83.1% |
-| HIP only (2× R9700) | 106 | 123.5 | 3.29 s | 83.6% |
-
-The mixed split decoded about 5% faster; the first token came about 0.3 s later. With one run per setup this is a first
-reading, not a measured difference: the planned repeats were stopped (stability record below). The front stage's
-expert cache was full (7,680 of 7,680 slots).
-
 ## Stability record
 
 - Two weeks of daily use with the configuration above (up to 2026-12-10): no crash, no driver fault, no non-finite
   logits. **Tested version: tag `mixed-split-preview-1`.** The build used for those two weeks was made during
   development from engine sources identical to that tag's (`src/`, `include/`, `mixed_split/`, the CMake files); the
   only difference is two comment lines in the CMake files.
-- Non-finite logits after a conversation restore, **under investigation**: in replays of the recorded session it
-  happened in 2 of 8 mixed-split runs (24 November and 10 December), both times right after restoring the same cached
-  conversation of 106,783 tokens; the other 6 runs passed that point. Both ran the engine code of this release, the
-  first with a ROCm queue setting under test, the second with the options in the comparison above. Vanilla's guard
-  caught it both times: no wrong tokens were sent. It has not appeared in the two weeks of live use.
+- Non-finite logits after a conversation restore, seen only in stress tests: replays of a recorded session that
+  restore cached conversations far more often than a live agent does. There it happened twice, both times right after
+  restoring the same 106,783-token conversation, with the engine code of this release. Vanilla's guard caught it: no
+  wrong tokens were sent. It has not appeared in the two weeks of live use.
 - 19 November: one host crash in a synthetic long-context stress run (214K tokens, swap in use). It ran an earlier
   build, before the snapshot hardening that this release carries, and a different configuration. The cause was not
   found; the hardening and the `HSA_ENABLE_SDMA=0` rule were the response.

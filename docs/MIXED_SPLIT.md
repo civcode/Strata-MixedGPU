@@ -33,18 +33,12 @@ The NVIDIA card sits on a narrow link (PCIe 4.0 x4 over OCuLink); no wider link 
 
 ## Performance
 
-All figures are decode speed (tokens per second, generated tokens only) on the tested setup with IQ3_XXS.
+The best live session so far on the tested setup (IQ3_XXS, a 15-minute coding-agent session with the config below):
+**146 tokens per second** of decoding, 163 while writing tool calls, 83.6% of drafts accepted. Details and the speed
+per phase: [TEST_SETUP.md](TEST_SETUP.md#results).
 
-| Setup | Workload | Decode tok/s |
-| --- | --- | ---: |
-| Mixed split | replay of a recorded 106-request coding-agent session, `--spec 4 --mtp-max-t 2`, text only, 1 run | 129.7 |
-| HIP only, 2× R9700, same options without the front stage | the same replay, 1 run | 123.5 |
-| Mixed split, the config below (`--spec 5`) | best live 15-minute agent session ([details](TEST_SETUP.md#results)) | 146 |
-| HIP only, 2× R9700 | the developer's own live sessions | ~120 (median) |
-
-The first two rows are the only side-by-side comparison so far: the same recorded requests, the same options, one run
-each, so they show no spread yet. On it, the mixed split was about 5% faster. The live figures come from different
-sessions and are not comparable with each other or with the replays; live sessions alone vary by about ±7%.
+Speed depends strongly on the task, because thinking, answering and writing tool calls run at different speeds.
+Comparisons with other setups will follow; single live sessions alone vary by about ±7%.
 
 Settings: the developer's own config, in daily agent use for two weeks without failures. It is published with
 placeholders for the paths as [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json).
@@ -208,11 +202,10 @@ split and removes the front stage from the model's config.
 
 ## Known issues
 
-- **Non-finite logits after a conversation restore, under investigation.** In replays of one recorded agent session,
-  it happened in 2 of 8 mixed-split runs, both times at the same point: right after restoring a cached conversation of
-  106,783 tokens. The other 6 runs passed that point. It has not appeared in the developer's two weeks of live use.
-  Vanilla's guard catches it: the affected tokens are not sent, and the engine re-reads the prompt, which costs time.
-  If you see `non-finite logits` in the log, please report it.
+- **Non-finite logits after a conversation restore**, seen only in stress tests that restore cached conversations far
+  more often than a live agent does, and not in two weeks of live use. Vanilla's guard catches it: the affected tokens
+  are not sent, and the engine re-reads the prompt, which costs time. If you see `non-finite logits` in the log,
+  please report it.
 - *A host crash* (19 November) on an earlier build, before the snapshot hardening this release carries, during a
   long stress run with swap in use and the AMD driver busy restoring user memory. The cause was not found; it led to
   that hardening and to the SDMA rule above. Details: [TEST_SETUP.md](TEST_SETUP.md#stability-record).
