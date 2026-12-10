@@ -259,12 +259,15 @@ split and removes the front stage from the model's config.
 
 ## Reporting a problem
 
-Please open an issue with the **Mixed split report** form. It asks for:
+This is a developer preview: reports are most useful when they come with a diagnosis, and best with a fix or a pull
+request (see [Contributing](../README.md#contributing)). Open an issue with the **Mixed split report** form. It asks
+for:
 
 - your cards, driver versions (NVIDIA driver, CUDA toolkit, ROCm) and Linux distribution;
 - the model file and the run config `strata-<model>.json` (remove anything private);
 - the server log around the problem (`strata-<model>.log`), and any `amdgpu` or `NVRM` lines from `journalctl -k` at
-  that time.
+  that time;
+- what you found out about the cause and what you tried.
 
 ## What differs from vanilla
 
