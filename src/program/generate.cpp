@@ -218,6 +218,15 @@ bool draft_vocab_whole_head();       // STRATA_METAL_DRAFT_VOCAB=full
 #include <set>
 #include <unordered_map>
 #include <vector>
+#if defined(STRATA_MIXED_SPLIT)
+#include "strata/mixed_split/front_link.hpp"
+#include "strata/mixed_split/front_placement.hpp"
+#include "strata/mixed_split/front_runner.hpp"
+#include "strata/mixed_split/front_session.hpp"
+#include "strata/mixed_split/worker_process.hpp"
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 // STRATA_DF2_TAP_DUMP=FILE (research, off by default): every prompt tap batch the DFlash2 context takes is appended to FILE as
 // int64 pos0, int64 rows, then rows x floats_per_row float32 (the tap rows [rows][taps][n_embd]), for the layer-major / chunk-major
@@ -1108,6 +1117,14 @@ struct Options {
     /// when K is not accepted as guessed).  0 = off (the stages take turns).
     /// -1 (not asked for) = 2 on gfx12 (HIP) layer splits of 3 or more stages, else 0; --pipeline-windows N asks for it.
     int pipeline_windows = -1;
+#if defined(STRATA_MIXED_SPLIT)
+    // MIXED SPLIT (.ai/SEAM.md): the layers [0, front_layers) run in another process, the `front_exe` engine (a
+    // build for the other make of card), which this one starts with --front-stage.
+    std::string front_exe;                 ///< --front-exe: the other build's strata (absolute path)
+    int front_layers = 0;                  ///< --front-layers K: the front stage runs layers [0, K)
+    std::vector<std::string> front_args;   ///< --front-arg A (repeatable): appended to the front stage's arguments
+    int front_stage = 0;                   ///< --front-stage K: THIS process is the front stage (set by the host)
+#endif
     /// A layer split: each card keeps the dense weights of its own layers only (the rest of the model's are another
     /// card's), and the VRAM this frees goes to its expert cache.  --no-trim-stage-weights: every card keeps them all.
     bool trim_stage_weights = true;
@@ -1628,6 +1645,418 @@ void drive_pool_split(void* u, const float* x, const int32_t* ids, int64_t n, in
 void drive_pool_split_invariant(void* u, const float* x, const int32_t* ids, int64_t n, int64_t k, float* out, int64_t l) {
     drive_pool_split_impl(u, x, ids, n, k, out, l, strata::kernels::cpu::NativeArithmetic::WindowInvariant);
 }
+#if defined(STRATA_MIXED_SPLIT)
+
+// ================================ MIXED SPLIT (.ai/SEAM.md) ================================
+/// STRATA_SPLIT_TIMING: a running sum and the part since the last report.
+struct MixedSplitSum {
+    double ms = 0.0, ms0 = 0.0;
+    int64_t n = 0, n0 = 0;
+    void add(double v) { ms += v; ++n; }
+    double avg_new() const { return n > n0 ? (ms - ms0) / (double) (n - n0) : 0.0; }
+    double sum_new() const { return ms - ms0; }
+    int64_t n_new() const { return n - n0; }
+    void mark() { ms0 = ms; n0 = n; }
+};
+/// STRATA_SPLIT_TIMING, --pipeline-windows: the front stage's record of its last pipelined window of a parity, in the
+/// shared memory both processes map (32 bytes into the parity's ready-word slot; the GPU reads only the word at its
+/// start).  The front stage writes it, the host reads it at a wrong guess's verdict.  Logging only.
+struct MixedSplitPlMark {
+    std::atomic<int64_t> pos0;     ///< the window's first position (-1: none)
+    std::atomic<int64_t> end_ns;   ///< steady_clock (CLOCK_MONOTONIC, the same in both processes) at its end; 0: running
+};
+inline MixedSplitPlMark* mixed_split_pl_mark(void* ready_slot) { return reinterpret_cast<MixedSplitPlMark*>((uint8_t*) ready_slot + 32); }
+inline int64_t mixed_split_now_ns() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+/// STRATA_SPLIT_TIMING (logging only): one stage's GPU time per window, from two events on the stream that does the
+/// work (Verifier::set_launch_mark, or a wait the host queues).  A pair is read when the next one is recorded or at a
+/// report; by then the stream has passed it (the window was synced), so the read does not wait.
+struct MixedSplitGpuSpan {
+    cudaEvent_t ev[2] = {nullptr, nullptr};
+    int dev = -1;
+    bool open = false;      ///< the first event of a pair is recorded
+    bool pending = false;   ///< a whole pair is recorded and not read yet
+    MixedSplitSum sum;          ///< the pairs read
+    void mark(cudaStream_t cs, bool second) {
+        if (!second) {
+            collect();
+            if (ev[0] == nullptr) {
+                if (cudaGetDevice(&dev) != cudaSuccess) { (void) cudaGetLastError(); return; }
+                if (cudaEventCreate(&ev[0]) != cudaSuccess || cudaEventCreate(&ev[1]) != cudaSuccess) { (void) cudaGetLastError(); ev[0] = ev[1] = nullptr; return; }
+            }
+            open = cudaEventRecord(ev[0], cs) == cudaSuccess;
+            if (!open) (void) cudaGetLastError();   // (only this call's error: a sticky one stays for vanilla's checks)
+        } else if (open) {
+            open = false;
+            pending = cudaEventRecord(ev[1], cs) == cudaSuccess;
+            if (!pending) (void) cudaGetLastError();
+        }
+    }
+    void collect() {
+        if (!pending) return;
+        pending = false;
+        const strata::core::OnDevice on(dev);
+        float f = 0.0f;
+        if (cudaEventSynchronize(ev[1]) == cudaSuccess && cudaEventElapsedTime(&f, ev[0], ev[1]) == cudaSuccess) sum.add(f);
+        else (void) cudaGetLastError();
+    }
+};
+inline bool mixed_split_timing() {
+    static const bool on = std::getenv("STRATA_SPLIT_TIMING") != nullptr;
+    return on;
+}
+
+/// The host's end of the front link: the worker process, the shared hand-off memory and the calls the first local
+/// stage forwards.  Declared before everything that uses the GPU, so it ends after it: the destructor closes the
+/// socket (the worker's cue to end) and waits for the worker; it never signals it.
+struct MixedSplitHost {
+    strata::mixed_split::WorkerProcess worker;
+    strata::mixed_split::SharedRegion region;
+    std::unique_ptr<strata::mixed_split::RemoteFrontStage> link;
+    bool window_open = false;          ///< the front stage holds a window that was neither committed nor dropped
+    std::vector<int32_t> tok32;
+    bool on() const { return link != nullptr; }
+    bool drop_window(std::string& err) {
+        pf_buf = -1;   // (any other call ends a prompt chunk read ahead: the front stage waits for it first)
+        if (!window_open) return true;
+        window_open = false;   // (vanilla runs the next window over a window nobody committed)
+        return timed(kTSession, [&] { return link->session(strata::mixed_split::SessionOp::Abandon, 0, 0, err); });
+    }
+    // STRATA_SPLIT_TIMING (logging only): the link's round trips, the first local stage's wait on the front stage's
+    // ready word (a bounded wait queued on its stream just before its window graph, between two events), every local
+    // stage's window graph on its GPU (Verifier::set_launch_mark)
+    const uint32_t* t_flag_d = nullptr;   ///< the front stage's ready word, as that device sees it
+    uint32_t *t_err_h = nullptr, *t_err_d = nullptr;
+    MixedSplitSum t_run, t_commit;
+    MixedSplitGpuSpan t_wait;
+    std::vector<std::unique_ptr<MixedSplitGpuSpan>> t_stage;   ///< one per local stage
+    // STRATA_SPLIT_TIMING: every other link call's round trip (per request), and with --pipeline-windows the first local
+    // stage's wait on each parity's ready word, the verdicts on wrong guesses against the front stage's window end
+    enum { kTImages, kTSteer, kTReset, kTSession, kTPrefill, kTPfStart, kTPlRun, kTPlCommit, kTPlUndo, kTN };
+    MixedSplitSum t_op[kTN];
+    strata::core::Verifier* t_pl_ver[2] = {nullptr, nullptr};   ///< the first local stage's verifier of each parity
+    const uint32_t* t_pl_flag_d[2] = {nullptr, nullptr};        ///< each parity's ready word, as that device sees it
+    MixedSplitPlMark* t_pl_mark[2] = {nullptr, nullptr};            ///< the front stage's window records (shared memory)
+    MixedSplitGpuSpan t_pl_wait[2];
+    int64_t t_pl_wait_n = 0, t_pl_wait_held = 0, t_pl_wait_n0 = 0, t_pl_wait_held0 = 0;   ///< waits read, of them > 0.1 ms
+    MixedSplitSum t_doom_before;    ///< wrong guesses whose front window had ended at the verdict: how long before
+    MixedSplitSum t_doom_after;     ///< ... still running at the verdict: how long it ran on after it
+    int t_doom_q = -1;          ///< a wrong guess judged while its front window ran: its parity (read at the undo)
+    int64_t t_doom_pos = -1, t_doom_at = 0;
+    template <class F> bool timed(int k, F&& f) {
+        if (!mixed_split_timing()) return f();
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool ok = f();
+        t_op[k].add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        return ok;
+    }
+    /// STRATA_SPLIT_TIMING: a pipelined window's wait on its ready word, queued on the first local stage's stream
+    /// right after the front stage took the window (before that stage's own launch); logging only.
+    void time_pl_wait(int q) {
+        strata::core::Verifier* v = t_pl_ver[q];
+        if (v == nullptr || t_pl_flag_d[q] == nullptr) return;
+        const strata::core::OnDevice on(v->device());
+        if (t_err_h == nullptr && (cudaHostAlloc((void**) &t_err_h, 64, cudaHostAllocMapped) != cudaSuccess ||
+                                   cudaHostGetDevicePointer((void**) &t_err_d, t_err_h, 0) != cudaSuccess)) {
+            (void) cudaGetLastError();
+            t_err_h = t_err_d = nullptr;
+            t_pl_flag_d[0] = t_pl_flag_d[1] = nullptr;
+            return;
+        }
+        MixedSplitGpuSpan& sp = t_pl_wait[q];
+        const int64_t before = sp.sum.n;
+        const double ms_before = sp.sum.ms;
+        sp.mark(v->stream(), false);   // (reads the pair of this parity's window before: long done)
+        if (sp.sum.n > before) {
+            ++t_pl_wait_n;
+            if (sp.sum.ms - ms_before > 0.1) ++t_pl_wait_held;
+        }
+        strata::kernels::wait_handoff(t_pl_flag_d[q], 1u, t_err_d, 30000ull * 1000000ull, v->stream());
+        sp.mark(v->stream(), true);
+    }
+    /// --pipeline-windows: the decode loop judged the guess of the speculative window of parity `q` at `pos0` wrong.
+    /// STRATA_SPLIT_TIMING: whether the front stage's window had ended then (logging only).
+    void pl_doomed(int q, int64_t pos0) {
+        if (!mixed_split_timing() || t_pl_mark[q] == nullptr) return;
+        const int64_t now = mixed_split_now_ns();
+        const int64_t p = t_pl_mark[q]->pos0.load(std::memory_order_acquire), end = t_pl_mark[q]->end_ns.load(std::memory_order_acquire);
+        if (p == pos0 && end > 0) t_doom_before.add((double) (now - end) / 1e6);
+        else if (p == pos0) { t_doom_q = q; t_doom_pos = pos0; t_doom_at = now; }
+    }
+    bool run(int T, const int32_t* tokens, int64_t pos0, std::string& err) {
+        if (!drop_window(err)) return false;
+        const auto t0 = std::chrono::steady_clock::now();
+        if (!link->run(T, tokens, pos0, err)) return false;
+        window_open = true;
+        if (mixed_split_timing()) t_run.add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        return true;
+    }
+    bool commit(int n_keep, std::string& err) {
+        window_open = false;
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool ok = link->commit(n_keep, err);
+        if (mixed_split_timing()) t_commit.add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        return ok;
+    }
+    // --pipeline-windows: the first stage's verifier of parity `q` launches / commits (Verifier::FrontCalls), and the
+    // decode loop's undo of a wrong guess restores the front stage's GDN state as it restores the first stage's
+    bool pl_run(int q, int T, const int32_t* tokens, int64_t pos0, std::string& err) {
+        if (!drop_window(err)) return false;
+        if (timed(kTPlRun, [&] { return link->pl_run(q, T, tokens, pos0, err); })) {
+            if (mixed_split_timing()) time_pl_wait(q);
+            return true;
+        }
+        err = "mixed split: the front stage: " + err;
+        return false;
+    }
+    bool pl_commit(int q, int n_keep, std::string& err) {
+        if (timed(kTPlCommit, [&] { return link->pl_commit(q, n_keep, err); })) return true;
+        err = "mixed split: the front stage: " + err;
+        return false;
+    }
+    bool pl_undo(int q, std::string& err) {
+        if (timed(kTPlUndo, [&] { return link->pl_undo(q, err); })) {
+            // STRATA_SPLIT_TIMING: a wrong guess judged while its front window ran: that window has ended by now
+            if (t_doom_q >= 0 && t_pl_mark[t_doom_q] != nullptr) {
+                const int64_t end = t_pl_mark[t_doom_q]->end_ns.load(std::memory_order_acquire);
+                if (t_pl_mark[t_doom_q]->pos0.load(std::memory_order_acquire) == t_doom_pos && end > 0)
+                    t_doom_after.add((double) (end - t_doom_at) / 1e6);
+                t_doom_q = -1;
+            }
+            return true;
+        }
+        err = "mixed split: the front stage: " + err;
+        return false;
+    }
+    /// STRATA_SPLIT_TIMING: the per-window averages since the last report (one line; a request's decode windows).
+    void timing_report() {
+        if (!mixed_split_timing() || link == nullptr) return;
+        t_wait.collect();
+        std::string st;
+        for (size_t i = 0; i < t_stage.size(); ++i) {
+            MixedSplitGpuSpan& sp = *t_stage[i];
+            sp.collect();
+            char b[96];
+            std::snprintf(b, sizeof b, "%sstage %zu GPU %.3f ms (%lld)", i ? ", " : "", i, sp.sum.avg_new(), (long long) sp.sum.n_new());
+            st += b;
+            sp.sum.mark();
+        }
+        std::fprintf(stderr, "strata serve: mixed split timing (STRATA_SPLIT_TIMING), per window since the last report: "
+                             "%lld windows; link run %.3f ms, link commit %.3f ms (%lld), first local stage's wait for the front "
+                             "stage's ready word %.3f ms (%lld); %s\n",
+                     (long long) t_run.n_new(), t_run.avg_new(), t_commit.avg_new(), (long long) t_commit.n_new(), t_wait.sum.avg_new(),
+                     (long long) t_wait.sum.n_new(), st.c_str());
+        t_run.mark(); t_commit.mark(); t_wait.sum.mark();
+        // the other link calls (count, total ms) and the pipelined windows
+        static const char* const names[kTN] = {"images", "steer", "reset", "other session", "prompt chunk (wait)", "PfStart", "PlRun",
+                                               "PlCommit", "PlUndo"};
+        std::string calls;
+        for (int k = 0; k < kTN; ++k) {
+            if (t_op[k].n_new() == 0) continue;
+            char b[96];
+            std::snprintf(b, sizeof b, "%s%s %lld x %.3f ms = %.1f ms", calls.empty() ? "" : ", ", names[k], (long long) t_op[k].n_new(),
+                          t_op[k].avg_new(), t_op[k].sum_new());
+            calls += b;
+            t_op[k].mark();
+        }
+        if (!calls.empty()) std::fprintf(stderr, "strata serve: mixed split timing (STRATA_SPLIT_TIMING), link calls since the last report: %s\n", calls.c_str());
+        t_pl_wait[0].collect();
+        t_pl_wait[1].collect();
+        MixedSplitSum w;   // both parities
+        w.ms = t_pl_wait[0].sum.sum_new() + t_pl_wait[1].sum.sum_new();
+        w.n = t_pl_wait[0].sum.n_new() + t_pl_wait[1].sum.n_new();
+        if (w.n > 0 || t_doom_before.n_new() > 0 || t_doom_after.n_new() > 0)
+            std::fprintf(stderr, "strata serve: mixed split timing (STRATA_SPLIT_TIMING), pipelined windows since the last report: "
+                                 "first local stage's wait for the front stage's ready word %.3f ms per window (%lld), longer than "
+                                 "0.1 ms in %lld of %lld read; wrong guesses: the front window had ended at the verdict in %lld "
+                                 "(%.3f ms before it), still ran in %lld (%.3f ms on after it)\n",
+                         w.n > 0 ? w.ms / (double) w.n : 0.0, (long long) w.n, (long long) (t_pl_wait_held - t_pl_wait_held0),
+                         (long long) (t_pl_wait_n - t_pl_wait_n0), (long long) t_doom_before.n_new(), t_doom_before.avg_new(),
+                         (long long) t_doom_after.n_new(), t_doom_after.avg_new());
+        t_pl_wait[0].sum.mark(); t_pl_wait[1].sum.mark();
+        t_pl_wait_n0 = t_pl_wait_n; t_pl_wait_held0 = t_pl_wait_held;
+        t_doom_before.mark(); t_doom_after.mark();
+    }
+    /// STRATA_SPLIT_TIMING: time every local stage's window graphs (the stage's Verifier::set_launch_mark).
+    /// The first local stage (`first`) also gets the wait on the ready word, queued before its graph.
+    void time_stage(strata::core::Verifier& v, bool first) {
+        if (!mixed_split_timing()) return;
+        t_stage.push_back(std::make_unique<MixedSplitGpuSpan>());
+        MixedSplitGpuSpan* sp = t_stage.back().get();
+        v.set_launch_mark([this, sp, first](cudaStream_t cs, bool after) {
+            if (first && !after && t_flag_d != nullptr) {
+                if (t_err_h == nullptr && (cudaHostAlloc((void**) &t_err_h, 64, cudaHostAllocMapped) != cudaSuccess ||
+                                           cudaHostGetDevicePointer((void**) &t_err_d, t_err_h, 0) != cudaSuccess)) {
+                    (void) cudaGetLastError();
+                    t_err_h = t_err_d = nullptr;
+                    t_flag_d = nullptr;
+                    std::fprintf(stderr, "strata serve: mixed split timing: no mapped word for the wait; the wait is not timed\n");
+                }
+                if (t_err_d != nullptr) {
+                    t_wait.mark(cs, false);
+                    // the same bounded wait the window graph starts with (30 s, STRATA_SPLIT_WAIT_MS's default); the
+                    // graph's own wait then finds the word up
+                    strata::kernels::wait_handoff(t_flag_d, 1u, t_err_d, 30000ull * 1000000ull, cs);
+                    t_wait.mark(cs, true);
+                }
+            }
+            sp->mark(cs, after);
+        });
+    }
+    // ---- the prompt chunks (Prefill::set_remote_in): two row buffers in the shared memory.  The front stage reads a
+    // chunk into one of them (PfStart, answered once taken) and PfWait returns when its rows are there.  While the first
+    // local stage reads chunk c from one buffer, the front stage reads chunk c+1 of the same run into the other.
+    // Vanilla's chunk plan is unchanged: the front stage only starts each chunk earlier.  No chunk is read ahead past a
+    // position where the front stage must save its part of a checkpoint (`pf_snapshot_due`, the first stage's rule):
+    // it must hold exactly those tokens then.  STRATA_MIXED_PF_AHEAD=0: every chunk waits (no read ahead).
+    const float* pf_rows[2] = {nullptr, nullptr};
+    int64_t pf_cap = 0;
+    std::function<bool(int64_t done)> pf_snapshot_due;
+    int pf_buf = -1, pf_next = 0;        ///< the buffer of the chunk read ahead (-1: none); the buffer a new chunk takes
+    int64_t pf_pos = -1, pf_n = 0;
+    std::vector<int32_t> pf_tok;         ///< the chunk read ahead
+    static bool pf_ahead() {
+        static const bool on = [] { const char* v = std::getenv("STRATA_MIXED_PF_AHEAD"); return v == nullptr || std::atoi(v) != 0; }();
+        return on;
+    }
+    bool pf_start(const int64_t* tokens, int64_t n, int64_t pos0, int b, std::string& err) {
+        if (n > pf_cap) { err = "mixed split: a prompt chunk larger than the shared hand-off"; return false; }
+        tok32.resize((size_t) n);
+        for (int64_t i = 0; i < n; ++i) tok32[(size_t) i] = (int32_t) tokens[i];
+        return timed(kTPfStart, [&] { return link->prefill_start(tok32.data(), n, pos0, b, err); });
+    }
+    const float* prefill(const int64_t* tokens, int64_t n, int64_t pos0, bool, int64_t next_n, std::string& err) {
+        int b = -1;
+        if (pf_buf >= 0) {   // read ahead: the same chunk?
+            bool same = pf_pos == pos0 && pf_n == n;
+            for (int64_t i = 0; same && i < n; ++i) same = pf_tok[(size_t) i] == (int32_t) tokens[i];
+            if (!same) {
+                pf_buf = -1;
+                err = "mixed split: the front stage read another prompt chunk ahead than the one the first stage reads";
+                return nullptr;
+            }
+            b = pf_buf;
+            pf_buf = -1;
+        } else {
+            if (!drop_window(err)) return nullptr;
+            b = pf_next;
+            if (!pf_start(tokens, n, pos0, b, err)) { err = "mixed split: the front stage: " + err; return nullptr; }
+        }
+        if (!timed(kTPrefill, [&] { return link->prefill_wait(b, err); })) { err = "mixed split: the front stage: " + err; return nullptr; }
+        pf_next = 1 - b;
+        if (next_n > 0 && pf_ahead() && !(pf_snapshot_due && pf_snapshot_due(pos0 + n))) {
+            // chunk c+1 into the other buffer: the first stage read the chunk before from it, and that chunk has
+            // finished (its stream was synchronized at the chunk's end) before this one starts
+            if (!pf_start(tokens + n, next_n, pos0 + n, pf_next, err)) { err = "mixed split: the front stage: " + err; return nullptr; }
+            pf_buf = pf_next;
+            pf_pos = pos0 + n;
+            pf_n = next_n;
+            pf_tok.assign(tok32.begin(), tok32.end());
+        }
+        return pf_rows[b];
+    }
+    bool reset(std::string& err) {
+        window_open = false;
+        pf_buf = -1;
+        return timed(kTReset, [&] { return link->session(strata::mixed_split::SessionOp::Reset, 0, 0, err); });
+    }
+    /// A save or restore of the first stage's session, repeated on the front stage's for the same tokens `ids[0, n)`:
+    /// Snapshot / Restore (a checkpoint), Park / Unpark (the conversation cache).  The front stage refuses it when its
+    /// session does not hold those tokens.
+    /// `steer`: the control-vector switch the state was computed with (vanilla's cvec_cached / SavedConversation::cvec;
+    /// true without a vector).  `imgs`: the state's pictures (vanilla's ConversationCheckpoint::imgs; those below n count).
+    template <class T, class K>
+    bool at(strata::mixed_split::SessionOp op, const T* ids, int64_t n, bool steer, const std::vector<K>& imgs, std::string& err) {
+        if (!drop_window(err)) return false;
+        if (timed(kTSession, [&] { return link->session(op, strata::mixed_split::state_key(ids, n, steer, imgs), n, err); })) return true;
+        err = "mixed split: the front stage: " + err;
+        return false;
+    }
+    /// The host's conversation cache let the parked copy of `ids[0, n)` go: the front stage drops its own (no window or
+    /// session change on either side).
+    template <class T, class K>
+    bool drop(const T* ids, int64_t n, bool steer, const std::vector<K>& imgs, std::string& err) {
+        return link->session(strata::mixed_split::SessionOp::Drop, strata::mixed_split::state_key(ids, n, steer, imgs), n, err);
+    }
+    /// The request's image input, as vanilla built it for its own stages: the position table (`mrope`, null for a text
+    /// request), the image rows the prompt path reads (`row_ptr`, by prompt position) and the picture keys.  The front
+    /// stage's layers read the same before the request's first prompt chunk.
+    template <class K>
+    bool images(int64_t n, const std::vector<K>& keys, const std::vector<const float*>* row_ptr, const std::vector<int32_t>* mrope,
+                int64_t n_embd, std::string& err) {
+        if (!drop_window(err)) return false;
+        strata::mixed_split::FrontImages im;
+        im.n = n;
+        if (mrope != nullptr && row_ptr != nullptr && !keys.empty()) {
+            im.mrope = *mrope;
+            for (size_t k = 0; k < keys.size(); ++k) {
+                // a picture's rows: its <|image_pad|> run, up to the next picture
+                const int64_t s0 = keys[k].start, bound = k + 1 < keys.size() ? keys[k + 1].start : n;
+                int64_t r = 0;
+                while (s0 + r < bound && s0 + r < (int64_t) row_ptr->size() && (*row_ptr)[(size_t) (s0 + r)] != nullptr) ++r;
+                im.images.push_back({s0, keys[k].hash, r});
+                for (int64_t j = 0; j < r; ++j) {
+                    const float* row = (*row_ptr)[(size_t) (s0 + j)];
+                    im.rows.insert(im.rows.end(), row, row + n_embd);
+                }
+            }
+        }
+        if (timed(kTImages, [&] { return link->images(im, err); })) return true;
+        err = "mixed split: the front stage: " + err;
+        return false;
+    }
+    /// The request's control-vector switch (vanilla's cvec_set_enabled), repeated on the front stage.
+    bool steer(bool on, std::string& err) {
+        if (!drop_window(err)) return false;
+        if (timed(kTSteer, [&] { return link->session(strata::mixed_split::SessionOp::Steer, on ? 1 : 0, 0, err); })) return true;
+        err = "mixed split: the front stage: " + err;
+        return false;
+    }
+    ~MixedSplitHost() {
+        if (!worker.started()) return;
+        std::string e;
+        if (link && !link->broken()) (void) link->shutdown(e);
+        link.reset();
+        std::fprintf(stderr, "strata serve: mixed split: waiting for the front stage (PID %ld) to end\n", (long) worker.pid());
+        if (worker.finish(e)) std::fprintf(stderr, "strata serve: mixed split: the front stage ended cleanly\n");
+        else std::fprintf(stderr, "strata serve: mixed split: %s\n", e.c_str());
+    }
+};
+
+/// The front stage's side of the link: the forwarded calls on this process's own first-stage objects.
+struct MixedSplitFrontBackend final : strata::mixed_split::FrontBackend {
+    std::function<bool(int, const int32_t*, int64_t, std::string&)> f_run;
+    std::function<bool(int, std::string&)> f_commit;
+    std::function<bool(const int32_t*, int64_t, int64_t, bool, std::string&)> f_prefill;
+    std::function<bool(strata::mixed_split::SessionOp, int64_t, int64_t, std::string&)> f_session;
+    std::function<bool(strata::mixed_split::FrontImages&, std::string&)> f_images;
+    std::function<bool(int, int, const int32_t*, int64_t, std::string&)> f_pl_run;
+    std::function<bool(int, int, std::string&)> f_pl_commit;
+    std::function<bool(int, std::string&)> f_pl_undo;
+    std::function<bool(const int32_t*, int64_t, int64_t, int, std::string&)> f_pf_start;
+    std::function<bool(int, std::string&)> f_pf_wait;
+    bool prefill_start(const int32_t* tokens, int64_t n, int64_t pos0, int buf, std::string& err) override {
+        return f_pf_start(tokens, n, pos0, buf, err);
+    }
+    bool prefill_wait(int buf, std::string& err) override { return f_pf_wait(buf, err); }
+    bool pl_run(int q, int T, const int32_t* tokens, int64_t pos0, std::string& err) override { return f_pl_run(q, T, tokens, pos0, err); }
+    bool pl_commit(int q, int n_keep, std::string& err) override { return f_pl_commit(q, n_keep, err); }
+    bool pl_undo(int q, std::string& err) override { return f_pl_undo(q, err); }
+    bool attach(const strata::mixed_split::LinkIdentity&, strata::mixed_split::SharedRegion&&, std::string& err) override {
+        err = "the hand-off memory is attached already";
+        return false;
+    }
+    bool run(int T, const int32_t* tokens, int64_t pos0, std::string& err) override { return f_run(T, tokens, pos0, err); }
+    bool commit(int n_keep, std::string& err) override { return f_commit(n_keep, err); }
+    bool prefill(const int32_t* tokens, int64_t n, int64_t pos0, bool last, std::string& err) override {
+        return f_prefill(tokens, n, pos0, last, err);
+    }
+    bool session(strata::mixed_split::SessionOp op, int64_t a, int64_t b, std::string& err) override { return f_session(op, a, b, err); }
+    bool images(strata::mixed_split::FrontImages& im, std::string& err) override { return f_images(im, err); }
+};
+
+#endif
 
 /// Layer split across GPUs: a later stage on its own device, with its own copy of the dense weights, a session, an
 /// expert cache for its layers, a verify window and a prompt path; the last one also holds the head (the drafter
@@ -4053,6 +4482,12 @@ int main(int argc, char** argv) {
         else if (a == "--no-publish-kernel") o.no_publish_kernel = true;
         else if (a == "--no-fused-gdn") o.no_fused_gdn = true;
         else if (a == "--no-fast-select") o.no_fast_select = true;
+#if defined(STRATA_MIXED_SPLIT)
+        else if (a == "--front-exe") o.front_exe = next("--front-exe");
+        else if (a == "--front-layers") o.front_layers = std::atoi(next("--front-layers"));
+        else if (a == "--front-arg") o.front_args.push_back(next("--front-arg"));
+        else if (a == "--front-stage") o.front_stage = std::atoi(next("--front-stage"));
+#endif
         else {
             // An unknown flag is an ERROR and not a warning: a typo'd `--max-neww` that silently generated 16
             // tokens would look like a working run.
@@ -4476,6 +4911,108 @@ int main(int argc, char** argv) {
         return n > 0 ? n : 0;
     }();
     strata::core::set_primary_device(primary_device);
+#if defined(STRATA_MIXED_SPLIT)
+    // ---- MIXED SPLIT (.ai/SEAM.md).  `front_lb` > 0: this process is the host and its first stage starts at that
+    // layer (the layers before it run in the front stage's process).  `front_le` > 0: this process IS the front
+    // stage and runs layers [0, front_le), then serves the front link instead of the serve protocol.
+    const int64_t front_lb = o.front_exe.empty() ? 0 : o.front_layers;
+    const int64_t front_le = o.front_stage;
+    size_t front_parts_cap = 0, front_images_cap = 0;   // the front stage's session store (set below)
+    bool front_pipe = false;   // the front stage of a host with --pipeline-windows: a verifier per window parity (set below)
+    MixedSplitHost mixed_host;
+    if (!o.front_exe.empty() || o.front_layers != 0) {
+        const char* no = !o.serve ? "it needs --serve"
+                       : o.front_exe.empty() || o.front_exe[0] != '/' ? "--front-exe needs the absolute path of the other build's strata"
+                       : o.front_layers < 2 ? "--front-layers K needs K of 2 or more"
+                       : front_le > 0 ? "--front-stage is the front stage's own option"
+                       : o.layer_split.empty() ? "the host needs an explicit --layer-split for its own cards"
+                       : o.split_skip_if_fits ? "--split-skip-if-fits is not supported (the host's cards run layers past the front stage's)"
+                       : o.batch != 0 ? "--batch / --slots are not supported yet"
+                       : o.draft == "dflash2" || o.draft_auto ? "the DFlash2 drafter is not supported yet (--draft mtp)"
+                       : o.peer_device >= 0 ? "--peer-device is not supported yet"
+                       : o.expert_cache_remote[0] > 0 || o.expert_cache_remote[1] > 0 || o.expert_cache_remote[2] > 0
+                             ? "the helper caches (--expert-cache-remote) are not supported yet"
+                       : nullptr;
+        if (no != nullptr) {
+            std::fprintf(stderr, "strata serve: mixed split (--front-exe / --front-layers): %s\n", no);
+            return 2;
+        }
+        if (o.pipeline_windows < 0) o.pipeline_windows = 0;   // (the default would turn them on for a layer split on gfx12; asked for, they run)
+        // the prompt checkpoints and the conversation cache stay as asked: each save and restore of the first stage's
+        // session is repeated on the front stage's (MixedSplitHost::at).  The front stage gets --prompt-cache and
+        // --conversation-cache-slots too, to size its store of them.
+        // the front stage: this engine's own arguments without the host's options, as its first stage [0, K)
+        std::vector<std::string> wa;
+        for (int i = 1; i < argc; ++i) {
+            const std::string a = argv[i];
+            static const char* const with_value[] = {"--front-exe", "--front-layers", "--front-arg", "--layer-split", "--split-device",
+                                                     "--mtp", "--conversation-cache-mib",
+                                                     "--gpu", "--vram-reserve-later-mib", "--draft"};
+            bool skip_it = false;
+            for (const char* w : with_value) if (a == w) { ++i; skip_it = true; }
+            if (!skip_it) wa.push_back(a);
+        }
+        wa.push_back("--front-stage");
+        wa.push_back(std::to_string(o.front_layers));
+        // The front runner inherits its process's host-core pin. Keep it off the host's spinning pipeline core;
+        // an explicit --front-arg --host-core remains authoritative, and serial mixed mode is unchanged.
+        std::string hc = o.host_core;
+        if (hc.empty()) if (const char* e = std::getenv("STRATA_HOST_CORE")) hc = e;
+        const std::string front_hc = strata::mixed_split::front_pipeline_host_core(o.pipeline_windows, hc, o.front_args);
+        if (!front_hc.empty()) {
+            wa.push_back("--host-core");
+            wa.push_back(front_hc);
+            std::fprintf(stderr, "strata serve: mixed split: front pipeline host core %s (override with --front-arg --host-core)\n",
+                         front_hc.c_str());
+        }
+        for (const std::string& a : o.front_args) wa.push_back(a);
+        std::string werr;
+        if (!strata::mixed_split::WorkerProcess::launch(o.front_exe, wa, /*drain_ms=*/60000, mixed_host.worker, werr)) {
+            std::fprintf(stderr, "strata serve: mixed split: %s\n", werr.c_str());
+            return 1;
+        }
+        std::fprintf(stderr, "strata serve: mixed split: front stage started (PID %ld, %s): layers 0-%d there, %d-... here\n",
+                     (long) mixed_host.worker.pid(), o.front_exe.c_str(), o.front_layers - 1, o.front_layers);
+    }
+    if (front_le > 0) {
+        if (!o.serve || front_le < 2 || !o.layer_split.empty() || o.batch != 0 || !o.mtp.empty()) {
+            std::fprintf(stderr, "strata serve: --front-stage K (the front stage of a mixed split, started by the host engine) needs "
+                                 "--serve and K of 2 or more, and takes no --layer-split, --batch or --mtp\n");
+            return 2;
+        }
+        // this process inherited the host's standard input and output, which carry the host's serve protocol: it must
+        // neither read the one nor write to the other.  Its link is descriptor 3.
+        const int null_fd = ::open("/dev/null", O_RDONLY);
+        if (null_fd < 0 || ::dup2(null_fd, 0) < 0 || ::dup2(2, 1) < 0) {
+            std::fprintf(stderr, "strata serve: front stage: redirecting the standard streams failed\n");
+            return 1;
+        }
+        if (null_fd > 2) (void) ::close(null_fd);
+        ::setenv("STRATA_PREFILL_LAYER_MAJOR", "0", 1);   // (the layer-major walk has no hand-off out of the process)
+        // the prompt path keeps its own buffers: a loan of cache slots is taken and returned by the serve loop's prompt
+        // read around each run (host_res, relayout), which this process does not run - a chunk read here without it
+        // would compute over the experts in the slots its own buffers overwrite (all-NaN rows, report 0068)
+        o.no_prefill_borrow = true;
+        // its windows are a layer split's: at most kVerifyNarrowT rows (the shared hand-off's), so no lookup windows past
+        // them unless asked for (vanilla's default for a layer split, default_lookup_max_t)
+        if (o.lookup_max_t < 0) o.lookup_max_t = 0;
+        // its experts: from the host's arena when both name one --shared-expert-arena (one copy in RAM), else from the
+        // file mapping (--mmap-experts): two private arenas of the whole model do not fit the RAM (report 0068)
+        if (o.shared_expert_arena.empty()) o.mmap_experts = true;
+        // the host's checkpoints and parked conversations, one front part each (FrontSessionBook): as many as the host
+        // keeps - its checkpoint chain and each parked conversation's - and one more of each for a save the host skips
+        front_parts_cap = (size_t) std::max(o.prompt_cache, 0) * (size_t) (std::max(o.conversation_cache_slots, 0) + 1) + 2;
+        front_images_cap = (size_t) std::max(o.conversation_cache_slots, 0) + 1;
+        o.prompt_cache = 0;   // (its own serve loop does not run)
+        o.conversation_cache_mib = 0;
+        // the host's --pipeline-windows: this process mirrors its first stage's two verifiers (one per window parity) and
+        // its GDN snapshots, and runs no pipelined loop of its own; the VRAM vanilla keeps out of the expert cache for them
+        // (kPipeWindowMib, kPipeSnapMib) stays in the reserve
+        front_pipe = o.pipeline_windows > 0;
+        o.pipeline_windows = 0;
+        if (front_pipe) o.vram_reserve_mib += 160 + 96;
+    }
+#endif
     // parking with --layer-split saves every stage (SavedConversation::stage_images)
     // Layer split (multi-GPU): the later stages run layers [K_i, K_i+1) on their own GPUs (--split-device, default
     // the next visible ones); "auto" places the K from each GPU's free VRAM once the weights are in (below).  KV
@@ -4544,7 +5081,11 @@ int main(int argc, char** argv) {
             split_auto = false;
         } else if (ok) {
             ok = (split_auto || split_at.size() == split_devs.size()) && split_devs.size() < (size_t) SplitDrive::kMax;
+#if defined(STRATA_MIXED_SPLIT)
+            for (size_t i = 0; ok && i < split_at.size(); ++i) ok = split_at[i] >= 2 && split_at[i] > front_lb && (i == 0 || split_at[i] > split_at[i - 1]);
+#else
             for (size_t i = 0; ok && i < split_at.size(); ++i) ok = split_at[i] >= 2 && (i == 0 || split_at[i] > split_at[i - 1]);
+#endif
             for (size_t i = 0; ok && !split_same && i < split_devs.size(); ++i) {
                 ok = split_devs[i] > 0 && split_devs[i] < n_dev;
                 for (size_t j = 0; ok && j < i; ++j) ok = split_devs[i] != split_devs[j];
@@ -5481,7 +6022,12 @@ int main(int argc, char** argv) {
     // free once its fixed costs are paid, so every layer gets the same cache bytes on every card; it then runs as an explicit split with every card trimmed.  The dense set's size is
     // estimated from the pack (the native projections at the ratio the IQ3_S pack has); the check after CUDA0's load decides again from the exact figure.  Never reached by cards with
     // room; STRATA_STAGE_TRIM=0, STRATA_SPLIT_EARLY_OFF=1 or STRATA_SPILL_OFF=1 keeps the old path.
+#if defined(STRATA_MIXED_SPLIT)
+    // (MIXED SPLIT: not on the host - its proportional split would start at layer 0; the search below plans [front_lb, L))
+    if (multi_gpu && split_auto && front_lb == 0 && !trim_user_asked && !split_devs.empty() && std::getenv("STRATA_SPILL_OFF") == nullptr &&
+#else
     if (multi_gpu && split_auto && !trim_user_asked && !split_devs.empty() && std::getenv("STRATA_SPILL_OFF") == nullptr &&
+#endif
         !(std::getenv("STRATA_STAGE_TRIM") != nullptr && std::string(std::getenv("STRATA_STAGE_TRIM")) == "0") &&
         std::getenv("STRATA_SPLIT_EARLY_OFF") == nullptr && spill_discrete_gpu()) {
         namespace sw = strata::program::split_walk;
@@ -5606,10 +6152,21 @@ int main(int argc, char** argv) {
         std::fclose(f);
     };
     if (stage_trim) {
+#if defined(STRATA_MIXED_SPLIT)
+        add_foreign(front_lb, split_at[0], skip, o.mmap_experts);
+        strata::core::NativeDense::set_layer_range((int) front_lb, (int) split_at[0]);
+        std::fprintf(stderr, "strata generate: layer split: CUDA0 loads the dense weights of layers %lld-%lld only\n",
+                     (long long) front_lb, (long long) split_at[0] - 1);
+    } else if (front_le > 0) {   // MIXED SPLIT: the front stage's process loads its own layers' dense weights only
+        add_foreign(0, front_le, skip, o.mmap_experts);
+        strata::core::NativeDense::set_layer_range(0, (int) front_le);
+        std::fprintf(stderr, "strata generate: front stage: the dense weights of layers 0-%lld only\n", (long long) front_le - 1);
+#else
         add_foreign(0, split_at[0], skip, o.mmap_experts);
         strata::core::NativeDense::set_layer_range(0, (int) split_at[0]);
         std::fprintf(stderr, "strata generate: layer split: CUDA0 loads the dense weights of layers 0-%lld only\n",
                      (long long) split_at[0] - 1);
+#endif
     }
     // STRATA_HC_REQ8=1 (opt-in, changes the output): the hyper-connection projections are not loaded as BF16;
     // load_hc_q8 below requantizes them to int8 + an fp32 scale per 32 values (~0.56x the bytes), and the freed VRAM
@@ -6416,6 +6973,16 @@ int main(int argc, char** argv) {
         }
         std::fprintf(stderr, "strata generate: profile %s: %zu ranked pairs, built for %lld slots\n",
                      o.expert_profile.c_str(), profile.size(), (long long) pslots);
+#if defined(STRATA_MIXED_SPLIT)
+        if (front_lb > 0 || front_le > 0) {   // MIXED SPLIT: only the pairs of the layers this process runs
+            const size_t all = profile.size();
+            profile.erase(std::remove_if(profile.begin(), profile.end(), [&](const std::pair<int32_t, int32_t>& pr) {
+                              return pr.first < front_lb || (front_le > 0 && pr.first >= front_le);
+                          }), profile.end());
+            std::fprintf(stderr, "strata generate: mixed split: %zu of the %zu ranked pairs are of this process's layers\n",
+                         profile.size(), all);
+        }
+#endif
     }
     // #477: the whole ranking as loaded, the prior of --expert-profile-save's order (a layer split keeps only
     // CUDA0's pairs in `profile` below).  Empty without --expert-profile-save.
@@ -6582,6 +7149,9 @@ int main(int argc, char** argv) {
         std::vector<int64_t> cap((size_t) ns), used((size_t) ns);
         // what stage i has left for experts if it runs [lb, le): its room, minus its session and (a later stage) its weights
         auto stage_left = [&](int i, int64_t lb, int64_t le) -> int64_t {
+#if defined(STRATA_MIXED_SPLIT)
+            if (i == 0 && lb < front_lb) lb = front_lb;   // MIXED SPLIT: the host's first stage starts at front_lb
+#endif
             return cap[(size_t) i] - (int64_t) strata::core::session_bytes(g, o.max_context, K, lb, le) -
                    (i == 0 ? 0 : (int64_t) carve_bytes(lb, le));
         };
@@ -6690,7 +7260,11 @@ int main(int argc, char** argv) {
             // is why the sessions are allocated after the search: `session_bytes` is pure arithmetic.
             std::vector<int64_t> capr((size_t) ns);
             for (int i = 0; i < ns; ++i) {
+#if defined(STRATA_MIXED_SPLIT)
+                const int64_t lb = i == 0 ? front_lb : at[(size_t) i - 1];   // (MIXED SPLIT: the host's layers start at front_lb)
+#else
                 const int64_t lb = i == 0 ? 0 : at[(size_t) i - 1];
+#endif
                 const int64_t le = i + 1 < ns ? at[(size_t) i] : g.n_layers;
                 capr[(size_t) i] = stage_left(i, lb, le) + strata::program::split_rules::trim_credit(i, trim_frees(lb, le));
             }
@@ -6720,7 +7294,11 @@ int main(int argc, char** argv) {
                 ms += miss_ms * link_scale[(size_t) i] * std::max(0.0, mass_i[(size_t) i] - held_i[(size_t) i]) /
                       std::max(total_mass, 1e-9);
             for (int i = 0; i < ns; ++i) {
+#if defined(STRATA_MIXED_SPLIT)
+                const int64_t lb = i == 0 ? front_lb : at[(size_t) i - 1], le = i + 1 < ns ? at[(size_t) i] : g.n_layers;
+#else
                 const int64_t lb = i == 0 ? 0 : at[(size_t) i - 1], le = i + 1 < ns ? at[(size_t) i] : g.n_layers;
+#endif
                 ms += (double) (le - lb) * layer_ms[(size_t) i];
             }
             return ms;
@@ -6739,7 +7317,11 @@ int main(int argc, char** argv) {
         auto stage_max = [&](const std::vector<int64_t>& cuts) {
             double m = 0;
             for (int i = 0; i < ns; ++i) {
+#if defined(STRATA_MIXED_SPLIT)
+                const int64_t lb = i == 0 ? front_lb : cuts[(size_t) i - 1], le = i + 1 < ns ? cuts[(size_t) i] : g.n_layers;
+#else
                 const int64_t lb = i == 0 ? 0 : cuts[(size_t) i - 1], le = i + 1 < ns ? cuts[(size_t) i] : g.n_layers;
+#endif
                 m = std::max(m, (double) (le - lb) * layer_ms[(size_t) i]);
             }
             return m;
@@ -6756,6 +7338,9 @@ int main(int argc, char** argv) {
         // state.  bytes_needed only reads max_cells and kv_mode/n_pages/kv_int8/kv_q4/kv_hybrid, so we set those
         // fields directly, replicating kv_plan's arithmetic (layer.cpp:634) with the public getters.
         auto chunk_bytes = [&](int64_t lb, int64_t c) -> uint64_t {
+#if defined(STRATA_MIXED_SPLIT)
+            if (lb < front_lb) lb = front_lb;   // (MIXED SPLIT: the host's first stage)
+#endif
             strata::core::qsa_set_kv_resident(o.kv_resident);
             const strata::kernels::QsaShapes s = strata::core::qsa_shapes(g);
             const int64_t pages = (o.max_context + s.page_size - 1) / s.page_size;
@@ -6853,7 +7438,11 @@ int main(int argc, char** argv) {
         auto parts_of = [&](const std::vector<int64_t>& at) {
             std::vector<PartStat> parts((size_t) ns);
             for (int i = 0; i < ns; ++i) {
+#if defined(STRATA_MIXED_SPLIT)
+                parts[i].lb = i == 0 ? front_lb : at[i - 1];
+#else
                 parts[i].lb = i == 0 ? 0 : at[i - 1];
+#endif
                 parts[i].le = i + 1 < ns ? at[i] : g.n_layers;
                 parts[i].used = used[i];
                 parts[i].cnt = held_cnt[i];
@@ -6868,6 +7457,11 @@ int main(int argc, char** argv) {
         // best placement that is really a different one (not the neighbour one layer over)
         std::vector<std::pair<double, std::vector<int64_t>>> priced;
         auto consider = [&]() {
+#if defined(STRATA_MIXED_SPLIT)
+            // MIXED SPLIT: the host's first stage runs [front_lb, at[0]): at least two layers, as vanilla's K >= 2, and
+            // the #1616 floor once it applies
+            if (at[0] < front_lb + std::max<int64_t>(2, min_stage_layers)) return;
+#endif
             if (min_stage_layers > 1 && strata::program::split_rules::smallest_stage(at, g.n_layers) < min_stage_layers)
                 return;
             if (!stage_floors.empty() && strata::program::split_rules::below_floors(at, g.n_layers, stage_floors))
@@ -6959,6 +7553,9 @@ int main(int argc, char** argv) {
             for (int64_t k1 = 2; k1 + 2 < L; ++k1)
                 for (int64_t k2 = k1 + 1; k2 + 1 < L; ++k2)
                     for (int64_t k3 = k2 + 1; k3 < L; ++k3) {
+#if defined(STRATA_MIXED_SPLIT)
+                        if (k1 < front_lb + std::max<int64_t>(2, min_stage_layers)) continue;   // (MIXED SPLIT, as in `consider`)
+#endif
                         const size_t a = range_hold(0, 0, k1), b = range_hold(1, k1, k2);
                         const size_t c = range_hold(2, k2, k3), d = range_hold(3, k3, L);
                         const double hm = held_mass_at[a] + held_mass_at[b] + held_mass_at[c] + held_mass_at[d];
@@ -7197,9 +7794,20 @@ int main(int argc, char** argv) {
         // (which also verifies the split search's pricing), and this block runs before it - reloading them
         // here too would leave `native dense: already loaded`.
         {
+#if defined(STRATA_MIXED_SPLIT)
+            const int64_t lo = front_lb, hi = split_at.empty() ? g.n_layers : split_at[0];
+            // (MIXED SPLIT: layer 1, where the PLE block runs, is the front stage's; its weights are not in this table,
+            // so nothing here is wired to them and the PLE stays the front stage's, as with a later stage of a split)
+            if (front_lb > 1) ss.ple.w = {};
+#else
             const int64_t lo = 0, hi = split_at.empty() ? g.n_layers : split_at[0];
+#endif
             const bool ok = reload(0, lo, hi, arena, pool_bytes, wt, native_dense) &&
+#if defined(STRATA_MIXED_SPLIT)
+                            (o.ple_gguf.empty() || front_lb > 1 || wire_ple(wt));
+#else
                             (o.ple_gguf.empty() || wire_ple(wt));
+#endif
             if (!ok) {
                 std::fprintf(stderr, "strata generate: layer split, CUDA0: its own layers' weights: %s\n",
                              err.c_str());
@@ -7278,7 +7886,11 @@ int main(int argc, char** argv) {
     // fixed in llama.cpp: allocation sized by the whole model instead of the device's own work.
     {
         const strata::core::OnDevice on0(primary_device);   // STRATA_PRIMARY_DEVICE (upstream: a literal 0)
+#if defined(STRATA_MIXED_SPLIT)
+        const int64_t hi0 = multi_gpu ? split_at[0] : front_le > 0 ? front_le : -1;   // (MIXED SPLIT: the front stage ends at front_le)
+#else
         const int64_t hi0 = multi_gpu ? split_at[0] : -1;
+#endif
         // the elastic K/V (--kv-grow, see kvg_ensure): one GPU, the whole K/V in VRAM (no streaming), a profiled cache
         // that can give slots up, and every expert in RAM for the CPU to compute the ones it gives up
         {
@@ -7290,7 +7902,11 @@ int main(int argc, char** argv) {
                             !o.expert_profile.empty() && !o.resident_cpu_experts && o.expert_cache != 0 && !remote &&
                             strata::core::vmm_available() &&
                             // the batch slots carve their own K/V and --vram-elastic's cache is not one VMM range
+#if defined(STRATA_MIXED_SPLIT)
+                            o.batch == 0 && !o.vram_elastic && o.peer_device < 0 && front_le == 0;
+#else
                             o.batch == 0 && !o.vram_elastic && o.peer_device < 0;
+#endif
             if (asked && !on)
                 std::fprintf(stderr, "strata generate: --kv-grow is off (one GPU, a profile, the whole K/V in VRAM, "
                                      "every expert in RAM, no --batch, --vram-elastic or --peer-device)\n");
@@ -7298,11 +7914,19 @@ int main(int argc, char** argv) {
             strata::core::qsa_set_kv_elastic(on, iv != nullptr && std::atoll(iv) > 0 ? std::atoll(iv) : 16384);
             strata::core::ExpertCache::set_vmm(on);
         }
+#if defined(STRATA_MIXED_SPLIT)
+        if (cudaMalloc(&sbuf, strata::core::session_bytes(g, o.max_context, K, front_lb, hi0)) != cudaSuccess) {
+#else
         if (cudaMalloc(&sbuf, strata::core::session_bytes(g, o.max_context, K, 0, hi0)) != cudaSuccess) {
+#endif
             std::fprintf(stderr, "strata generate: session state allocation failed\n");
             return 1;
         }
+#if defined(STRATA_MIXED_SPLIT)
+        if (strata::core::session_init(g, o.max_context, K, sbuf, ss, front_lb, hi0) == 0) {
+#else
         if (strata::core::session_init(g, o.max_context, K, sbuf, ss, 0, hi0) == 0) {
+#endif
             std::fprintf(stderr, "strata generate: session_init failed\n");
             return 1;
         }
@@ -7320,7 +7944,11 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "strata generate: zeroing the session state failed\n");
             return 1;
         }
+#if defined(STRATA_MIXED_SPLIT)
+        if (!o.ple_gguf.empty() && front_lb <= 1) {   // (MIXED SPLIT: the PLE is the front stage's, see the trimmed weights)
+#else
         if (!o.ple_gguf.empty()) {
+#endif
             if (!ss.ple.ready()) {
                 std::fprintf(stderr, "strata generate: the PLE run is not ready after construction\n");
                 return 1;
@@ -7848,7 +8476,11 @@ int main(int argc, char** argv) {
     if (wo == nullptr) { std::fprintf(stderr, "strata generate: output.weight is missing\n"); return 1; }
     const int64_t n_vocab = wo->ne1;
     strata::core::NativeHead native_head;
+#if defined(STRATA_MIXED_SPLIT)
+    if (!o.native_head_gguf.empty() && !multi_gpu && front_le == 0) {   // a layer split's head is on its last stage (a mixed split's front stage has none)
+#else
     if (!o.native_head_gguf.empty() && !multi_gpu) {   // a layer split's head is on its last stage
+#endif
         const auto head_t0 = std::chrono::steady_clock::now();
         if (!native_head.load(o.native_head_shards, g.n_embd, n_vocab, err)) {
             std::fprintf(stderr, "strata generate: %s%s%s\n", err.c_str(), vram_free_note().c_str(), vram_batch_hint(err, o.batch).c_str());
@@ -9332,7 +9964,11 @@ int main(int argc, char** argv) {
                      (long long) filled, st.profile.size());
     }
     if (multi_gpu)
+#if defined(STRATA_MIXED_SPLIT)
+        std::fprintf(stderr, "strata generate: layer split: CUDA0 runs layers %lld-%lld\n", (long long) front_lb, (long long) (split_at[0] - 1));
+#else
         std::fprintf(stderr, "strata generate: layer split: CUDA0 runs layers 0-%lld\n", (long long) (split_at[0] - 1));
+#endif
     // THE LAYER SPLIT'S SPILL WALK, STEP 4: THE LOAN KEEPS 16.  A stage whose cache is too small to lend the prompt path a 256-token chunk and keep 128 slots behind makes the path
     // allocate its own buffers on top (more than the reserve): the same short card as the single card's, which keeps 16 slots instead (the cache is smaller, prompts are read in
     // smaller chunks, the start works).  Never on a card with room: it only fires when a cache is below the usual loan.
@@ -9824,8 +10460,14 @@ int main(int argc, char** argv) {
         // a layer split's CUDA0 session owns only [0, split_at[0]), so its graphs cover that range; the
         // whole-model replay paths (`session_loop`, the plain generate loop) refuse rather than read another
         // stage's state - a split runs its layers on the stages' verifiers (serve) or prefill stage chain
+#if defined(STRATA_MIXED_SPLIT)
+        // (MIXED SPLIT: the host's first stage starts at front_lb; the front stage's process ends at front_le)
+        if (!strata::core::session_capture(wt, g, ss, d_parts, gr, err, /*split=*/o.gpu_stages, front_lb,
+                                           multi_gpu ? split_at[0] : front_le > 0 ? front_le : -1)) {
+#else
         if (!strata::core::session_capture(wt, g, ss, d_parts, gr, err, /*split=*/o.gpu_stages, 0,
                                            multi_gpu ? split_at[0] : -1)) {
+#endif
             std::fprintf(stderr, "strata generate: session_capture: %s\n", err.c_str());
             return 1;
         }
@@ -10338,7 +10980,12 @@ int main(int argc, char** argv) {
                      (long long) resident);
     }
     if (!o.no_capture && !o.no_token_graph && layer_dump == nullptr && half_dump == nullptr &&
+#if defined(STRATA_MIXED_SPLIT)
+        (hit_fn == nullptr || thits.on()) && !native_pack && !multi_gpu &&
+        front_lb == 0 && front_le == 0) {   // a split's token graph cannot span stages (nor a mixed split's processes)
+#else
         (hit_fn == nullptr || thits.on()) && !native_pack && !multi_gpu) {   // a split's token graph cannot span stages
+#endif
         if (!strata::core::session_capture_token(wt, g, ss, d_parts, loop_scratch.y_miss, loop_scratch.parts_bytes,
                                                  tgraph, err, thits.on() ? &thits : nullptr)) {
             std::fprintf(stderr, "strata generate: %s\n", err.c_str());
@@ -11177,7 +11824,11 @@ int main(int argc, char** argv) {
                 strata::core::ExpertCache& xc = i == 0 ? xcache : stages[i - 1]->cache;
                 const strata::core::SessionState& ses = i == 0 ? ss : stages[i - 1]->ss;
                 const int64_t dev = i == 0 ? -1 : stages[i - 1]->dev;
+#if defined(STRATA_MIXED_SPLIT)
+                const int64_t lb = i == 0 ? front_lb : stages[i - 1]->lb;
+#else
                 const int64_t lb = i == 0 ? 0 : stages[i - 1]->lb;
+#endif
                 const int64_t le = i == 0 ? split_at[0] : stages[i - 1]->le;
                 if (xc.slots() <= 0 || le <= lb) continue;
                 const uint64_t need = strata::prefill::Prefill::bytes_needed(g, ses, bound);
@@ -11580,7 +12231,11 @@ int main(int argc, char** argv) {
         // whose cache already filled its reserve, that is the over-subscription the auto sizing avoids - so the
         // chunk is the largest one EVERY participant can lend (a smaller chunk only reads slower)
         if (pf_borrow && d_res != nullptr) {
+#if defined(STRATA_MIXED_SPLIT)
+            pf_parts.push_back({&xcache, &ss, &sp, -1, front_lb, multi_gpu ? split_at[0] : front_le > 0 ? front_le : g.n_layers, -1, -1, 0, {}});
+#else
             pf_parts.push_back({&xcache, &ss, &sp, -1, 0, multi_gpu ? split_at[0] : g.n_layers, -1, -1, 0, {}});
+#endif
             for (auto& st : stages)
                 pf_parts.push_back({&st->cache, &st->ss, &st->sp, st->dev, st->lb, st->le, -1, -1, 0, {}});
             // The two tests plan_lend makes for CUDA0 alone, one participant at a time: a loan must leave the
@@ -12130,6 +12785,94 @@ int main(int argc, char** argv) {
         // hold (no allocation, no VRAM: the slots ARE the drafter's bytes) - and a prompt takes it by moving that
         // path's ring count (set_ring_room_active), so any later rebuild here re-carves it the same way.
         strata::prefill::Prefill* room_path = nullptr;
+#if defined(STRATA_MIXED_SPLIT)
+        // ---- MIXED SPLIT: THE SHARED HAND-OFF.  Vanilla's stage hand-off between two cards of one process is mapped
+        // pinned host memory (cudaHostAlloc); between the two processes it is a shared mapping that each registers with
+        // its own runtime.  Slot 0: the window hand-off (the rows a verify window hands the next stage), slot 1: its
+        // ready word, slot 2: the prompt path's chunk rows, slots 3 and 4: the odd windows' hand-off and ready word (a pipelined
+        // window's, --pipeline-windows; the even windows and the serial loop use slots 0 and 1), slot 5: the second prompt row buffer (a chunk read ahead).  The host creates it and sends it with the hello; the front
+        // stage waits for the hello here, before its window graphs are captured with the hand-off's device address.
+        float* mixed_hand_d = nullptr;        // slot 0 as the device sees it
+        uint32_t *mixed_flag_h = nullptr, *mixed_flag_d = nullptr;
+        float* mixed_hand_b_d = nullptr;      // --pipeline-windows: the odd windows' hand-off (slot 3) and ready word (slot 4)
+        uint32_t *mixed_flag_b_h = nullptr, *mixed_flag_b_d = nullptr;
+        float* mixed_rows_h = nullptr;        // slot 2 (host address: the prompt path copies to / from it)
+        float* mixed_rows_b_h = nullptr;      // slot 5: the second prompt row buffer (a chunk read ahead, MixedSplitHost::prefill)
+        int64_t mixed_rows_cap = 0;
+        strata::mixed_split::LinkIdentity mixed_id;
+        strata::mixed_split::SharedRegion mixed_region;   // the front stage's mapping (the host's is in `mixed_host`)
+        if (front_lb > 0 || front_le > 0) {
+            const size_t HB = (size_t) strata::core::Verifier::handoff_floats(g) * sizeof(float);
+            const size_t DB = (size_t) g.hc * (size_t) g.n_embd * sizeof(float);
+            mixed_id.model_fingerprint = strata::mixed_split::model_fingerprint(o.pack, o.native_shards);
+            mixed_id.n_layers = (int32_t) g.n_layers;
+            mixed_id.front_end = (int32_t) (front_lb > 0 ? front_lb : front_le);
+            mixed_id.hc = (int32_t) g.hc;
+            mixed_id.n_embd = (int32_t) g.n_embd;
+            mixed_id.max_rows = strata::kernels::kVerifyNarrowT;
+            mixed_id.max_context = o.max_context;
+            strata::mixed_split::SharedRegion* region = nullptr;
+            std::string he;
+            if (front_lb > 0) {
+                mixed_rows_cap = o.prefill_chunk;
+                if (!strata::mixed_split::SharedRegion::create({(size_t) mixed_id.max_rows * HB, 64, (size_t) mixed_rows_cap * DB, (size_t) mixed_id.max_rows * HB, 64,
+                                                           (size_t) mixed_rows_cap * DB},
+                                                          mixed_host.region, he)) {
+                    std::fprintf(stderr, "strata serve: mixed split: %s\n", he.c_str());
+                    return 1;
+                }
+                region = &mixed_host.region;
+                mixed_host.link = std::make_unique<strata::mixed_split::RemoteFrontStage>(mixed_host.worker.socket(), /*timeout_ms=*/180000);
+                std::fprintf(stderr, "strata serve: mixed split: waiting for the front stage to load and take the hand-off memory\n");
+                if (!mixed_host.link->hello(mixed_id, mixed_host.region, he)) {
+                    std::fprintf(stderr, "strata serve: mixed split: %s\n", he.c_str());
+                    return 1;
+                }
+            } else {
+                strata::mixed_split::LinkIdentity got;
+                uint64_t seq = 0;
+                const strata::mixed_split::Recv r = strata::mixed_split::front_accept(strata::mixed_split::kWorkerSocketFd, got, mixed_region, seq, he);
+                if (r != strata::mixed_split::Recv::Ok) {
+                    std::fprintf(stderr, "strata serve: front stage: %s\n", r == strata::mixed_split::Recv::Eof ? "the host closed the link before its hello" : he.c_str());
+                    return r == strata::mixed_split::Recv::Eof ? 0 : 1;
+                }
+                std::string why;
+                if (got != mixed_id)
+                    why = got.model_fingerprint != mixed_id.model_fingerprint ? "the two engines did not load the same model files"
+                                                                            : "the two engines differ in the model's shape, the split layer or the context";
+                else if (mixed_region.slots() != 6 || mixed_region.slot_bytes(0) != (size_t) mixed_id.max_rows * HB || mixed_region.slot_bytes(1) < 4 ||
+                         mixed_region.slot_bytes(2) < DB || mixed_region.slot_bytes(3) != (size_t) mixed_id.max_rows * HB || mixed_region.slot_bytes(4) < 4 ||
+                         mixed_region.slot_bytes(5) != mixed_region.slot_bytes(2))
+                    why = "the hand-off memory has another layout";
+                if (!strata::mixed_split::front_accept_reply(strata::mixed_split::kWorkerSocketFd, seq, why.empty(), why, he) || !why.empty()) {
+                    std::fprintf(stderr, "strata serve: front stage: %s\n", why.empty() ? he.c_str() : why.c_str());
+                    return 1;
+                }
+                mixed_rows_cap = (int64_t) (mixed_region.slot_bytes(2) / DB);
+                region = &mixed_region;
+            }
+            // (registered, never unregistered: it lives as long as the process, as vanilla's hand-off does)
+            void* base_d = nullptr;
+            if (cudaHostRegister(region->base(), region->bytes(), cudaHostRegisterMapped | cudaHostRegisterPortable) != cudaSuccess ||
+                cudaHostGetDevicePointer(&base_d, region->base(), 0) != cudaSuccess) {
+                std::fprintf(stderr, "strata serve: mixed split: registering the shared hand-off memory failed: %s\n",
+                             cudaGetErrorString(cudaGetLastError()));
+                return 1;
+            }
+            auto dev_of = [&](size_t slot) { return (uint8_t*) base_d + ((uint8_t*) region->slot(slot) - (uint8_t*) region->base()); };
+            mixed_hand_d = (float*) dev_of(0);
+            mixed_flag_h = (uint32_t*) region->slot(1);
+            mixed_flag_d = (uint32_t*) dev_of(1);
+            mixed_rows_h = (float*) region->slot(2);
+            mixed_rows_b_h = (float*) region->slot(5);
+            mixed_hand_b_d = (float*) dev_of(3);
+            mixed_flag_b_h = (uint32_t*) region->slot(4);
+            mixed_flag_b_d = (uint32_t*) dev_of(4);
+            std::fprintf(stderr, "strata serve: mixed split: shared hand-off memory %.1f MiB (%d window rows, %lld prompt rows), %s\n",
+                         (double) region->bytes() / 1048576.0, mixed_id.max_rows, (long long) mixed_rows_cap,
+                         front_lb > 0 ? "the front stage has it" : "attached");
+        }
+#endif
         auto init_prompt_paths = [&]() -> int {   // 0: ready; 1: failed (err set); 2: failed with "do not fit"
             room_path = nullptr;
             for (size_t i = 0; i < stages.size(); ++i) {
@@ -12155,7 +12898,26 @@ int main(int argc, char** argv) {
                     return err.find("do not fit") != std::string::npos ? 2 : 1;
                 }
             }
+#if defined(STRATA_MIXED_SPLIT)
+            if (multi_gpu) sp.set_stage(front_lb, split_at[0], &stages[0]->sp);
+#else
             if (multi_gpu) sp.set_stage(0, split_at[0], &stages[0]->sp);
+#endif
+#if defined(STRATA_MIXED_SPLIT)
+            if (front_lb > 0)   // MIXED SPLIT: each chunk's rows come from the front stage's process
+            {
+                mixed_host.pf_rows[0] = mixed_rows_h;
+                mixed_host.pf_rows[1] = mixed_rows_b_h;
+                mixed_host.pf_cap = mixed_rows_cap;
+                sp.set_remote_in([&mixed_host](const int64_t* tokens, int64_t n, int64_t pos0, bool last, int64_t next_n, std::string& e) {
+                    return mixed_host.prefill(tokens, n, pos0, last, next_n, e);
+                });
+            }
+            if (front_le > 0) {   // MIXED SPLIT: this process is the front stage; its rows leave through the shared hand-off
+                sp.set_stage(0, front_le, nullptr);
+                sp.set_remote_out(mixed_rows_h, mixed_rows_cap);
+            }
+#endif
             if (share_pool) sp.set_cpu_pool(&pool);
             int cur_dev = 0;
             cudaGetDevice(&cur_dev);   // the device this path is about to run on (dev -1: the current one)
@@ -12461,8 +13223,15 @@ int main(int argc, char** argv) {
             split_drive.base = &drive;
             split_drive.n = n_stages;
             for (int st = 0; st < n_stages; ++st) {
+#if defined(STRATA_MIXED_SPLIT)
+                // (MIXED SPLIT: the first stage starts at front_lb and reads the front stage's hand-off)
+                const float* const hand_first = front_lb > 0 ? mixed_hand_d : nullptr;
+                stage_ver(st).set_stage(st == 0 ? front_lb : split_at[(size_t) st - 1], st + 1 < n_stages ? split_at[(size_t) st] : -1,
+                                        st == 0 ? hand_first : hand[(size_t) st - 1], st + 1 < n_stages ? hand[(size_t) st] : nullptr);
+#else
                 stage_ver(st).set_stage(st == 0 ? 0 : split_at[(size_t) st - 1], st + 1 < n_stages ? split_at[(size_t) st] : -1,
                                         st == 0 ? nullptr : hand[(size_t) st - 1], st + 1 < n_stages ? hand[(size_t) st] : nullptr);
+#endif
                 if (hrows > strata::kernels::kVerifyNarrowT) stage_ver(st).set_handoff_rows(hrows);
 #if defined(STRATA_HAVE_DFLASH2)
                 if (use_df2 && st > 0) stage_ver(st).set_taps(df2.tap_layers());   // (stage 0 gets its taps below, as on one card)
@@ -12509,7 +13278,32 @@ int main(int argc, char** argv) {
                 }
             }
             for (int st = 0; st + 1 < n_stages; ++st) stage_ver(st).set_next(&stage_ver(st + 1), &split_drive);
+#if defined(STRATA_MIXED_SPLIT)
+            if (front_lb > 0) {
+                // MIXED SPLIT: the first local stage's window waits (bounded) on the front stage's ready word, and its
+                // run / commit go to the front stage first - the mirror image of set_next
+                ver.set_handoff_flags(mixed_flag_h, mixed_flag_d, overlap ? hflag_h[0] : nullptr, overlap ? hflag_d[0] : nullptr);
+                strata::core::Verifier::FrontCalls fc;
+                fc.run = [&mixed_host](int T, const int32_t* tokens, int64_t pos0, std::string& e) { return mixed_host.run(T, tokens, pos0, e); };
+                fc.commit = [&mixed_host](int n_keep, std::string& e) { return mixed_host.commit(n_keep, e); };
+                fc.pl_launch = [&mixed_host](int T, const int32_t* tokens, int64_t pos0, std::string& e) { return mixed_host.pl_run(0, T, tokens, pos0, e); };
+                fc.pl_commit = [&mixed_host](int n_keep, std::string& e) { return mixed_host.pl_commit(0, n_keep, e); };
+                ver.set_front(std::move(fc));
+                if (mixed_split_timing()) {   // STRATA_SPLIT_TIMING: the wait on the ready word and every local stage's windows
+                    mixed_host.t_flag_d = mixed_flag_d;
+                    mixed_host.t_pl_ver[0] = &ver;   // (--pipeline-windows: the even windows' verifier, its ready word, the record)
+                    mixed_host.t_pl_flag_d[0] = mixed_flag_d;
+                    mixed_host.t_pl_mark[0] = mixed_split_pl_mark(mixed_flag_h);
+                    mixed_host.t_stage.clear();
+                    for (int st = 0; st < n_stages; ++st) mixed_host.time_stage(stage_ver(st), st == 0);
+                }
+            }
+#endif
+#if defined(STRATA_MIXED_SPLIT)
+            std::string plan_s = std::to_string(front_lb) + "-" + std::to_string(split_at[0] - 1) + " (CUDA0)";
+#else
             std::string plan_s = "0-" + std::to_string(split_at[0] - 1) + " (CUDA0)";
+#endif
             for (int st = 1; st < n_stages; ++st)
                 plan_s += ", " + std::to_string(split_at[(size_t) st - 1]) + "-" + std::to_string(split_drive.end[st] - 1) +
                           " (CUDA" + std::to_string(split_same ? 0 : stages[(size_t) st - 1]->dev) + ")";
@@ -12532,7 +13326,23 @@ int main(int argc, char** argv) {
                 }
                 std::memset(hh, 0, hb);
             }
+#if defined(STRATA_MIXED_SPLIT)
+            ver_b.set_stage(front_lb, split_at[0], front_lb > 0 ? mixed_hand_b_d : nullptr, hand_b[0]);
+            if (front_lb > 0) {   // MIXED SPLIT: the odd windows' hand-off from the front stage, its ready word, its calls
+                ver_b.set_handoff_flags(mixed_flag_b_h, mixed_flag_b_d, nullptr, nullptr);
+                strata::core::Verifier::FrontCalls fc;
+                fc.pl_launch = [&mixed_host](int T, const int32_t* tokens, int64_t pos0, std::string& e) { return mixed_host.pl_run(1, T, tokens, pos0, e); };
+                fc.pl_commit = [&mixed_host](int n_keep, std::string& e) { return mixed_host.pl_commit(1, n_keep, e); };
+                ver_b.set_front(std::move(fc));
+                if (mixed_split_timing()) {   // STRATA_SPLIT_TIMING: the odd windows' wait on their ready word, the front's record
+                    mixed_host.t_pl_ver[1] = &ver_b;
+                    mixed_host.t_pl_flag_d[1] = mixed_flag_b_d;
+                    mixed_host.t_pl_mark[1] = mixed_split_pl_mark(mixed_flag_b_h);
+                }
+            }
+#else
             ver_b.set_stage(0, split_at[0], nullptr, hand_b[0]);
+#endif
             for (int st = 1; st < n_stages; ++st) {
                 GpuStage& gs = *stages[(size_t) st - 1];
                 const bool last = st + 1 == n_stages;
@@ -12581,6 +13391,33 @@ int main(int argc, char** argv) {
         if (use_df2) ver.set_taps(df2.tap_layers());
         if (batch_df2) ver.set_batch_taps(true);
 #endif
+#if defined(STRATA_MIXED_SPLIT)
+        // MIXED SPLIT, the front stage of a host with --pipeline-windows: what vanilla gives its first stage there - the
+        // odd windows' verifier (ver_b) on one stream with `ver`, rows published from every layer, and a GDN snapshot per
+        // parity taken on a side stream before each launch (PlSnap, snap_take), restored by the host's undo
+        struct HetSnap {
+            size_t bytes = 0;
+            void* state = nullptr;
+            float* buf[2] = {nullptr, nullptr};
+            cudaStream_t side = nullptr;
+            cudaEvent_t pre[2] = {nullptr, nullptr}, ev[2] = {nullptr, nullptr};
+            bool taken[2] = {false, false};
+            int32_t ple[2][2] = {{-1, -1}, {-1, -1}};   // ss.ple_prev at the launch (the undo's undo_ple)
+        } mixed_snap;
+        cudaStream_t mixed_pl_stream = nullptr;
+        if (front_le > 0) {   // MIXED SPLIT: this process is the front stage: layers [0, front_le), the hand-off out, no head
+            ver.set_stage(0, front_le, nullptr, mixed_hand_d);
+            ver.set_handoff_flags(nullptr, nullptr, mixed_flag_h, mixed_flag_d);
+            if (front_pipe) {
+                if (cudaStreamCreateWithFlags(&mixed_pl_stream, cudaStreamNonBlocking) != cudaSuccess) {
+                    std::fprintf(stderr, "strata serve: front stage: --pipeline-windows: stream creation failed\n");
+                    return 1;
+                }
+                ver.set_stream(mixed_pl_stream);
+                ver.set_always_publish(true);
+            }
+        }
+#endif
         if (!ver.init(wt, g, ss, vh, native_head.loaded() || prefill_head_alias_bound ? &native_head : nullptr,
                       batch_max_t(), err) ||
             (use_mtp && !prefill_head_alias_bound && !mtp.bind(last_st && !mtp_first ? last_st->wt : wt, last_st ? &last_st->head : &native_head,
@@ -12589,6 +13426,34 @@ int main(int argc, char** argv) {
             return 1;
         }
         if (prefill_head_alias_bound) mtp.set_window_R(ver.final_R_all());
+#if defined(STRATA_MIXED_SPLIT)
+        if (front_le > 0 && front_pipe) {   // MIXED SPLIT: the front stage's odd windows' verifier and its GDN snapshots
+            ver_b.set_stream(mixed_pl_stream);
+            ver_b.set_always_publish(true);
+            ver_b.set_stage(0, front_le, nullptr, mixed_hand_b_d);
+            ver_b.set_handoff_flags(nullptr, nullptr, mixed_flag_b_h, mixed_flag_b_d);
+            if (!ver_b.init(wt, g, ss, vh, nullptr, std::min<int>(ver.max_t(), strata::kernels::kVerifyNarrowT), err)) {
+                std::fprintf(stderr, "strata serve: front stage: --pipeline-windows: the second verifier: %s\n", err.c_str());
+                return 1;
+            }
+            ver_b.set_split(o.spec_split);   // (as `ver`'s, below)
+            ver_b.set_pcie_mode(o.pcie_mode == "dma" ? 0 : o.pcie_mode == "direct" ? 1 : 2);
+            mixed_snap.bytes = gdn_snapshot_bytes(ss);
+            mixed_snap.state = (void*) ss.gdn_state;
+            bool ok_s = cudaStreamCreateWithFlags(&mixed_snap.side, cudaStreamNonBlocking) == cudaSuccess;
+            for (int i = 0; i < 2 && ok_s; ++i)
+                ok_s = cudaMalloc((void**) &mixed_snap.buf[i], mixed_snap.bytes) == cudaSuccess &&
+                       cudaEventCreateWithFlags(&mixed_snap.pre[i], cudaEventDisableTiming) == cudaSuccess &&
+                       cudaEventCreateWithFlags(&mixed_snap.ev[i], cudaEventDisableTiming) == cudaSuccess;
+            if (!ok_s) {
+                std::fprintf(stderr, "strata serve: front stage: --pipeline-windows: the GDN snapshots (2 x %.1f MiB) do not fit\n",
+                             (double) mixed_snap.bytes / 1048576.0);
+                return 1;
+            }
+            std::fprintf(stderr, "strata serve: front stage: --pipeline-windows: two verifiers, GDN snapshots of 2 x %.1f MiB\n",
+                         (double) mixed_snap.bytes / 1048576.0);
+        }
+#endif
 #if defined(STRATA_HAVE_DFLASH2)
 #if defined(STRATA_HAVE_DFLASH2)
         // DFlash2 prompt taps on a layer split.  Every stage's prompt path taps the requested layers it runs into its own staging and hands them to its
@@ -12969,6 +13834,14 @@ int main(int argc, char** argv) {
         strata::core::ConversationCache conversations(
             o.prompt_cache > 0 ? (size_t) o.conversation_cache_mib * 1024 * 1024 : 0,
             (size_t) o.conversation_cache_slots, o.conversation_cache_min_tokens);
+#if defined(STRATA_MIXED_SPLIT)
+        if (mixed_host.on())   // MIXED SPLIT: the front stage keeps a parked copy only while this cache keeps the conversation
+            conversations.on_drop = [&mixed_host](const strata::core::SavedConversation& c) {
+                std::string fe;
+                if (!mixed_host.drop(c.live.ids.data(), (int64_t) c.live.ids.size(), c.cvec, c.live.imgs, fe))
+                    std::fprintf(stderr, "strata serve: mixed split: the front stage did not drop its parked copy: %s\n", fe.c_str());
+            };
+#endif
         // The park pools (park_pool_policy.hpp): memory held idle between parks so a park does not pay the first touch of fresh pages.
         //   * the segment pool: one arena for the K/V buffers of parked conversations (STRATA_PARK_SEGPOOL_MIB=N sets its size, 0 turns it
         //     off; unset: min(2 GiB, a quarter of the cache); Linux only, the OS layer of Windows and macOS is not written yet: inert there);
@@ -13385,8 +14258,21 @@ int main(int argc, char** argv) {
                                  (long long) o.conversation_cache_min_free_mib, ram_note(mem_after).c_str());
                     return true;
                 }
+#if defined(STRATA_MIXED_SPLIT)
+                // MIXED SPLIT: the front stage parks its part of the main session (a batch slot's: no --batch here)
+                if (mixed_host.on() && &src.session == &ss &&
+                    !mixed_host.at(strata::mixed_split::SessionOp::Park, src.ids.data(), (int64_t) src.ids.size(), src.cvec, src.imgs, err))
+                    return false;
+#endif
                 const size_t snapshot_bytes = image.bytes();
                 const bool stored = conversations.put(std::move(image), held);
+#if defined(STRATA_MIXED_SPLIT)
+                if (!stored && mixed_host.on() && &src.session == &ss) {   // MIXED SPLIT: the front stage parked a copy above
+                    std::string fe;
+                    if (!mixed_host.drop(src.ids.data(), (int64_t) src.ids.size(), src.cvec, src.imgs, fe))
+                        std::fprintf(stderr, "strata serve: mixed split: the front stage did not drop its parked copy: %s\n", fe.c_str());
+                }
+#endif
                 std::fprintf(stderr, "strata serve: conversation cache: %s %zu tokens%s in %.1f ms; parked=%zu bytes=%zu evictions=%zu snapshot_bytes=%zu reused_kv_bytes=%zu\n",
                              stored ? "parked" : "skipped", src.ids.size(), src.what.c_str(),
                              std::chrono::duration<double, std::milli>(Clock::now() - t0).count(),
@@ -13595,6 +14481,12 @@ int main(int argc, char** argv) {
                                  (long long) L, sync_ms, save_ms, stages.size() + 1);
                 }
             }
+#if defined(STRATA_MIXED_SPLIT)
+            if (parts == nullptr && mixed_host.on()) {   // MIXED SPLIT: the front stage's part (a split's parts: on_stage_chunk)
+                std::string fe;
+                if (!mixed_host.at(strata::mixed_split::SessionOp::Snapshot, c.ids.data(), L, cvec_cached, c.imgs, fe)) { ckpt_why = ": " + fe; return false; }
+            }
+#endif
             c.used = ++check_clock;
             if (seg_plan.chunk > 0 && L > seg_plan.from && L < seg_plan.to) c.plan = seg_plan;   // inside a planned segment
             if (as_tail) {   // only one tail checkpoint stays alive: the previous request's goes
@@ -13759,6 +14651,12 @@ int main(int argc, char** argv) {
                         part_at[done].resize(stages.size() + 1);   // (marks the set as seen; its empty parts make it incomplete)
                         return true;
                     }
+#if defined(STRATA_MIXED_SPLIT)
+                    // MIXED SPLIT: the front stage saves its part with the first local stage's.  It has read exactly this far:
+                    // the first local stage asks it for each chunk before reading that chunk itself
+                    if (i == 0 && mixed_host.on() && !mixed_host.at(strata::mixed_split::SessionOp::Snapshot, cur.data(), done, cvec_cached, imgs_below(req_imgs, done), e))
+                        return false;
+#endif
                     std::lock_guard<std::mutex> lk(part_mu);
                     auto& v = part_at[done];
                     v.resize(stages.size() + 1);
@@ -13766,6 +14664,11 @@ int main(int argc, char** argv) {
                     return true;
                 };
             }
+#if defined(STRATA_MIXED_SPLIT)
+            // MIXED SPLIT: where the first stage saves its part (the rule above), the front stage reads no chunk ahead
+            if (mixed_host.on())
+                mixed_host.pf_snapshot_due = [&](int64_t done) { return o.prompt_cache > 0 && o.prompt_cache_every > 0 && done >= part_next[0]; };
+#endif
         }
         drive.d.plan = ver.plan_sink();
         // Foresight swap space (STRATA_FS_SLOTS; unset = null and nothing changes)
@@ -15199,6 +16102,424 @@ int main(int argc, char** argv) {
             }
         }
         g_gpu_pause_idle.idle(gpu_pause_now());   // AMD on Linux: the gap before the first request starts here (the start-up's own pauses are not a "between")
+#if defined(STRATA_MIXED_SPLIT)
+        if (front_le > 0) {
+            // ---- MIXED SPLIT: THE FRONT STAGE SERVES THE LINK instead of the serve protocol.  Each call is the call the
+            // loop below makes on its own first stage: a window (Verifier::run), its commit, a prompt chunk (Prefill::run),
+            // a new sequence (session_zero).  When the host closes the link the loop below finds its input ended and the
+            // engine ends as after any serve.
+            MixedSplitFrontBackend fb;
+            std::vector<int32_t> f_out((size_t) strata::kernels::kVerifyLongT, 0);
+            std::vector<int64_t> f_ids;
+            // the tokens this session holds, and its parts of the host's checkpoints and parked conversations
+            strata::mixed_split::FrontSessionBook<ConvCheckpoint, strata::core::SavedConversation> book(front_parts_cap, front_images_cap);
+            // a part's key: its tokens, the control-vector switch its state was computed with and its pictures (state_key)
+            auto key_with = [](const ConvCheckpoint& c, bool steer) {
+                return strata::mixed_split::state_key(c.ids.data(), (int64_t) c.ids.size(), steer, c.imgs);
+            };
+            auto held_imgs = [&]() {   // the session's pictures, as vanilla's checkpoints and parked conversations hold them
+                std::vector<strata::core::ConversationImageKey> v;
+                for (const strata::mixed_split::ImageKey& k : book.images_held()) v.push_back({k.start, k.hash});
+                return v;
+            };
+            // --vision: the request's image positions and rows, as the host built them (vanilla's per-request setup)
+            std::vector<float> f_img_rows;
+            std::vector<const float*> f_row_ptr;
+            bool f_mrope_identity = true;
+            auto key_of = [&](const ConvCheckpoint& c) { return key_with(c, book.steer()); };
+            // STRATA_SPLIT_TIMING (logging only): this stage's window on its GPU (two events around the graph launch)
+            // and the time each forwarded call takes here; one line per request (at its image input, the host's first
+            // call of a request) and at the end
+            MixedSplitGpuSpan f_gpu;
+            MixedSplitSum f_run_ms, f_commit_ms;
+            // ... and the pipelined windows: each parity's window on the GPU (events around pl_launch on the stream both
+            // verifiers share), split into the windows kept and the ones a wrong guess undid (the window of the other
+            // parity than the undo's), the undo's wait for the window, the window records the host reads
+            // (MixedSplitPlMark); the other calls' time here (count, ms)
+            MixedSplitGpuSpan f_plg[2];
+            bool f_pl_undone[2] = {false, false};
+            MixedSplitSum f_pl_right, f_pl_wrong, f_undo_wait, f_pl_run_ms, f_pl_commit_ms;
+            int64_t f_undo_busy = 0, f_undo_busy0 = 0;
+            enum { kFPrefill, kFImages, kFSteer, kFReset, kFSession, kFN };
+            MixedSplitSum f_op[kFN];
+            MixedSplitPlMark* const f_mark[2] = {mixed_split_pl_mark(mixed_flag_h), mixed_split_pl_mark(mixed_flag_b_h)};
+            for (MixedSplitPlMark* m : f_mark) { m->pos0.store(-1); m->end_ns.store(0); }
+            auto f_pl_collect = [&](int q) {   // the window of parity q before, into its class
+                MixedSplitGpuSpan& sp = f_plg[q];
+                const int64_t n0 = sp.sum.n;
+                const double ms0 = sp.sum.ms;
+                sp.collect();
+                if (sp.sum.n > n0) (f_pl_undone[q] ? f_pl_wrong : f_pl_right).add(sp.sum.ms - ms0);
+                f_pl_undone[q] = false;
+            };
+            auto f_timed = [&](int k, const auto& fn) -> bool {
+                if (!mixed_split_timing()) return fn();
+                const auto t0 = std::chrono::steady_clock::now();
+                const bool ok = fn();
+                f_op[k].add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                return ok;
+            };
+            // the window in flight (WindowRunner): the run call is answered once the window graph is launched (the launch
+            // mark after it); vanilla's Verifier::run serves the window to its end on the runner's thread, and every later
+            // call waits for it first (settle).  The host's first stage waits on the ready word on its GPU meanwhile.
+            strata::mixed_split::WindowRunner runner;
+            const std::function<void()>* f_launched = nullptr;   // the job's launched(), on the runner's thread
+            std::vector<int32_t> f_tok((size_t) strata::kernels::kVerifyLongT, 0);
+            ver.set_launch_mark([&f_gpu, &f_launched](cudaStream_t cs, bool after) {
+                if (mixed_split_timing()) f_gpu.mark(cs, after);
+                if (after && f_launched != nullptr) (*f_launched)();
+            });
+            // --pipeline-windows (the host's first stage's two verifiers, mirrored): pipelined work queued since the last
+            // synchronization; every other operation finds it landed first (vanilla's pl_drain at the pipelined loop's end)
+            strata::core::Verifier* const f_pv[2] = {&ver, &ver_b};
+            bool f_pl_used = false;
+            auto settle = [&](std::string& e) -> bool {
+                if (!runner.settle(e)) return false;
+                drive.d.plan = ver.plan_sink();   // (an odd window's plans went to ver_b's)
+                if (!f_pl_used) return true;
+                f_pl_used = false;
+                if (cudaStreamSynchronize(mixed_pl_stream) != cudaSuccess || cudaStreamSynchronize(mixed_snap.side) != cudaSuccess) {
+                    e = std::string("the front stage's pipelined windows: ") + cudaGetErrorString(cudaGetLastError());
+                    return false;
+                }
+                return true;
+            };
+            if (front_pipe) {   // every graph captured while nothing is in flight (pl_prepare)
+                std::string ce;
+                if (!ver.capture_all(ce) || !ver_b.capture_all(ce)) {
+                    std::fprintf(stderr, "strata serve: front stage: --pipeline-windows: %s\n", ce.c_str());
+                    return 1;
+                }
+            }
+            auto f_timing_report = [&](const char* when) {
+                if (!mixed_split_timing()) return;
+                f_gpu.collect();
+                if (f_run_ms.n_new() > 0)
+                    std::fprintf(stderr, "strata serve: front stage timing (STRATA_SPLIT_TIMING), per window %s: %lld windows; "
+                                         "GPU %.3f ms (%lld), the run call %.3f ms, the commit call %.3f ms (%lld)\n", when,
+                                 (long long) f_run_ms.n_new(), f_gpu.sum.avg_new(), (long long) f_gpu.sum.n_new(), f_run_ms.avg_new(),
+                                 f_commit_ms.avg_new(), (long long) f_commit_ms.n_new());
+                f_gpu.sum.mark(); f_run_ms.mark(); f_commit_ms.mark();
+                f_pl_collect(0);
+                f_pl_collect(1);
+                if (f_pl_run_ms.n_new() > 0)
+                    std::fprintf(stderr, "strata serve: front stage timing (STRATA_SPLIT_TIMING), pipelined windows %s: %lld; GPU "
+                                         "%.3f ms for the %lld kept, %.3f ms for the %lld a wrong guess undid; the PlRun call %.3f "
+                                         "ms, the PlCommit call %.3f ms (%lld); an undo waited %.3f ms for the window (%lld, the "
+                                         "window still running at %lld)\n", when,
+                                 (long long) f_pl_run_ms.n_new(), f_pl_right.avg_new(), (long long) f_pl_right.n_new(), f_pl_wrong.avg_new(),
+                                 (long long) f_pl_wrong.n_new(), f_pl_run_ms.avg_new(), f_pl_commit_ms.avg_new(),
+                                 (long long) f_pl_commit_ms.n_new(), f_undo_wait.avg_new(), (long long) f_undo_wait.n_new(),
+                                 (long long) (f_undo_busy - f_undo_busy0));
+                f_pl_right.mark(); f_pl_wrong.mark(); f_undo_wait.mark(); f_pl_run_ms.mark(); f_pl_commit_ms.mark();
+                f_undo_busy0 = f_undo_busy;
+                static const char* const names[kFN] = {"prompt chunk", "images", "steer", "reset", "other session"};
+                std::string calls;
+                for (int k = 0; k < kFN; ++k) {
+                    if (f_op[k].n_new() == 0) continue;
+                    char b[96];
+                    std::snprintf(b, sizeof b, "%s%s %lld x %.3f ms = %.1f ms", calls.empty() ? "" : ", ", names[k],
+                                  (long long) f_op[k].n_new(), f_op[k].avg_new(), f_op[k].sum_new());
+                    calls += b;
+                    f_op[k].mark();
+                }
+                if (!calls.empty())
+                    std::fprintf(stderr, "strata serve: front stage timing (STRATA_SPLIT_TIMING), calls %s: %s\n", when, calls.c_str());
+            };
+            fb.f_run = [&](int T, const int32_t* tokens, int64_t pos0, std::string& e) {
+                if (T > ver.max_t() || T > mixed_id.max_rows) { e = "the window is larger than the front stage's (the two engines need the same --spec)"; return false; }
+                if (!settle(e)) return false;
+                if (!book.on_run(tokens, T, pos0, e)) return false;
+                const auto t0 = std::chrono::steady_clock::now();
+                std::copy(tokens, tokens + T, f_tok.begin());
+                const bool ok = runner.start([&, T, pos0](const std::function<void()>& launched, std::string& je) {
+                    f_launched = &launched;
+                    const bool r = ver.run(T, f_tok.data(), pos0, win_pool_fn, win_pool_user, f_out.data(), je);
+                    f_launched = nullptr;
+                    if (r && drive.d.failed) { je = "the front stage's expert pool failed"; return false; }
+                    return r;
+                }, e);
+                if (mixed_split_timing()) f_run_ms.add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                return ok;
+            };
+            fb.f_commit = [&](int n_keep, std::string& e) {
+                if (!settle(e)) return false;   // the window ended without an error
+                const auto t0 = std::chrono::steady_clock::now();
+                if (!ver.commit(n_keep, e)) return false;
+                if (mixed_split_timing()) f_commit_ms.add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                book.on_commit(n_keep);
+                return true;
+            };
+            // the pipelined windows: the calls the host's first stage makes on its verifier of parity q (pl_launch,
+            // pl_commit_async) and the undo of its decode loop, here on this stage's own verifier of that parity
+            fb.f_pl_run = [&](int q, int T, const int32_t* tokens, int64_t pos0, std::string& e) {
+                if (!front_pipe) { e = "a pipelined window, but the front stage was started without --pipeline-windows"; return false; }
+                if (T > f_pv[q]->max_t() || T > mixed_id.max_rows) { e = "the window is larger than the front stage's"; return false; }
+                if (!runner.settle(e)) return false;
+                if (!book.on_pl_run(q, tokens, T, pos0, e)) return false;
+                // snap_take: the GDN state the window reads, copied on the side stream behind the stream's work so far
+                if (cudaEventRecord(mixed_snap.pre[q], mixed_pl_stream) != cudaSuccess ||
+                    cudaStreamWaitEvent(mixed_snap.side, mixed_snap.pre[q], 0) != cudaSuccess ||
+                    cudaMemcpyAsync(mixed_snap.buf[q], mixed_snap.state, mixed_snap.bytes, cudaMemcpyDeviceToDevice, mixed_snap.side) != cudaSuccess ||
+                    cudaEventRecord(mixed_snap.ev[q], mixed_snap.side) != cudaSuccess) {
+                    e = "the GDN snapshot failed";
+                    return false;
+                }
+                (void) cudaStreamQuery(mixed_snap.side);
+                mixed_snap.taken[q] = true;
+                mixed_snap.ple[q][0] = ss.ple_prev[0];
+                mixed_snap.ple[q][1] = ss.ple_prev[1];
+                f_pl_used = true;
+                drive.d.plan = f_pv[q]->plan_sink();
+                const auto t0 = std::chrono::steady_clock::now();
+                if (mixed_split_timing()) {   // (logging only)
+                    f_pl_collect(q);
+                    f_mark[q]->end_ns.store(0, std::memory_order_relaxed);
+                    f_mark[q]->pos0.store(pos0, std::memory_order_release);
+                    f_plg[q].mark(mixed_pl_stream, false);
+                }
+                if (!f_pv[q]->pl_launch(T, tokens, pos0, e)) return false;
+                if (mixed_split_timing()) f_plg[q].mark(mixed_pl_stream, true);
+                strata::core::Verifier* const v = f_pv[q];
+                const bool ok = runner.start([&, v, q](const std::function<void()>& launched, std::string& je) {
+                    launched();
+                    for (;;) {   // the window served and polled to its end (the pipelined loop's pump)
+                        if (v->service(win_pool_fn, win_pool_user, je) < 0) return false;
+                        if (v->done(je)) {
+                            if (mixed_split_timing()) f_mark[q]->end_ns.store(mixed_split_now_ns(), std::memory_order_release);
+                            if (!v->pl_finish(nullptr, je)) return false;
+                            if (drive.d.failed) { je = "the front stage's expert pool failed"; return false; }
+                            return true;
+                        }
+                        if (!je.empty()) return false;
+                        std::this_thread::yield();
+                    }
+                }, e);
+                if (mixed_split_timing()) f_pl_run_ms.add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                return ok;
+            };
+            fb.f_pl_commit = [&](int q, int n_keep, std::string& e) {
+                if (!front_pipe) { e = "a pipelined commit, but the front stage was started without --pipeline-windows"; return false; }
+                if (!runner.settle(e)) return false;   // the window ended without an error
+                if (!book.on_pl_commit(q, n_keep, e)) return false;
+                // the commit changes the state: after the window's snapshot copy
+                if (mixed_snap.taken[q] && cudaStreamWaitEvent(mixed_pl_stream, mixed_snap.ev[q], 0) != cudaSuccess) { e = "the GDN snapshot failed"; return false; }
+                f_pl_used = true;
+                const auto t0 = std::chrono::steady_clock::now();
+                const bool ok = f_pv[q]->pl_commit_async(n_keep, e);
+                if (mixed_split_timing()) f_pl_commit_ms.add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                return ok;
+            };
+            fb.f_pl_undo = [&](int q, std::string& e) {
+                if (!front_pipe || !mixed_snap.taken[q]) { e = "no GDN snapshot of that window to restore"; return false; }
+                if (mixed_split_timing()) {   // (logging only) the wrong window is the other parity's
+                    f_pl_undone[1 - q] = true;
+                    if (runner.busy()) ++f_undo_busy;
+                }
+                const auto tw = std::chrono::steady_clock::now();
+                if (!runner.settle(e)) return false;   // the wrong window has stopped
+                if (mixed_split_timing()) f_undo_wait.add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tw).count());
+                if (!book.on_pl_undo(q, e)) return false;
+                if (cudaStreamWaitEvent(mixed_pl_stream, mixed_snap.ev[q], 0) != cudaSuccess ||
+                    cudaMemcpyAsync(mixed_snap.state, mixed_snap.buf[q], mixed_snap.bytes, cudaMemcpyDeviceToDevice, mixed_pl_stream) != cudaSuccess) {
+                    e = "restoring the GDN snapshot failed";
+                    return false;
+                }
+                ss.ple_prev[0] = mixed_snap.ple[q][0];
+                ss.ple_prev[1] = mixed_snap.ple[q][1];
+                f_pl_used = true;
+                return true;
+            };
+            fb.f_prefill = [&](const int32_t* tokens, int64_t n, int64_t pos0, bool, std::string& e) {
+                if (!settle(e) || !ver.wait_commit(e)) return false;
+                book.on_abandon();   // (a window nobody committed: the prompt runs over it, as in vanilla)
+                if (sp.embd_rows != nullptr && pos0 + n > (int64_t) f_row_ptr.size()) { e = "a prompt chunk past the image request's prompt"; return false; }
+                if (!book.on_prefill(tokens, n, pos0, e)) return false;
+                f_ids.assign(tokens, tokens + n);
+                sp.set_remote_out(mixed_rows_h, mixed_rows_cap);
+                return f_timed(kFPrefill, [&] { return sp.run(f_ids.data(), n, pos0, e); });
+            };
+            // a chunk read ahead (PfStart): the same read on the runner's thread into prompt row buffer `buf`, answered at
+            // once; PfWait (and every other call) waits for it (settle) and gets its result
+            std::vector<int64_t> f_pf_ids[2];
+            fb.f_pf_start = [&](const int32_t* tokens, int64_t n, int64_t pos0, int buf, std::string& e) {
+                if (!settle(e) || !ver.wait_commit(e)) return false;
+                book.on_abandon();
+                if (sp.embd_rows != nullptr && pos0 + n > (int64_t) f_row_ptr.size()) { e = "a prompt chunk past the image request's prompt"; return false; }
+                if (n > mixed_rows_cap) { e = "a prompt chunk larger than the shared hand-off"; return false; }
+                if (!book.on_prefill(tokens, n, pos0, e)) return false;
+                f_pf_ids[buf].assign(tokens, tokens + n);
+                sp.set_remote_out(buf == 0 ? mixed_rows_h : mixed_rows_b_h, mixed_rows_cap);
+                return runner.start([&, buf, n, pos0](const std::function<void()>& launched, std::string& je) {
+                    launched();
+                    return f_timed(kFPrefill, [&] { return sp.run(f_pf_ids[buf].data(), n, pos0, je); });
+                }, e);
+            };
+            fb.f_pf_wait = [&](int, std::string& e) { return settle(e); };
+            // each operation is the vanilla call the host makes on its own first stage's session, here on this one's
+            fb.f_images = [&](strata::mixed_split::FrontImages& im, std::string& e) {
+                const bool settled = settle(e);
+                f_timing_report("since the last request");
+                if (!settled || !ver.wait_commit(e)) return false;
+                book.on_abandon();
+                // vanilla's upload_mrope: CUDA0's table and every later stage's (each device reads its own)
+                auto upload_mrope = [&]() -> bool {
+                    bool ok = cudaMemcpy(d_mrope, mrope_host.data(), mrope_host.size() * sizeof(int32_t), cudaMemcpyHostToDevice) == cudaSuccess;
+                    for (auto& st : stages) {
+                        const strata::core::OnDevice on(st->dev);
+                        cudaDeviceSynchronize();
+                        ok = ok && cudaMemcpy(st->mrope, mrope_host.data(), mrope_host.size() * sizeof(int32_t), cudaMemcpyHostToDevice) == cudaSuccess;
+                    }
+                    return ok;
+                };
+                auto identity = [&]() {
+                    const int64_t cells = (int64_t) mrope_host.size() / 3;
+                    for (int64_t c = 0; c < cells; ++c)
+                        mrope_host[(size_t) c * 3] = mrope_host[(size_t) c * 3 + 1] = mrope_host[(size_t) c * 3 + 2] = (int32_t) c;
+                };
+                sp.embd_rows = nullptr;
+                book.set_request_images(strata::mixed_split::images_below(im.images, im.n));
+                if (im.images.empty()) {   // a text request: the identity table again
+                    f_row_ptr.clear();
+                    f_img_rows.clear();
+                    if (!f_mrope_identity && d_mrope != nullptr) {
+                        identity();
+                        cudaDeviceSynchronize();
+                        if (!upload_mrope()) { e = "the image position upload failed"; return false; }
+                    }
+                    f_mrope_identity = true;
+                    return true;
+                }
+                if (d_mrope == nullptr || im.mrope.size() != mrope_host.size()) {
+                    e = d_mrope == nullptr ? "an image request, but the front stage was started without --vision"
+                                           : "the image position table has another size than the front stage's (the two engines need the same --max-context)";
+                    return false;
+                }
+                f_img_rows = std::move(im.rows);
+                f_row_ptr.assign((size_t) im.n, nullptr);
+                size_t r = 0;
+                for (const strata::mixed_split::ImageSpan& sp_im : im.images)
+                    for (int64_t j = 0; j < sp_im.rows; ++j, ++r) f_row_ptr[(size_t) (sp_im.start + j)] = f_img_rows.data() + r * (size_t) g.n_embd;
+                mrope_host = std::move(im.mrope);
+                cudaDeviceSynchronize();
+                if (!upload_mrope()) {   // leave the table as the identity, as vanilla does after a failed upload
+                    identity();
+                    upload_mrope();
+                    f_mrope_identity = true;
+                    book.set_request_images({});
+                    e = "the image position upload failed";
+                    return false;
+                }
+                f_mrope_identity = false;
+                sp.embd_rows = f_row_ptr.data();
+                return true;
+            };
+            fb.f_session = [&](strata::mixed_split::SessionOp op, int64_t a, int64_t b, std::string& e) {
+                using Op = strata::mixed_split::SessionOp;
+                if (op == Op::Steer) {   // the request's control-vector switch (vanilla's cvec_set_enabled; it synchronizes)
+                    if (!settle(e) || !ver.wait_commit(e)) return false;
+                    book.on_abandon();
+                    if (strata::kernels::cvec().loaded()) strata::kernels::cvec_set_enabled(a != 0);
+                    book.set_steer(strata::kernels::cvec().loaded() ? a != 0 : true);
+                    return true;
+                }
+                if (op == Op::Drop) {   // the host's cache let that conversation go: nothing on the GPU, the window stays
+                    const bool removed = book.drop_image(a, b);
+                    std::fprintf(stderr, "strata serve: front Drop key=%lld tokens=%lld removed=%d parked=%zu\n",
+                                 (long long) a, (long long) b, (int) removed, book.images());
+                    return true;
+                }
+                if (!settle(e) || !ver.wait_commit(e)) return false;
+                book.on_abandon();   // every session operation ends a window that was not committed
+                switch (op) {
+                case Op::Abandon: return true;   // (the next window runs over the dropped one)
+                case Op::Reset:
+                    strata::core::session_zero(ss, g, nullptr, main_cs);
+                    if (cudaStreamSynchronize(main_stream) != cudaSuccess) { e = "zeroing the front stage's session failed"; return false; }
+                    book.on_reset();
+                    return true;
+                case Op::Snapshot: {   // checkpoint_at / a split's checkpoint part: conversation_checkpoint_save
+                    if (!book.check(a, b, "a checkpoint", e)) return false;
+                    if (cudaDeviceSynchronize() != cudaSuccess) { e = "the front stage's GPU before a checkpoint"; return false; }
+                    ConvCheckpoint part;
+                    part.ids = book.history();
+                    if (!strata::core::conversation_checkpoint_save(part, ss, g, e)) return false;
+                    part.imgs = held_imgs();
+                    book.put_part(a, b, std::move(part));
+                    return true;
+                }
+                case Op::Restore: {   // mounting a checkpoint: conversation_checkpoint_restore
+                    ConvCheckpoint* part = book.find_part(a, b);
+                    if (part == nullptr) { e = "no checkpoint at " + std::to_string((long long) b) + " tokens is kept here"; return false; }
+                    if (!strata::core::conversation_checkpoint_restore(*part, ss, g, e)) return false;
+                    book.set_history(part->ids, part->imgs);
+                    book.set_steer(book.steer_of(a, part->ids, part->imgs));   // the switch the restored state was computed with
+                    return true;
+                }
+                case Op::Park: {   // the conversation cache's park: conversation_snapshot_save, without the draft layer (a later stage's form)
+                    if (!book.check(a, b, "a park", e)) return false;
+                    const std::vector<ConvCheckpoint> checks_here = book.parts_on(b, key_of);
+                    const std::vector<strata::core::ConversationImageKey> imgs_here = held_imgs();
+                    const strata::core::ConversationView view{book.history(), imgs_here, checks_here, false};
+                    strata::core::SavedConversation image;
+                    if (!strata::core::conversation_snapshot_save(image, view, ss, g, (const strata::core::QsaState*) nullptr, e)) return false;
+                    book.put_image(a, b, std::move(image));
+                    return true;
+                }
+                case Op::Unpark: {   // the conversation cache's restore: conversation_snapshot_restore
+                    std::optional<strata::core::SavedConversation> image = book.take_image(a, b);
+                    if (!image) { e = "no parked copy of those " + std::to_string((long long) b) + " tokens is kept here"; return false; }
+                    if (strata::core::conversation_snapshot_restore(*image, ss, g, (const strata::core::QsaState*) nullptr, e) !=
+                        strata::core::ConversationRestore::restored) {
+                        book.on_reset();   // (the session may be half written: only a Reset or a Restore goes on from here)
+                        book.set_history({-1});
+                        return false;
+                    }
+                    book.set_history(image->live.ids, image->live.imgs);
+                    const bool steer = book.steer_of(a, image->live.ids, image->live.imgs);   // the switch the parked state was computed with
+                    book.set_steer(steer);
+                    for (ConvCheckpoint& c : image->checkpoints) {   // its checkpoints are this session's again
+                        const int64_t k = key_with(c, steer), n = (int64_t) c.ids.size();
+                        book.put_part(k, n, std::move(c));
+                    }
+                    return true;
+                }
+                default:
+                    e = "the session operation " + std::to_string((int) op) + " has no call site in this version";
+                    return false;
+                }
+            };
+            if (mixed_split_timing()) {   // STRATA_SPLIT_TIMING: the time the image input and the session operations take here
+                auto images_op = fb.f_images;
+                fb.f_images = [&f_timed, images_op](strata::mixed_split::FrontImages& im, std::string& e) {
+                    return f_timed(kFImages, [&] { return images_op(im, e); });
+                };
+                auto session_op = fb.f_session;
+                fb.f_session = [&f_timed, session_op](strata::mixed_split::SessionOp op, int64_t a, int64_t b, std::string& e) {
+                    using Op = strata::mixed_split::SessionOp;
+                    return f_timed(op == Op::Steer ? kFSteer : op == Op::Reset ? kFReset : kFSession, [&] { return session_op(op, a, b, e); });
+                };
+            }
+            std::fprintf(stderr, "strata serve: front stage: layers 0-%lld ready, serving the link\n", (long long) front_le - 1);
+            std::string fe;
+            const int frc = strata::mixed_split::serve_front_greeted(strata::mixed_split::kWorkerSocketFd, fb, mixed_id, fe);
+            std::fprintf(stderr, "strata serve: front stage: the link ended%s%s\n", frc == 0 ? " cleanly" : ": ", frc == 0 ? "" : fe.c_str());
+            if (!settle(fe)) std::fprintf(stderr, "strata serve: front stage: %s\n", fe.c_str());
+            if (!ver.wait_commit(fe)) std::fprintf(stderr, "strata serve: front stage: %s\n", fe.c_str());
+            f_timing_report("since the last request (at the link's end)");
+            ver.set_launch_mark(nullptr);
+            if (frc != 0) return 1;
+        }
+        if (front_lb > 0) {   // the front stage's session starts empty, as this one's; this also waits until it serves
+            std::string fe;
+            if (!mixed_host.reset(fe)) {
+                std::fprintf(stderr, "strata serve: mixed split: the front stage is not ready: %s\n", fe.c_str());
+                return 1;
+            }
+            std::fprintf(stderr, "strata serve: mixed split: the front stage is ready\n");
+            mixed_host.timing_report();   // STRATA_SPLIT_TIMING: the warm-up's windows, so each request's line is its own
+        }
+#endif
         std::printf("READY %lld stop hold holdb\n", (long long) o.max_context);   // "stop": this engine honours STOP; "hold": GEN hold=N:ID; "holdb": the --batch slots end at the hold too (BDONE hold)
         std::fflush(stdout);
         std::string line;
@@ -17290,6 +18611,16 @@ int main(int argc, char** argv) {
                 mrope_identity = !geni;
             }
             sp.embd_rows = geni ? row_ptr.data() : nullptr;
+#if defined(STRATA_MIXED_SPLIT)
+            if (mixed_host.on()) {   // MIXED SPLIT: the front stage's layers read this request's positions and image rows too
+                std::string fe;
+                if (!mixed_host.images(n, req_imgs, geni ? &row_ptr : nullptr, geni ? &mrope_host : nullptr, (int64_t) g.n_embd, fe)) {
+                    std::printf("ERR %s\n", fe.c_str());
+                    std::fflush(stdout);
+                    return 1;
+                }
+            }
+#endif
             if (n + max_new + 8 > o.max_context) {
                 std::printf("ERR prompt (%lld tokens) + max_new (%lld) exceeds the context (%lld)\n", (long long) n,
                             (long long) max_new, (long long) o.max_context);
@@ -17858,6 +19189,17 @@ int main(int argc, char** argv) {
                                  mtp.kv_state().kv_mode, "ram",
                                  (long long) (mtp.kv_state().n_slots * strata::kernels::qsa_real_shapes().page_size));
                 }
+#if defined(STRATA_MIXED_SPLIT)
+                if (mixed_host.on()) {   // MIXED SPLIT: the front stage's parked part of this conversation
+                    std::string fe;
+                    if (!mixed_host.at(strata::mixed_split::SessionOp::Unpark, incoming->live.ids.data(), (int64_t) incoming->live.ids.size(), incoming->cvec,
+                                   incoming->live.imgs, fe)) {
+                        std::printf("ERR restoring parked conversation: %s\n", fe.c_str());
+                        std::fflush(stdout);
+                        return 1;
+                    }
+                }
+#endif
                 live = std::move(incoming->live.ids);
                 live_imgs = std::move(incoming->live.imgs);
                 if (stages.empty()) {
@@ -17889,6 +19231,16 @@ int main(int argc, char** argv) {
                 cvec_cached = want_cvec;
             }
             if (strata::kernels::cvec().loaded()) strata::kernels::cvec_set_enabled(want_cvec);
+#if defined(STRATA_MIXED_SPLIT)
+            if (mixed_host.on() && strata::kernels::cvec().loaded()) {   // MIXED SPLIT: the front stage's layers follow the switch
+                std::string fe;
+                if (!mixed_host.steer(want_cvec, fe)) {
+                    std::printf("ERR %s\n", fe.c_str());
+                    std::fflush(stdout);
+                    return 1;
+                }
+            }
+#endif
             // this request rewrites every cell from `resume` on, so a checkpoint past it (or not on this prompt's
             // path) no longer has its cells; the ones kept are prefixes of both the old tokens and the new
             auto off_path = [&](const ConvCheckpoint& c) {
@@ -17915,6 +19267,16 @@ int main(int argc, char** argv) {
             if (resume == 0) {
                 strata::core::session_zero(ss, g, nullptr, main_cs);
                 cudaStreamSynchronize(main_stream);
+#if defined(STRATA_MIXED_SPLIT)
+                if (mixed_host.on()) {   // MIXED SPLIT: the front stage's session starts over with this one
+                    std::string fe;
+                    if (!mixed_host.reset(fe)) {
+                        std::printf("ERR mixed split: the front stage could not start a new sequence: %s\n", fe.c_str());
+                        std::fflush(stdout);
+                        return 1;
+                    }
+                }
+#endif
                 for (auto& st : stages) {
                     const strata::core::OnDevice on(st->dev);
                     strata::core::session_zero(st->ss, g, nullptr, (void*) st->stream);
@@ -17939,6 +19301,16 @@ int main(int argc, char** argv) {
                     // checkpoint missed shows up as a difference.
                     strata::core::session_zero(ss, g, nullptr, main_cs);
                     cudaStreamSynchronize(main_stream);
+#if defined(STRATA_MIXED_SPLIT)
+                    if (mixed_host.on()) {   // MIXED SPLIT: the front stage's session starts over with this one
+                        std::string fe;
+                        if (!mixed_host.reset(fe)) {
+                            std::printf("ERR mixed split: the front stage could not start a new sequence: %s\n", fe.c_str());
+                            std::fflush(stdout);
+                            return 1;
+                        }
+                    }
+#endif
                     for (auto& st : stages) {
                         const strata::core::OnDevice on(st->dev);
                         strata::core::session_zero(st->ss, g, nullptr, (void*) st->stream);
@@ -17958,6 +19330,16 @@ int main(int argc, char** argv) {
                     std::printf("ERR restoring a conversation checkpoint failed\n");
                     return 1;
                 }
+#if defined(STRATA_MIXED_SPLIT)
+                if (reread_to < 0 && c != nullptr && mixed_host.on()) {   // MIXED SPLIT: the front stage's part of the checkpoint
+                    std::string fe;
+                    if (!mixed_host.at(strata::mixed_split::SessionOp::Restore, c->ids.data(), (int64_t) c->ids.size(), cvec_cached, c->imgs, fe)) {
+                        std::printf("ERR restoring a conversation checkpoint failed: %s\n", fe.c_str());
+                        std::fflush(stdout);
+                        return 1;
+                    }
+                }
+#endif
                 if (lent && lent_slot == admit_slot) {
                     // the slot this request continues in drops its checkpoints at the admission: this one moves back
                     // into the chain (and on into the slot then: moved_in)
@@ -19911,6 +21293,10 @@ int main(int argc, char** argv) {
                                 ss.ple_prev[0] = undo_ple[0];
                                 ss.ple_prev[1] = undo_ple[1];
                             }
+#if defined(STRATA_MIXED_SPLIT)
+                            // MIXED SPLIT: the front stage (part of stage 0) restores its own snapshot of the window
+                            if (st == 0 && mixed_host.on() && !mixed_host.pl_undo(undo_w.seq & 1, err)) return die(err);
+#endif
                             if (undo_keep > 0 && !VF(st, undo_w).pl_commit_async(undo_keep, err)) return die(err);   // 0: the window was dropped (stop_skip)
                         }
                         doomed = false;
@@ -20178,6 +21564,9 @@ int main(int argc, char** argv) {
                             D = B;
                             undo_w = A;
                             undo_keep = a + 1;
+#if defined(STRATA_MIXED_SPLIT)
+                            if (mixed_host.on()) mixed_host.pl_doomed(D.seq & 1, D.p);   // MIXED SPLIT: the front stage's window of D
+#endif
                         }
                         // B is D now (or dropped): never pump it twice (whichever copy saw the window complete first
                         // would finish it, and the other would wait for it forever)
@@ -21484,6 +22873,9 @@ int main(int argc, char** argv) {
                                          "pool + plan %.3f ms, host staging %.3f ms, commit %.3f ms\n", st,
                                  (long long) v.windows, v.ms_wait / w, v.ms_pool / w, v.ms_host / w, v.ms_commit / w);
                 }
+#if defined(STRATA_MIXED_SPLIT)
+            mixed_host.timing_report();   // MIXED SPLIT, STRATA_SPLIT_TIMING: this request's windows across the two processes
+#endif
             if (g.n_qsa_layers() > 0 && ss.qsa_states[ss.qsa_primary()].kv_mode == 1) {
                 // KV streaming, cumulative over the process: blocks the selections named vs blocks read from RAM
                 // (this device's owned ordinals; a split's other stages hold theirs)

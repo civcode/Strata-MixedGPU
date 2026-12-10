@@ -798,6 +798,18 @@ if(STRATA_BUILD_SPLIT)
   add_subdirectory(src/split)
 endif()
 
+# ---- mixed NVIDIA + AMD layer split: the host-only seam between the two processes (mixed_split/, .ai/SEAM.md) ----
+# OFF by default, Linux only, no GPU runtime is linked; no other target depends on it.
+option(STRATA_MIXED_SPLIT "Build the CUDA/HIP mixed-split seam library and its CPU tests (mixed_split/)" OFF)
+if(STRATA_MIXED_SPLIT)
+  add_subdirectory(mixed_split)
+  # the engine's hooks for it (Verifier::set_front, Prefill::set_remote_in / set_remote_out, the --front-* options)
+  if(TARGET strata_engine AND TARGET strata)
+    target_compile_definitions(strata_engine PUBLIC STRATA_MIXED_SPLIT=1)
+    target_link_libraries(strata PRIVATE strata_mixed_split)
+  endif()
+endif()
+
 # What this configure registered, so a missing capability is a stated skip (tools/check prints this line too).
 if(STRATA_BUILD_TESTS)
   set(_strata_test_kinds "cpu")

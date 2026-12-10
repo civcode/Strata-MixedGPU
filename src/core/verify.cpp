@@ -3280,6 +3280,9 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
     const ModelGeometry& g = *g_;
     SessionState& ss = *ss_;
     if (pos0 + T > ss.qsa_states[ss.qsa_primary()].max_cells) { err = "verify: the window runs past the context"; return false; }
+#if defined(STRATA_MIXED_SPLIT)
+    if (front_.run && !front_.run(T, tokens, pos0, err)) return false;   // MIXED SPLIT: layers [0, lb_) in the front process
+#endif
     // the overlapped split launched this stage's window already: keep the graph variant (#871) chosen for it then,
     // or this thread would serve the window as the other variant
     const bool pre = prelaunched_ == T;
@@ -3344,6 +3347,9 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
         // 0.1.43: with the all-resident graph the host serves no layer, so nothing can hold a layer back: every copy first
         if (adapt_gate_ != nullptr && adapt_gate_->active.load(std::memory_order_acquire) && ar_on() &&
             !adapt_gate_wait((int32_t) g.n_layers, err)) return false;
+#if defined(STRATA_MIXED_SPLIT)
+        if (launch_mark_) launch_mark_(cs_, false);   // MIXED SPLIT, STRATA_SPLIT_TIMING: an event before the window graph
+#endif
 #if defined(STRATA_VERIFY_HGL)
         // A blocking instrumented launch cannot also serve the graph's CPU doorbells.
         static const bool threaded_launch = [] {
@@ -3390,6 +3396,9 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
         const cudaError_t le = cudaGraphLaunch(ar_off_ ? exec_nr_[sel_long_][T] : exec_[sel_long_][T], cs_);
 #endif
         trace_ev("LAUNCHED", -1, -1, (int64_t) le);
+#if defined(STRATA_MIXED_SPLIT)
+        if (launch_mark_ && le == cudaSuccess) launch_mark_(cs_, true);   // ... and one after it
+#endif
         graph_launched = true;
         if (le != cudaSuccess) { err = std::string("verify: launch: ") + cudaGetErrorString(le); return false; }
 #if defined(STRATA_VERIFY_HGL)
@@ -3891,6 +3900,9 @@ bool Verifier::commit(int n_keep, std::string& err) {
 #endif
     const OnDevice on_device(device_);
     if (n_keep < 1 || n_keep > last_t_) { err = "verify: commit count out of range"; return false; }
+#if defined(STRATA_MIXED_SPLIT)
+    if (front_.commit && !front_.commit(n_keep, err)) return false;   // MIXED SPLIT: the front stage commits first
+#endif
     const Clock::time_point t0 = Clock::now();
     h_commit_[0] = n_keep;
     h_commit_[1] = n_keep - 1;
@@ -5264,6 +5276,9 @@ bool Verifier::pl_launch(int T, const int32_t* tokens, int64_t pos0, std::string
         err = "verify: pipelined window not prepared (capture_all)";
         return false;
     }
+#if defined(STRATA_MIXED_SPLIT)
+    if (front_.pl_launch && !front_.pl_launch(T, tokens, pos0, err)) return false;   // MIXED SPLIT: the front stage's window first
+#endif
     if (pre_launch_ && !pre_launch_(cs_, err)) return false;
     const Clock::time_point t0 = Clock::now();
     last_batch_ = false;
@@ -5438,6 +5453,9 @@ bool Verifier::pl_commit_async(int n_keep, std::string& err) {
     const OnDevice on_device(device_);
     if (n_keep < 1 || n_keep > last_t_) { err = "verify: commit count out of range"; return false; }
     if (commit_exec_ == nullptr || ev_commit_ == nullptr) { err = "verify: pipelined commit not prepared"; return false; }
+#if defined(STRATA_MIXED_SPLIT)
+    if (front_.pl_commit && !front_.pl_commit(n_keep, err)) return false;   // MIXED SPLIT: the front stage commits first
+#endif
     const Clock::time_point t0 = Clock::now();
     if (commit_live_) {   // its graph reads the words below when it starts: the previous one has (a window ago)
         cudaError_t q;
