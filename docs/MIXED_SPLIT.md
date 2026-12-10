@@ -204,12 +204,14 @@ split and removes the front stage from the model's config.
 
 ## Known issues
 
-- **Seen once each during development, not in the two weeks of heavy use since:**
-  - *Non-finite logits after a conversation restore* (at about 107K tokens of context). Vanilla's guard caught it: no
-    wrong tokens were sent, and the engine re-read the prompt, which costs time. If you see `non-finite logits` in the
-    log, please report it.
-  - *A host crash* (19 November) during a long run with swap in use and the AMD driver busy restoring user memory. The
-    cause was not found; it led to the one change to vanilla described below and to the SDMA rule above.
+- **Seen once each during development, not in the two weeks of daily use since** (details in
+  [TEST_SETUP.md](TEST_SETUP.md#stability-record)):
+  - *Non-finite logits after a conversation restore* (at about 107K tokens of context), with the same engine code as
+    this release but a ROCm queue setting under test. Vanilla's guard caught it: no wrong tokens were sent, and the
+    engine re-read the prompt, which costs time. If you see `non-finite logits` in the log, please report it.
+  - *A host crash* (19 November) on an earlier build, before the snapshot hardening this release carries, during a
+    long stress run with swap in use and the AMD driver busy restoring user memory. The cause was not found; it led to
+    that hardening and to the SDMA rule above.
 - Run-to-run variation of about ±7% in live sessions (see [Performance](#performance)).
 
 ## Reporting a problem

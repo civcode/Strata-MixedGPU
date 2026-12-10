@@ -120,6 +120,12 @@ differ from each other by about ±7%, so a single session is an upper reference,
 
 - Two weeks of daily use with the configuration above (up to 2026-12-10): no crash, no driver fault, no non-finite
   logits.
-- During development, before that: one host crash (19 November, during a long run with swap in use) and one case of
-  non-finite logits after a conversation restore (24 November, caught by vanilla's guard). Both led to safety rules
-  that this configuration follows; see [MIXED_SPLIT.md](MIXED_SPLIT.md#known-issues).
+- During development, with other builds or settings than the above:
+  - 19 November: one host crash in a synthetic long-context stress run (214K tokens, swap in use). It ran an earlier
+    build, before the snapshot hardening that this release carries, and a different configuration. The cause was not
+    found; the hardening and the `HSA_ENABLE_SDMA=0` rule were the response.
+  - 24 November: one case of non-finite logits after a conversation restore at about 107K tokens, caught by vanilla's
+    guard (no wrong tokens sent). It ran the same engine code as this release, but during a replay sweep with a ROCm
+    queue setting under test (`GPU_MAX_HW_QUEUES=3`) instead of the configuration above.
+
+  Neither has appeared since. See [MIXED_SPLIT.md](MIXED_SPLIT.md#known-issues).
