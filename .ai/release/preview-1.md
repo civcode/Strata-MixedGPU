@@ -17,8 +17,10 @@ pushed from Chat AI's session.
 ```sh
 git fetch origin
 git push origin origin/release/mixed-split-preview:refs/heads/main     # fast-forward from vanilla 0.2.12
+git fetch origin                                                       # main now at the release head
 git tag -a mixed-split-preview-1 origin/main -m "Strata-MixedGPU preview 1 (Strata 0.2.15 + mixed split)"
-git push origin mixed-split-preview-1
+git tag -a mixed-split-tested-1plus2 70cff17f8 -m "Engine sources of the build used for two weeks (1 NVIDIA + 2 AMD)"
+git push origin mixed-split-preview-1 mixed-split-tested-1plus2
 ```
 
 Then on GitHub:

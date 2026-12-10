@@ -28,7 +28,7 @@ of a wider link was not measured.
 | System | Ubuntu 24.04, Linux 7.0, 16 GB swap |
 | NVIDIA | driver 580, CUDA toolkit 13.0 |
 | AMD | ROCm 10.1 |
-| Strata | vanilla 0.2.15 with the mixed split, tag `mixed-split-preview-1` of this repository (see the stability record) |
+| Strata | vanilla 0.2.15 with the mixed split: tag `mixed-split-tested-1plus2` for the two weeks, tag `mixed-split-preview-1` for the release check (see the stability record) |
 | Build | HIP: `STRATA_PREFILL_MMQ=ON`, `STRATA_MMQ=ON`, `STRATA_MIXED_SPLIT=ON`, gfx1201; CUDA: `STRATA_MIXED_SPLIT=ON`, sm_89; Release; the commands are in [MIXED_SPLIT.md](MIXED_SPLIT.md#build-by-hand). Setup builds the same way. |
 | Model | Qwen3.8-Flash-Next, GSQ-RCO IQ3_XXS (daily use and most measurements); Q2_0 in earlier tests |
 
@@ -115,9 +115,14 @@ differ from each other by about ±7%, so a single session is an upper reference,
 ## Stability record
 
 - Two weeks of daily use with the configuration above (up to 2026-12-10): no crash, no driver fault, no non-finite
-  logits. **Tested version: tag `mixed-split-preview-1`.** The build used for those two weeks was made during
+  logits. **Tested version: tag `mixed-split-tested-1plus2`.** The build used for those two weeks was made during
   development from engine sources identical to that tag's (`src/`, `include/`, `mixed_split/`, the CMake files); the
   only difference is two comment lines in the CMake files.
+- **Preview 1** (tag `mixed-split-preview-1`) adds support for one AMD card
+  ([reports 0099–0101](../.ai/reports/)): three engine changes, all inside the `STRATA_MIXED_SPLIT` guard. One of them
+  moves the code that connects the front stage into a helper that the two-AMD path uses too, so that path's code
+  changed as well. Preview 1 was checked on 2026-12-10 from a fresh clone, with both AMD cards and with one: setup,
+  start, `./bench.sh`, clean stop, no GPU faults. That is a short check, not two weeks of use.
 - Non-finite logits after a conversation restore, seen only with a special replay tool, never in an agent run. The
   tool re-sends the recorded prompts of an earlier agent session; because those contain the original session's replies
   instead of the ones just generated, the engine restores an earlier cached state at almost every request, a load
