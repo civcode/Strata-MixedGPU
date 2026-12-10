@@ -334,8 +334,17 @@ split and removes the front stage from the model's config.
 ## Reporting a problem
 
 This is a developer preview: reports are most useful when they come with a diagnosis, and best with a fix or a pull
-request (see [Contributing](../README.md#contributing)). Open an issue with the **Mixed split report** form. It asks
-for:
+request (see [Contributing](../README.md#contributing)).
+
+**First collect the facts** (works without a running server, changes nothing, and replaces paths, names and keys):
+
+```sh
+python3 mixed_split/tools/mixed_info.py --out mixedgpu-info.md
+```
+
+It records the cards and their PCIe links, the drivers, ROCm and CUDA, both engines' build options, the run config,
+the launch check, what the server log says about the layout, the pipeline and errors, and the kernel's GPU lines. Attach
+the file to the issue. Open the issue with the **Mixed split report** form. It asks for:
 
 - your cards, driver versions (NVIDIA driver, CUDA toolkit, ROCm) and Linux distribution;
 - the model file and the run config `strata-<model>.json` (remove anything private);
@@ -343,8 +352,8 @@ for:
   that time;
 - what you found out about the cause and what you tried.
 
-For a report that it works, or about speed, attach the benchmark report instead: setup offers to run it after an
-install, or run `./bench.sh`. It records the cards, drivers, PCIe links, versions, the commit and the exact engine
+For a report that it works, or about speed, also attach the benchmark report: setup offers to run it after an
+install, or run `./bench.sh`. For a MixedGPU install it includes a MixedGPU section with the same facts. It records the cards, drivers, PCIe links, versions, the commit and the exact engine
 options, and it removes paths and names. It checks speed only, so for a crash or wrong output the logs above are what
 helps.
 

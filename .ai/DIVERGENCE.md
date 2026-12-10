@@ -91,7 +91,8 @@ explicitly). For the mixed split, setup builds as the tested `build-0093-*` was 
 with the model files the person already has (used as `--gguf-dir`; Enter, `--yes` and `--check` download as vanilla). Setup writes `--pipeline-windows 2` for the mixed split unless the config
 sets it. For one AMD card, setup accepts `--gpu N` or `--gpus N` and lets the engine choose the local stages.
 `tools/strata_bench.py` (vanilla) has one marked block: for a config with `--front-exe`, its report names the front stage's
-NVIDIA card and the config's AMD cards (amd-smi), and says "mixed split" in its title and settings line. Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
+NVIDIA card and the config's AMD cards (amd-smi), and says "mixed split" in its title and settings line; it also adds a MixedGPU section (both engines' build
+options, the toolkits, the layout, pipeline and serial-decode lines of the server log) from `mixed_split/tools/mixed_info.py`. Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
 results as on vanilla.
 
 ## Refused in mixed mode (the engine says so at start)
