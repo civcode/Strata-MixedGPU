@@ -68,7 +68,53 @@ the same requests.
 
 ## Results
 
-<!-- Filled in from report 0097 (same-workload replays) and the developer's own measurements. -->
+### Best live session so far
+
+One 15-minute pi agent session on the configuration above (`--spec 5 --mtp-max-t 2 --mtp-window 16384`,
+`layer_split: auto`, `HSA_ENABLE_SDMA=0`). This is the best of the developer's sessions, not an average.
+
+| | |
+| --- | ---: |
+| Requests | 63 |
+| Generated tokens | 94,066 |
+| Decode time | 643.5 s |
+| **Decode speed (engine)** | **146.2 tok/s** |
+| Draft acceptance | 83.6% |
+
+Decode speed per phase of the agent's output, measured from the server's `/metrics` while the session ran:
+
+```mermaid
+---
+config:
+  xyChart:
+    width: 640
+    height: 320
+    showDataLabel: true
+  themeVariables:
+    xyChart:
+      plotColorPalette: "#2a78d6"
+---
+xychart-beta
+    title "Decode speed per phase (tokens per second)"
+    x-axis ["Thinking", "Answering", "Writing tool calls", "Overall"]
+    y-axis "tokens per second" 0 --> 180
+    bar [115.6, 98.4, 162.8, 146.0]
+```
+
+| Phase | tok/s | Tokens | Seconds | Samples |
+| --- | ---: | ---: | ---: | ---: |
+| Thinking | 115.6 | 24,040 | 208.0 | 828 |
+| Answering | 98.4 | 618 | 6.3 | 25 |
+| Writing tool calls | 162.8 | 64,482 | 396.1 | 1,577 |
+| **Overall** | **146.0** | **89,140** | **610.4** | **2,430** |
+
+Tool calls dominate this workload (72% of the tokens) and are the fastest phase, most likely because their text often
+repeats earlier text, so the copied drafts are accepted in long runs. Answering is a small sample (618 tokens). Live sessions
+differ from each other by about ±7%, so a single session is an upper reference, not a typical value.
+
+### Same-workload comparison with HIP-only
+
+<!-- From report 0097: replays of the recorded session, mixed split against vanilla on the two AMD cards. -->
 
 ## Stability record
 

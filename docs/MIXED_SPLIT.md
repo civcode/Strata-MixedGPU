@@ -39,7 +39,7 @@ All figures are decode speed (tokens per second, generated tokens only) on the t
 | --- | --- | ---: |
 | Vanilla 0.2.15, HIP only, 2× R9700, `--pipeline-windows 2` | the developer's own agent sessions, untraced | ~120 (median) |
 | Mixed split, a similar tuned config (`GPU_MAX_HW_QUEUES` 1 to 4) | replay of a recorded 106-request coding-agent session, 5 runs | 140 – 144.5 |
-| Mixed split, settings below | one live 15-minute agent session | 144 |
+| Mixed split, settings below | best live 15-minute agent session ([details](TEST_SETUP.md#results)) | 146 |
 
 These are not yet a controlled comparison on one workload; a side-by-side replay of both setups will replace this
 table. Single live sessions vary by about ±7% on their own, so differences smaller than that are not meaningful.

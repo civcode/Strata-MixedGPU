@@ -160,9 +160,9 @@ stage does the same for its layers, so long agent sessions with caching and comp
 ## Performance
 
 On the tested machine (RTX 4070 Ti SUPER + 2× R9700, Qwen3.8-Flash-Next IQ3_XXS, a coding-agent workload), the mixed
-split decoded at about 140 to 145 tokens per second, against about 120 for vanilla Strata on the two AMD cards alone.
+split decoded at about 140 to 146 tokens per second (best live session: 146, with 163 while writing tool calls), against about 120 for vanilla Strata on the two AMD cards alone.
 These figures come from different sessions; a side-by-side comparison on one recorded workload is in progress and
-will replace them. Details and settings: [docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md#performance).
+will replace them. Details, settings and per-phase results: [docs/TEST_SETUP.md](docs/TEST_SETUP.md#results).
 
 ## Quick start
 
