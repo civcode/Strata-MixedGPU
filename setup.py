@@ -5138,6 +5138,7 @@ def build_engine_hip(gpu, llama, vision="none") -> Path:
     engine_ok = meta.get("backend") == "hip" and (eng / EXE).exists() and meta.get("src") == src and has_archs and \
         (meta.get("isa_floor") or "") == floor and not stale_binary(eng / EXE) and bool(meta.get("mixed_split")) == mixed
     vision_ok = vision == "none" or ((eng / VEXE).exists() and meta.get("vision_src") == vsrc and
+                                     bool(meta.get("vision_portable")) == mixed and   # MIXED_SPLIT (this branch)
                                      (vision != "gpu" or ((eng / HVEXE).exists() and set(archs) <= set(arch_names(meta.get("vision_archs"))))))
     if engine_ok and vision_ok:
         ok("engine already built for this PC")
@@ -5162,7 +5163,7 @@ def build_engine_hip(gpu, llama, vision="none") -> Path:
     cmake_build(ROOT, ROOT / "build-hip", "strata",
                 ["-DSTRATA_ENABLE_HIP=ON", "-DSTRATA_ENABLE_CUDA=OFF", "-DSTRATA_BUILD_TESTS=OFF",
                  "-DSTRATA_PREFILL_MMQ=ON", "-DSTRATA_Q6K_EXPERTS=ON", "-DSTRATA_MMQ_KQUANTS=ON", "-DCMAKE_HIP_ARCHITECTURES=" + ";".join(archs),
-                 "-DSTRATA_MMQ=OFF",   # without llama.cpp's MMQ, also in a build folder configured before (its cache says ON)
+                 "-DSTRATA_MMQ=" + ("ON" if mixed else "OFF"),   # without llama.cpp's MMQ, also in a build folder configured before (its cache says ON); MIXED_SPLIT (this branch): ON, as the tested build
                  "-DSTRATA_MIXED_SPLIT=" + ("ON" if mixed else "OFF"),   # MIXED_SPLIT (this branch)
                  f"-DCMAKE_HIP_COMPILER={root / 'llvm' / 'bin' / 'clang++'}", f"-DCMAKE_HIP_COMPILER_ROCM_ROOT={root}",
                  "-DCMAKE_PREFIX_PATH=" + ";".join([str(root), *libs]),
@@ -5238,7 +5239,7 @@ def build_vision_hip(eng: Path, stamp: Path, meta: dict, llama, vsrc, archs: lis
     try:
         cmake_build(ROOT / "tools" / "vision", ROOT / "build-vision-hip", "strata-vision",
                     [f"-DLLAMA_DIR={vision_llama(llama)}", "-DSTRATA_VISION_HIP=ON", "-DSTRATA_VISION_HIP_ARCHS=" + ";".join(archs),
-                     "-DSTRATA_PORTABLE=OFF", f"-DCMAKE_HIP_COMPILER={root / 'llvm' / 'bin' / 'clang++'}",
+                     vision_portable_def(meta), f"-DCMAKE_HIP_COMPILER={root / 'llvm' / 'bin' / 'clang++'}",
                      f"-DCMAKE_HIP_COMPILER_ROCM_ROOT={root}", "-DCMAKE_PREFIX_PATH=" + ";".join([str(root), *libs]),
                      f"-DCMAKE_HIP_FLAGS=--rocm-path={root} --rocm-device-lib-path={bitcode}"], None, "")
         shutil.copy2(ROOT / "build-vision-hip" / "bin" / HVEXE, eng / HVEXE)
@@ -5247,21 +5248,23 @@ def build_vision_hip(eng: Path, stamp: Path, meta: dict, llama, vsrc, archs: lis
     except Exception as e:                               # noqa: BLE001 - the CPU reader is there; pictures work without the GPU one
         warn(f"the GPU picture reader did not compile ({e}): pictures are read on the CPU")
         return eng
-    stamp.write_text(json.dumps({**meta, "vision": "gpu", "vision_archs": archs, "vision_gpu": HVEXE, "vision_cpu": VEXE}, indent=1))
+    stamp.write_text(json.dumps({**meta, "vision": "gpu", "vision_archs": archs, "vision_gpu": HVEXE, "vision_cpu": VEXE,
+                                 **vision_portable_stamp(meta)}, indent=1))
     ok(f"picture reader (GPU): {eng / HVEXE}, (CPU fallback): {eng / VEXE}")
     return eng
 
 
 def build_vision_cpu(eng: Path, stamp: Path, meta: dict, llama, vsrc) -> Path:
     """#304: the CPU image encoder beside the HIP engine (tools/vision without CUDA), recorded in its BUILD.json."""
-    if not ((eng / VEXE).exists() and meta.get("vision_src") == vsrc):
+    if not ((eng / VEXE).exists() and meta.get("vision_src") == vsrc and
+            bool(meta.get("vision_portable")) == bool(meta.get("mixed_split"))):   # MIXED_SPLIT (this branch)
         say("  Compiling the image encoder (for the CPU) ...")
         cmake_build(ROOT / "tools" / "vision", ROOT / "build-vision", "strata-vision",
-                    [f"-DLLAMA_DIR={vision_llama(llama)}", "-DSTRATA_VISION_CUDA=OFF", "-DSTRATA_PORTABLE=OFF"],
+                    [f"-DLLAMA_DIR={vision_llama(llama)}", "-DSTRATA_VISION_CUDA=OFF", vision_portable_def(meta)],
                     find_vcvars() if WIN else None,
                     "build-vision-cpu.bat" if WIN else "")   # #881: MSVC's environment on Windows, as the CUDA path has
         shutil.copy2(ROOT / "build-vision" / "bin" / VEXE, eng / VEXE)
-    stamp.write_text(json.dumps({**meta, "vision": "cpu", "vision_src": vsrc}, indent=1))
+    stamp.write_text(json.dumps({**meta, "vision": "cpu", "vision_src": vsrc, **vision_portable_stamp(meta)}, indent=1))
     ok(f"engine: {eng / EXE}, image encoder (CPU): {eng / VEXE}")
     return eng
 
@@ -5348,6 +5351,16 @@ def mixed_split_pick(a, found, amd_ok) -> None:
         MIXED_LAYERS = int(ask("Layers on the NVIDIA card?", [str(i) for i in range(2, 41)], str(default), a.yes or a.check))
     ok(f"mixed split: layers 0-{MIXED_LAYERS - 1} on {gpu_name(MIXED_FRONT)} (CUDA), the rest on AMD GPUs {a.gpus} (HIP); "
        "experimental (docs/MIXED_SPLIT.md)")
+
+
+def vision_portable_def(meta: dict) -> str:
+    """The vision helpers' -DSTRATA_PORTABLE: vanilla setup builds them for this CPU (OFF); beside the mixed split they are
+    built as the tested build was, with tools/vision's own default (ON: AVX2 baseline, no OpenMP)."""
+    return "-DSTRATA_PORTABLE=" + ("ON" if meta.get("mixed_split") else "OFF")
+
+
+def vision_portable_stamp(meta: dict) -> dict:
+    return {"vision_portable": True} if meta.get("mixed_split") else {}
 
 
 def mixed_hip_wanted(meta: dict) -> bool:

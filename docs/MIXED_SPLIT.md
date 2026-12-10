@@ -99,7 +99,8 @@ Which cards? [1]:
 Answer `3`. Setup asks how many layers go on the NVIDIA card (15 on a 16 GB card, scaled by its VRAM), then continues
 with vanilla's questions: the model, the context, pictures, and so on. It compiles two engines from this checkout:
 
-- the HIP engine with the mixed split built in, into `engine/`;
+- the HIP engine with the mixed split built in, into `engine/`, with llama.cpp's MMQ prompt kernels as in the tested
+  build (vanilla setup leaves them out);
 - the CUDA front-stage engine, into `engine-front/` (10 to 20 minutes, once).
 
 Without questions: `./setup.sh --setup --backend mixed_split --front-layers 15 --yes`, plus any of vanilla's options.
@@ -138,6 +139,47 @@ desktop app shows where its model library is; `strata models list` prints it in 
 **3. You already have a vanilla run config for the model** (`strata-<model>.json` from vanilla's source setup) and
 build the engines yourself: `mixed_split/tools/make_mixed_config.py` turns it into a mixed-split config that reuses all
 its paths. This is the route the developer uses; the tool's description at the top of the file says how.
+
+## Build by hand
+
+Setup builds both engines with the options of the tested build (below), so most people do not need this. It is for
+developers, and for anyone who wants the same build without setup. The commands are those of the test machine's
+`build-0093-*`; change the architectures (`gfx1201`, `89`) and the paths for your cards and toolkits.
+
+```sh
+export ROCM_PATH=/opt/rocm/core-10.1                    # your ROCm folder
+export HIP_PLATFORM=amd                                  # else hipcc may pick NVIDIA on a PC with CUDA installed
+export PATH="$ROCM_PATH/bin:$ROCM_PATH/lib/llvm/bin:$PATH"
+
+# HIP engine: the host, on the AMD cards
+cmake -S . -B build-hip -G Ninja \
+   -DCMAKE_BUILD_TYPE=Release \
+   -DSTRATA_ENABLE_HIP=ON -DSTRATA_ENABLE_CUDA=OFF \
+   -DCMAKE_HIP_ARCHITECTURES=gfx1201 \
+   -DSTRATA_PREFILL_MMQ=ON -DSTRATA_MMQ=ON \
+   -DSTRATA_MIXED_SPLIT=ON \
+   -DCMAKE_BUILD_RPATH=/opt/rocm/lib
+cmake --build build-hip -j "$(nproc)"
+
+# CUDA engine: the front stage, on the NVIDIA card (CUDA 13; name its nvcc if another CUDA comes first in PATH)
+cmake -S . -B build-cuda -G Ninja \
+   -DCMAKE_BUILD_TYPE=Release \
+   -DSTRATA_ENABLE_CUDA=ON -DSTRATA_ENABLE_HIP=OFF \
+   -DCMAKE_CUDA_COMPILER=/usr/local/cuda-13.0/bin/nvcc \
+   -DCMAKE_CUDA_ARCHITECTURES=89 \
+   -DSTRATA_MIXED_SPLIT=ON
+cmake --build build-cuda -j "$(nproc)"
+```
+
+- `STRATA_PREFILL_MMQ=ON` alone does nothing: llama.cpp's MMQ prompt kernels are built on HIP only together with
+  `STRATA_MMQ=ON`. The tested build has both; vanilla setup builds without MMQ.
+- `-DSTRATA_BUILD_TESTS=ON` adds the test suite (the mixed split's CPU tests run with `ctest -R mixed_split`).
+- The image helpers are built from `tools/vision` with its default, portable options; setup does that for you.
+- Then write a run config: `mixed_split/tools/make_mixed_config.py` turns a vanilla config into one for these builds,
+  or start from [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json).
+  `mixed_split/tools/check_launch.py` checks a config before the first start.
+- Two builds of the same commit are not bit-identical: the build embeds its Git revision, and CUDA's compiler does not
+  produce byte-identical output from run to run.
 
 ## Start
 

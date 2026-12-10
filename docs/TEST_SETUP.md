@@ -29,6 +29,7 @@ of a wider link was not measured.
 | NVIDIA | driver 580, CUDA toolkit 13.0 |
 | AMD | ROCm 10.1 |
 | Strata | vanilla 0.2.15 with the mixed split, tag `mixed-split-preview-1` of this repository (see the stability record) |
+| Build | HIP: `STRATA_PREFILL_MMQ=ON`, `STRATA_MMQ=ON`, `STRATA_MIXED_SPLIT=ON`, gfx1201; CUDA: `STRATA_MIXED_SPLIT=ON`, sm_89; Release; the commands are in [MIXED_SPLIT.md](MIXED_SPLIT.md#build-by-hand). Setup builds the same way. |
 | Model | Qwen3.8-Flash-Next, GSQ-RCO IQ3_XXS (daily use and most measurements); Q2_0 in earlier tests |
 
 ## Layer placement

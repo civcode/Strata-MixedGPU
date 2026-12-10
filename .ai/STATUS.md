@@ -10,7 +10,8 @@ Turn holder: **Chat AI** (report 0098 reviewed 2026-12-10; no open handoff).
   `.hip_fatbin` byte-identical; CUDA: 7 of 2,762 device functions differ, within nvcc's own variation. Setup builds
   the HIP engine with `STRATA_MMQ=OFF` (the tested build has ON) and the vision helpers natively with OpenMP.
 - **Last known-good state:** `build-0093-*` (from `3fb31013`; sources identical to this branch).
-- **Open decisions for the Human User:**
-  - should setup build the mixed split's HIP engine with `STRATA_MMQ=ON`, as tested;
-  - then: the Human User's own run-through of setup from a fresh clone, then `main`, tag, Issues, About text.
+- **Setup builds as tested** (Human User, 2026-12-10): HIP engine with `STRATA_MMQ=ON`, vision helpers portable, for
+  the mixed split only. Checked without a GPU: 21 mixed setup tests, 63 vanilla setup tests, vanilla check 6/6.
+- **Next:** the Human User's own run-through of setup from a fresh clone (`ROCM_PATH=/opt/rocm/core-10.1`, answer 3,
+  existing model files), then `main`, tag, Issues, About text, branch cleanup.
 - **Pending:** the 0097 stop marker in the local archive (`runs/0097/STOP`) blocks GPU runs until cleared.

@@ -70,7 +70,9 @@ its build stamp, `write_setup_config`, the start's file check, the flags and the
 vanilla's keys only: the mixed split is the engine options `--front-exe` / `--front-layers` in `"args"`, plus
 `"HSA_ENABLE_SDMA": "0"` in `"env"` and `--mmap-experts`. Without `--backend mixed_split` or answer 3, and with no
 `--front-exe` in a run config, setup does what vanilla does (the HIP build passes `-DSTRATA_MIXED_SPLIT=OFF`
-explicitly). Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
+explicitly). For the mixed split, setup builds as the tested `build-0093-*` was (Human User, 2026-12-10, report 0098): the HIP engine with
+`-DSTRATA_MMQ=ON` (vanilla setup: OFF), and the vision helpers with `tools/vision`'s portable default (vanilla setup: native,
+`-DSTRATA_PORTABLE=OFF`), stamped `vision_portable` so a native helper is rebuilt. Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
 results as on vanilla.
 
 ## Refused in mixed mode (the engine says so at start)

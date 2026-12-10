@@ -232,6 +232,8 @@ class HipBuild(Base):
     def test_mixed_build_has_the_option_and_the_front_engine(self):
         self.pick()
         c = self.build()
+        self.assertIn("-DSTRATA_MMQ=ON", c["defs"])                    # as the tested build (build-0093-hip)
+        self.assertNotIn("-DSTRATA_MMQ=OFF", c["defs"])
         self.assertIn("-DSTRATA_MIXED_SPLIT=ON", c["defs"])
         self.assertTrue(c["front"])
         self.assertTrue(c["meta"]["mixed_split"])
@@ -239,6 +241,7 @@ class HipBuild(Base):
     def test_hip_build_turns_the_option_off(self):
         setup.mixed_split_off()
         c = self.build({"backend": "hip", "mixed_split": True})
+        self.assertIn("-DSTRATA_MMQ=OFF", c["defs"])                   # vanilla's
         self.assertIn("-DSTRATA_MIXED_SPLIT=OFF", c["defs"])
         self.assertFalse(c["front"])
         self.assertNotIn("mixed_split", c["meta"])
@@ -273,6 +276,19 @@ class InstalledLaunchCheck(unittest.TestCase):
                 (eng / "BUILD.json").write_text(json.dumps({"src": "stale"}))
                 with self.assertRaisesRegex(ValueError, "stale"):
                     check_launch.installed_build(eng / "strata", "host")
+
+
+class VisionPortable(unittest.TestCase):
+    def test_portable_beside_the_mixed_split_native_otherwise(self):
+        self.assertEqual(setup.vision_portable_def({"mixed_split": True}), "-DSTRATA_PORTABLE=ON")
+        self.assertEqual(setup.vision_portable_def({}), "-DSTRATA_PORTABLE=OFF")   # vanilla's
+        self.assertEqual(setup.vision_portable_stamp({"mixed_split": True}), {"vision_portable": True})
+        self.assertEqual(setup.vision_portable_stamp({}), {})
+
+    def test_a_native_vision_helper_is_rebuilt_for_the_mixed_split(self):
+        src = (ROOT / "setup.py").read_text(encoding="utf-8")
+        self.assertIn('bool(meta.get("vision_portable")) == mixed', src)
+        self.assertIn('bool(meta.get("vision_portable")) == bool(meta.get("mixed_split"))', src)
 
 
 class Question(unittest.TestCase):
