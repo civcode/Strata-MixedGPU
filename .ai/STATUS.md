@@ -12,6 +12,9 @@ Turn holder: **Coding Agent (Tier 1)**, handoff 0099 (MixedGPU with one NVIDIA +
 - **Last known-good state:** `build-0093-*` (from `3fb31013`; sources identical to this branch).
 - **Setup builds as tested** (Human User, 2026-12-10): HIP engine with `STRATA_MMQ=ON`, vision helpers portable, for
   the mixed split only. Checked without a GPU: 21 mixed setup tests, 63 vanilla setup tests, vanilla check 6/6.
+- **Priorities (Human User, 2026-12-10):** (1) release condition: 1 NVIDIA + 1 AMD and 1 NVIDIA + n AMD, both with
+  overlapping windows (0099: 1+1 working; next: overlap through c2, `.ai/design/overlap-1plus1.md`); (2) after the
+  release: n NVIDIA + n AMD (the front stage's own layer split). Nothing built for (1) may tie the front stage to one card.
 - **Next:** the Human User's own run-through of setup from a fresh clone (`ROCM_PATH=/opt/rocm/core-10.1`, answer 3,
   existing model files), then `main`, tag, Issues, About text, branch cleanup.
 - **Stop markers dropped** (Human User, 2026-12-10): the 0095 and 0097 STOP files are evidence in the local archive,
