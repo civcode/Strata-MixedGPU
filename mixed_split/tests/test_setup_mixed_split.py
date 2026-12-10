@@ -124,6 +124,17 @@ class Config(Base):
         self.assertFalse(any(x.startswith("--front-") for x in cfg["args"]))
         self.assertNotIn("env", cfg)
 
+    def test_switch_off_after_carry_removes_sdma_from_old_mixed_config(self):
+        self.pick()
+        old = production_cfg()
+        setup.mixed_split_config(old)
+        setup.mixed_split_off()
+        cfg = production_cfg()
+        cfg["env"] = dict(old["env"])
+        setup.mixed_split_config(cfg, old)
+        self.assertNotIn("env", cfg)
+        self.assertNotIn("--front-exe", cfg["args"])
+
     def test_one_amd_card_runs_without_it(self):
         self.pick()
         cfg = {**production_cfg(), "gpu": 0}

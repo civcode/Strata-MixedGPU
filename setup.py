@@ -5424,7 +5424,8 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
                  "args": ["--gpu", str(MIXED_FRONT["index"])] if MIXED_FRONT.get("nvidia_count", 1) > 1 else []}
     elif cfg.get("backend") == "hip" and MIXED_CHOICE is None:
         front = front_options(cfg.get("args")) or front_options((old or {}).get("args"))
-    had = any(str(x) in MIXED_FLAGS for x in cfg.get("args") or [])
+    had = any(str(x) in MIXED_FLAGS for x in cfg.get("args") or []) or (
+        MIXED_CHOICE is False and bool(front_options((old or {}).get("args"))))
     if front is not None and not (isinstance(cfg.get("gpu"), list) and len(cfg["gpu"]) >= 2):
         warn("mixed split: this model is set up on one AMD card, and the mixed split needs two or more: it runs without it")
         front = None
