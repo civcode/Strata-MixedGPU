@@ -59,6 +59,9 @@ cd Strata-MixedGPU
 ./setup.sh --setup        # answer 3: both together (mixed split)
 ```
 
+Already have the model, for example from vanilla Strata? Setup finds it and downloads nothing: see
+[using model files you already have](docs/MIXED_SPLIT.md#use-model-files-you-already-have).
+
 Two rules before your first run: keep `HSA_ENABLE_SDMA=0` (setup writes it; it avoids a known AMD driver fault), and
 stop the server with Ctrl-C, never `kill -9`. Everything else, including tuning and switching it off, is in
 [docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md).

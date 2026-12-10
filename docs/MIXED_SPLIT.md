@@ -92,8 +92,41 @@ with vanilla's questions: the model, the context, pictures, and so on. It compil
 - the CUDA front-stage engine, into `engine-front/` (10 to 20 minutes, once).
 
 Without questions: `./setup.sh --setup --backend mixed_split --front-layers 15 --yes`, plus any of vanilla's options.
-To use model files you already have, add `--family qwen --model IQ3_XXS --gguf-dir /path/to/gguf-folder` (choose the
-family and model that match your files). Add `--vision no` for text only and `--no-start` to install without starting.
+Already have the model? See the next section: setup downloads nothing it can find. Add `--vision no` for text only
+and `--no-start` to install without starting.
+
+## Use model files you already have
+
+Setup never downloads a model file it can find and verify. Which case is yours:
+
+**1. You already run vanilla Strata from source on this PC.** Setup remembers its data folder (the model files, the
+prepared pack and the draft layer) for every Strata folder on the PC, this one included. Answer the model questions as
+you did for vanilla, choosing the same model and size, and setup finds everything there and downloads nothing. To see
+which folder it remembers:
+
+```sh
+cat ~/.config/strata/settings.json        # the "data_dir" entry; without one, Strata-data next to the Strata folder
+```
+
+If your data folder is not the remembered one, name it: `./setup.sh --setup --data-dir /path/to/Strata-data`. Nothing
+is moved unless you also give `--move-data`.
+
+**2. You have the GGUF files from somewhere else** (a Hugging Face download, the Strata desktop app's model library,
+another program). Point setup at the folder that holds every part of the model, with the files' original names:
+
+```sh
+./setup.sh --setup --backend mixed_split --front-layers 15 \
+    --family qwen --model IQ3_XXS --gguf-dir /path/to/folder-with-the-gguf-files
+```
+
+Use the `--model` that matches your files. Setup checks each file against its published SHA-256 and uses it in place;
+a file that does not match is reported and left alone. It then builds Strata's pack from the files (this takes a while
+and needs disk space) and fetches only what the folder does not have, such as the MTP draft layer (about 5 GB). The
+desktop app shows where its model library is; `strata models list` prints it in the Terminal.
+
+**3. You already have a vanilla run config for the model** (`strata-<model>.json` from vanilla's source setup) and
+build the engines yourself: `mixed_split/tools/make_mixed_config.py` turns it into a mixed-split config that reuses all
+its paths. This is the route the developer uses; the tool's description at the top of the file says how.
 
 ## Start
 
