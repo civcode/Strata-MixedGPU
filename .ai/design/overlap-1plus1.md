@@ -70,6 +70,20 @@ stage (`VF(0, w)` = a front-only call, `snap_take` = the front stage's own snaps
 change to vanilla's scheduling code, which `.ai/PROJECT.md` rules out without the Human User's agreement. Fallback if
 (c2) fails.
 
+## More than one NVIDIA card
+
+The design target is one or more cards on each side (`.ai/PROJECT.md`). Today the front stage refuses a layer split of
+its own ("--front-stage K ... takes no --layer-split, --batch or --mtp"), so the NVIDIA side is one card. The
+extension follows the same principle as everything else: the CUDA process runs vanilla's layer split over its NVIDIA
+cards, and its **last** stage writes the hand-off to the HIP process (where today its only stage does). With
+`--pipeline-windows`, the CUDA process's stages would pipeline among themselves as vanilla's do, and its last stage is
+the one the HIP side's loop treats as the front stage (c2's stand-in or c3).
+
+Whatever is built for one AMD card must not tie the front stage to one card: the hand-off, the ready word, the session
+operations and `PlUndo` belong to "the front stage's process", not to "the NVIDIA card". Testable here only with
+vanilla's same-card split on the one NVIDIA card; that exercises the code path (stages, hand-offs, snapshots across two
+stages in the CUDA process) though not two real cards.
+
 ## Measuring success
 
 Same AMD card, same model and options, short replays or live sessions as the Human User chooses: MixedGPU 1+1 with
