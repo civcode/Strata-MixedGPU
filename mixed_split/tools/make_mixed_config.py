@@ -40,22 +40,24 @@ def convert(cfg: dict, repo: Path, tag: str, name: str, front_layers: int, port=
     if cfg.get("backend") != "hip":
         raise SystemExit('make_mixed_config: the vanilla config is not an AMD one ("backend": "hip")')
     gpus = cfg.get("gpu")
-    if not (isinstance(gpus, list) and len(gpus) >= 2):
-        raise SystemExit('make_mixed_config: the vanilla config runs on one AMD card; the mixed split needs two or more '
-                         '("gpu": [0, 1])')
+    if not (isinstance(gpus, int) or isinstance(gpus, list) and gpus):
+        raise SystemExit('make_mixed_config: select the AMD card(s) in the vanilla config (e.g. "gpu": 0 or [0, 1])')
+    single = isinstance(gpus, int) or len(gpus) == 1
     out = json.loads(json.dumps(cfg))
     for k in SETUP_BOOKKEEPING:
         out.pop(k, None)
     hip, cuda = repo / f"build-{tag}-hip" / "strata", repo / f"build-{tag}-cuda" / "strata"
+    refused = {**REFUSED, "--layer-split": 1, "--split-device": 1, "--pipeline-windows": 1} if single else REFUSED
     args, kept, i = [str(x) for x in cfg.get("args", [])], [], 0
     while i < len(args):
         a = args[i]
         if a in FRONT:
             i += 2
             continue
-        if a in REFUSED:
-            notes.append(f"left out {' '.join(args[i:i + 1 + REFUSED[a]])} (not supported beside the mixed split)")
-            i += 1 + REFUSED[a]
+        if a in refused:
+            n = 1 + refused[a]
+            notes.append(f"left out {' '.join(args[i:i + n])} (not used in this mixed split)")
+            i += n
             continue
         kept.append(a)
         i += 1
@@ -73,7 +75,11 @@ def convert(cfg: dict, repo: Path, tag: str, name: str, front_layers: int, port=
         notes.append(f"lib_dirs kept as {out.get('lib_dirs')}: build-{tag}-hip names no ROCm (check it matches the build)")
     out["cwd"] = str(repo)
     out["log"] = str(repo / f"strata-{name}.log")
-    out["layer_split"] = cfg.get("layer_split") or "auto"
+    if single:
+        out["gpu"] = gpus if isinstance(gpus, int) else gpus[0]
+        out.pop("layer_split", None)
+    else:
+        out["layer_split"] = cfg.get("layer_split") or "auto"
     env = dict(cfg.get("env") or {})
     if env.get("HSA_ENABLE_SDMA") not in (None, "0"):
         notes.append(f"HSA_ENABLE_SDMA was {env['HSA_ENABLE_SDMA']}: set to 0 (.ai/PROJECT.md, the first rule)")

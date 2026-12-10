@@ -36,8 +36,8 @@ already prepares the next, using two buffers in turn.
 
 **Writing the answer.** Strata guesses a few words ahead and then checks the guesses all at once, which is much
 faster than producing one word at a time. It also starts the next batch of guesses before the current check is
-finished. If the check confirms the guesses, that head start is kept; if not, it is undone. The mixed split keeps this
-across both kinds of card.
+finished. If the check confirms the guesses, that head start is kept; if not, it is undone. With two or more AMD
+cards, the mixed split keeps this across both kinds of card. With one AMD card, decode windows run one at a time.
 
 ![MTP overlap: window 2 starts on the NVIDIA GPU on a guess while the AMD GPUs still check window 1; if all of window 1 was accepted the head start is kept, otherwise window 2 is rolled back](docs/media/mixedgpu-mtp-overlap.svg)
 
@@ -51,7 +51,7 @@ The machine, its configuration and every result: **[docs/TEST_SETUP.md](docs/TES
 
 ## Try it
 
-You need Linux, an NVIDIA card, two or more AMD cards, the NVIDIA driver and ROCm.
+You need Linux, an NVIDIA card, at least one AMD card, the NVIDIA driver and ROCm.
 
 ```sh
 git clone https://github.com/civcode/Strata-MixedGPU.git

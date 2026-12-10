@@ -67,12 +67,21 @@ class Pick(Base):
         a = self.pick(front_layers=12, gpus="1,0")
         self.assertEqual((a.gpus, setup.MIXED_LAYERS), ("1,0", 12))
 
+    def test_one_amd_card_offered_and_picked(self):
+        with mock.patch.object(setup, "mixed_split_available", return_value=True):
+            for cards, selection in ((AMD[:1], {}), (AMD, {"gpus": "0"}), (AMD, {"gpu": 0})):
+                with self.subTest(cards=cards, selection=selection):
+                    a = args(**selection)
+                    setup.mixed_split_pick(a, [NV], cards)
+                    self.assertEqual((a.gpu, a.gpus), (0, None))
+        self.assertIn("one model on both", setup.mixed_offer_line([NV], AMD[:1]))
+
     def test_refusals(self):
         with mock.patch.object(setup, "mixed_split_available", return_value=True), \
                 mock.patch.object(setup, "fail", side_effect=SystemExit) as fail:
             with self.assertRaises(SystemExit):
-                setup.mixed_split_pick(args(), [NV], AMD[:1])          # one AMD card
-            self.assertIn("two or more AMD cards", fail.call_args[0][0])
+                setup.mixed_split_pick(args(), [NV], [])
+            self.assertIn("needs an AMD card", fail.call_args[0][0])
             with self.assertRaises(SystemExit):
                 setup.mixed_split_pick(args(), [], AMD)                # no NVIDIA card
             with self.assertRaises(SystemExit):
@@ -136,12 +145,19 @@ class Config(Base):
         self.assertNotIn("env", cfg)
         self.assertNotIn("--front-exe", cfg["args"])
 
-    def test_one_amd_card_runs_without_it(self):
-        self.pick()
-        cfg = {**production_cfg(), "gpu": 0}
-        setup.mixed_split_config(cfg)
-        self.assertNotIn("--front-exe", cfg["args"])
-        self.assertTrue(any(n == "warn" and "one AMD card" in m for n, m in self.out))
+    def test_one_amd_card_keeps_mixed_and_uses_serial_windows(self):
+        self.pick(gpus="0")
+        for gpu in (0, [0]):
+            with self.subTest(gpu=gpu):
+                cfg = {**production_cfg(), "gpu": gpu}
+                cfg["args"] += ["--layer-split", "32", "--split-device", "0", "--conversation-cache-mib", "512"]
+                setup.mixed_split_config(cfg)
+                a = cfg["args"]
+                self.assertIn("--front-exe", a)
+                for flag in ("--layer-split", "--split-device", "--pipeline-windows"):
+                    self.assertNotIn(flag, a)
+                self.assertEqual(a[a.index("--conversation-cache-mib") + 1], "512")
+                self.assertEqual(cfg["env"]["HSA_ENABLE_SDMA"], "0")
 
     def test_vanilla_config_untouched(self):
         setup.MIXED_CHOICE = None

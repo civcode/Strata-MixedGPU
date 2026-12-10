@@ -10,20 +10,19 @@ The subtree and namespace were called `hetero/` and `strata::hetero` until 2026-
 ## With `STRATA_MIXED_SPLIT` off (the default): vanilla
 
 Every change in a vanilla engine file sits inside `#if defined(STRATA_MIXED_SPLIT)`. With the option off, the six
-changed files read exactly as vanilla after the preprocessor. The branch deletes no vanilla line: it adds 1,537 lines to
-7 vanilla files. The only change outside a guard is the option itself in the top-level `CMakeLists.txt` (12 lines,
-default `OFF`).
+changed files read exactly as vanilla after the preprocessor. The only change outside a guard is the option itself
+in the top-level `CMakeLists.txt` (default `OFF`).
 
 ## With `STRATA_MIXED_SPLIT` on: the seam
 
-| File | What it adds | Lines |
-| --- | --- | ---: |
-| `CMakeLists.txt` | The option; `add_subdirectory(mixed_split)`; the define on `strata_engine`; links `strata_mixed_split` | 12 |
-| `include/strata/core/verify.hpp`, `src/core/verify.cpp` | `Verifier::set_front`: the first local stage forwards each window's run and commit to the front stage. `set_launch_mark`: events around the window graph's launch, for `STRATA_SPLIT_TIMING` only. With `--pipeline-windows`, `pl_launch` and `pl_commit_async` launch and commit the front stage's window of the same parity first | 39 |
-| `include/strata/prefill/prefill.hpp`, `src/prefill/prefill.cpp` | `Prefill::set_remote_out` / `set_remote_in`: a prompt chunk's rows go to, or come from, the shared hand-off instead of a stage in the same process. The fill callback gets the next chunk's size and returns the buffer its rows are in (read-ahead, report 0078) | 69 |
-| `include/strata/core/conversation_cache.hpp` | `ConversationCache::on_drop`: reports each parked conversation the cache lets go (not one taken for a restore) | 25 |
-| `src/program/generate.cpp` | See below | 1,392 |
-| `mixed_split/` | The seam library (shared region, front link, worker process), its CPU tests, the probe, run configs and tools | 5,084 |
+| File | What it adds |
+| --- | --- |
+| `CMakeLists.txt` | The option; `add_subdirectory(mixed_split)`; the define on `strata_engine`; links `strata_mixed_split` |
+| `include/strata/core/verify.hpp`, `src/core/verify.cpp` | `Verifier::set_front`: the first local stage forwards each window's run and commit to the front stage. `set_launch_mark`: events around the window graph's launch, for `STRATA_SPLIT_TIMING` only. With `--pipeline-windows`, `pl_launch` and `pl_commit_async` launch and commit the front stage's window of the same parity first |
+| `include/strata/prefill/prefill.hpp`, `src/prefill/prefill.cpp` | `Prefill::set_remote_out` / `set_remote_in`: a prompt chunk's rows go to, or come from, the shared hand-off instead of a stage in the same process. The fill callback gets the next chunk's size and returns the buffer its rows are in (read-ahead, report 0078). A terminal stage with remote input uses the chunk path so it calls this seam (report 0099). |
+| `include/strata/core/conversation_cache.hpp` | `ConversationCache::on_drop`: reports each parked conversation the cache lets go (not one taken for a restore) |
+| `src/program/generate.cpp` | See below |
+| `mixed_split/` | The seam library (shared region, front link, worker process), its CPU tests, the probe, run configs and tools |
 
 What `generate.cpp` adds:
 - **Options:** `--front-exe`, `--front-layers`, `--front-arg` on the host; `--front-stage` on the front stage.
@@ -54,6 +53,10 @@ What `generate.cpp` adds:
 - **Timing** also covers pipelined windows and every link call (`STRATA_SPLIT_TIMING`, logging only).
 - **Layer placement:** `--layer-split auto` runs vanilla's planner over the host's own layers `[front_lb, 48)`, through
   a starting layer added to the planner (report 0075).
+- **One visible HIP GPU (report 0099):** no local split is needed (`auto` is accepted too). Its prefill path and verifier
+  start at `front_lb`, read the shared hand-off, and run through the output head. The existing first-stage run/commit
+  hooks now also attach to this sole verifier. The link still carries the same cache operations. Decode uses the serial
+  path and bounds lookup windows to the shared buffer; no second verifier is requested from the CUDA worker.
 - **Timing** (`STRATA_SPLIT_TIMING`, logging only): GPU events for the front stage's window, the link round trips, the
   host's wait on the ready word and each local stage's window.
 - **Front stage settings,** all vanilla options:
@@ -74,7 +77,7 @@ explicitly). For the mixed split, setup builds as the tested `build-0093-*` was 
 `-DSTRATA_MMQ=ON` (vanilla setup: OFF), and the vision helpers with `tools/vision`'s portable default (vanilla setup: native,
 `-DSTRATA_PORTABLE=OFF`), stamped `vision_portable` so a native helper is rebuilt. Before a download, an interactive mixed-split setup asks for the folder
 with the model files the person already has (used as `--gguf-dir`; Enter, `--yes` and `--check` download as vanilla). Setup writes `--pipeline-windows 2` for the mixed split unless the config
-sets it. `tools/strata_bench.py` (vanilla) has one marked block: for a config with `--front-exe`, its report names the front stage's
+sets it, and only for two or more AMD cards. For one AMD card, setup accepts `--gpu N` or `--gpus N` and uses the serial path. `tools/strata_bench.py` (vanilla) has one marked block: for a config with `--front-exe`, its report names the front stage's
 NVIDIA card and the config's AMD cards (amd-smi), and says "mixed split" in its title and settings line. Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
 results as on vanilla.
 

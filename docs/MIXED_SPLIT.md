@@ -2,8 +2,9 @@
 
 **Experimental preview.** This fork of [Strata](https://github.com/Niko1221/Strata) splits one model across GPUs of
 both makes. The model's first layers run on an NVIDIA card, in a CUDA engine called the *front stage*. The remaining
-layers run on two or more AMD cards, in the HIP engine with vanilla Strata's own layer split. The two engines run as
-separate processes on the same PC and pass each token's state through shared memory.
+layers run on one or more AMD cards in the HIP engine. With more than one AMD card, vanilla Strata's layer split
+shares those layers between them. The two engines run as separate processes on the same PC and pass each token's
+state through shared memory.
 
 Vanilla Strata drives the cards of one make only. If your PC has an NVIDIA card next to AMD cards, the mixed split puts
 the NVIDIA card's VRAM and compute to work on the same model instead of leaving it idle.
@@ -38,7 +39,12 @@ The best live session so far on the tested setup (IQ3_XXS, a 15-minute coding-ag
 per phase: [TEST_SETUP.md](TEST_SETUP.md#results).
 
 Speed depends strongly on the task, because thinking, answering and writing tool calls run at different speeds.
-Comparisons with other setups will follow; single live sessions alone vary by about ±7%.
+Single live sessions vary by about ±7%.
+
+With **one R9700**, three short IQ3_XXS text runs at a 32K context limit gave a median of **116 decode tok/s** with
+MixedGPU (RTX 4070 Ti SUPER + R9700), versus **90 tok/s** on the R9700 alone. Median prompt reading was about
+**1,305 vs 899 tok/s** for a 1,421-token prompt. These are short-run results, not long agent sessions.
+See [report 0099](../.ai/reports/report-0099.md) for the spread and the conversation restore check.
 
 Settings: the developer's own config, in daily agent use for two weeks without failures. It is published with
 placeholders for the paths as [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json).
@@ -66,7 +72,7 @@ Also keep swap enabled and some RAM free. The host and the front stage share the
 
 ## Install
 
-You need everything vanilla Strata needs for both makes: the NVIDIA driver, and the AMD `amdgpu` driver with ROCm
+You need at least one card of each make, the NVIDIA driver, and the AMD `amdgpu` driver with ROCm
 (see vanilla's [docs/AMD_HIP.md](AMD_HIP.md)). Setup installs the CUDA toolkit for the front stage if it is missing,
 as it does for an NVIDIA engine.
 
@@ -104,6 +110,7 @@ with vanilla's questions: the model, the context, pictures, and so on. It compil
 - the CUDA front-stage engine, into `engine-front/` (10 to 20 minutes, once).
 
 Without questions: `./setup.sh --setup --backend mixed_split --front-layers 15 --yes`, plus any of vanilla's options.
+To use one AMD card, even when more are installed, add `--gpu 0` (or `--gpus 0`), substituting its number from setup's list.
 Already have the model? See the next section: setup downloads nothing it can find. Add `--vision no` for text only
 and `--no-start` to install without starting.
 
@@ -232,12 +239,12 @@ given to the host. Useful ones:
 | --- | --- | --- |
 | `"backend"` | `"hip"` | The host is the HIP engine. |
 | `"exe"` | the HIP build's `strata` (`engine/strata`) | Built with `STRATA_MIXED_SPLIT`. |
-| `"gpu"` | the AMD cards, for example `[0, 1]` | Two or more. |
-| `"layer_split"` | `"auto"` | Vanilla's planner spreads the remaining layers over the AMD cards. |
+| `"gpu"` | `0` for one AMD card, or a list such as `[0, 1]` for more | Selects the AMD cards. |
+| `"layer_split"` | `"auto"` for two or more; omit for one | Vanilla's planner spreads the remaining layers over the AMD cards. |
 | `"parallel"` | `1` | One request at a time. |
 | `"env"` | `{"HSA_ENABLE_SDMA": "0"}` | Required (safety rule above). |
 | `--mmap-experts` | in `"args"` | The host and the front stage share the experts in RAM instead of loading them twice. |
-| `--pipeline-windows 2` | in `"args"` | Off by default with the mixed split; setup writes it, as in the tested setup. |
+| `--pipeline-windows 2` | in `"args"` with two or more AMD cards | Off by default with the mixed split; setup writes it for multiple AMD cards. |
 
 Refused beside the mixed split (the engine stops with a message): `--split-skip-if-fits`, `--batch` / `--slots`,
 `--peer-device`, `--expert-cache-remote`, the DFlash2 drafter. Do not set `--front-stage`: the host passes it to the
@@ -280,8 +287,9 @@ options when it runs again.
   copied from earlier text (repeated code, tool calls) run to 5. Without `--mtp-max-t`, the engine sets the MTP cap to
   `--spec` and allows copied drafts 2 tokens more, so `--spec 2` alone equals `--spec 4 --mtp-max-t 2`. Each window
   width costs the front stage a little VRAM; watch its expert-cache line when you go wider.
-- `--pipeline-windows 2` is faster than serial windows on the test machine. It is off by default with the mixed split;
-  setup writes it, and keeps a value you set yourself.
+- `--pipeline-windows 2` is faster than serial windows on the test machine with two AMD cards. Setup writes it in
+  that case unless you set a value yourself. With one AMD card, setup leaves it out and the engine runs decode
+  windows one at a time. Prompt chunks can still overlap across NVIDIA and AMD.
 
 ## Switch it off
 
@@ -290,7 +298,8 @@ split and removes the front stage from the model's config.
 
 ## Limits
 
-- Two or more AMD cards; a single AMD card is not supported yet.
+- With one AMD card, decode windows are not pipelined. Don't split the remaining layers again on that same card:
+  the vanilla `--split-device 0` mode does not support parking conversations.
 - One request at a time (`"parallel": 1`).
 - Options the engine refuses beside the mixed split, which setup leaves out and names: `--split-skip-if-fits`,
   `--batch`, `--slots`, `--peer-device`, `--expert-cache-remote`. No DFlash2 drafter.

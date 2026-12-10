@@ -5271,7 +5271,7 @@ def build_vision_cpu(eng: Path, stamp: Path, meta: dict, llama, vsrc) -> Path:
 
 # ------------------------------------------------------------------------------------------------ MIXED_SPLIT (this branch)
 # The mixed split (mixed_split/, CMake option STRATA_MIXED_SPLIT, .ai/DIVERGENCE.md): the model's first layers on an NVIDIA
-# card (the "front stage": a CUDA engine in engine-front/) and the rest on two or more AMD cards (the HIP engine in engine/,
+# card (the "front stage": a CUDA engine in engine-front/) and the rest on one or more AMD cards (the HIP engine in engine/,
 # built with the option).  Linux, a source checkout.  None of this runs unless `--backend mixed_split` is given or the
 # mixed split is chosen at the first question.  The run config has no key of its own for it: a model is set up as a mixed
 # split when its "args" carry the engine's --front-exe (and --front-layers), and a config without them is vanilla's.
@@ -5346,6 +5346,12 @@ def mixed_split_off() -> None:
     MIXED_CHOICE = False
 
 
+def mixed_single_gpu(a) -> None:
+    """The vanilla HIP path takes a single card as --gpu, not --gpus."""
+    if a.gpus and a.gpus.strip().isdigit():
+        a.gpu, a.gpus = int(a.gpus), None
+
+
 def mixed_split_pick(a, found, amd_ok) -> None:
     """The mixed split was asked for: the NVIDIA card (the one with the most VRAM), its share of the layers, and every
     AMD card Strata can use (the host's layer split), unless --gpus names them."""
@@ -5355,13 +5361,14 @@ def mixed_split_pick(a, found, amd_ok) -> None:
     nv = [g for g in found if gpu_problem(g) is None and int(g["arch"]) >= CUDA13_MIN_ARCH]
     if not nv:
         fail("the mixed split needs an NVIDIA card Strata can use (RTX 20 or newer)", "use --backend hip")
-    if len(amd_ok) < 2:
-        fail("the mixed split needs two or more AMD cards Strata can use (one AMD card is not supported yet)",
+    if not amd_ok:
+        fail("the mixed split needs an AMD card Strata can use",
              "use --backend hip or --backend cuda")
     MIXED_CHOICE = True
     MIXED_FRONT = {**max(nv, key=lambda g: (round(g["vram_gb"]), -g["index"])), "nvidia_count": len(found)}
     if not a.gpus and a.gpu is None:
         a.gpus = ",".join(str(g["index"]) for g in amd_ok)
+    mixed_single_gpu(a)
     default = max(2, min(30, round(FRONT_LAYERS_TESTED * float(MIXED_FRONT.get("vram_gb") or 16) / 16)))
     if a.front_layers is not None:
         if not 2 <= a.front_layers <= 40:
@@ -5372,7 +5379,7 @@ def mixed_split_pick(a, found, amd_ok) -> None:
         say(f"  Tested: 15 layers on a 16 GB card, with Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS. Fewer layers leave more of its VRAM")
         say(f"  for experts. You can change it later: --front-layers in the model's strata-<model>.json.")
         MIXED_LAYERS = int(ask("Layers on the NVIDIA card?", [str(i) for i in range(2, 41)], str(default), a.yes or a.check))
-    wanted = {int(x) for x in str(a.gpus).split(",") if x.strip().isdigit()} if a.gpus else set()
+    wanted = {int(x) for x in str(a.gpus).split(",") if x.strip().isdigit()} if a.gpus else {a.gpu}
     host = [g for g in amd_ok if g["index"] in wanted] or list(amd_ok)
     ok(f"MixedGPU: layers 0-{MIXED_LAYERS - 1} on {MIXED_FRONT['name']} (CUDA), the rest on {mixed_cards(host)} (HIP); "
        "one request at a time; experimental (docs/MIXED_SPLIT.md)")
@@ -5491,7 +5498,8 @@ def mixed_strip(args: list) -> list:
 def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     """The run config of a mixed split (write_setup_config, after the earlier config's keys and the person's options are
     carried over), in vanilla's own keys: the front stage's options in "args", none of the options the engine refuses
-    beside them, --mmap-experts unless the experts are shared another way, --pipeline-windows 2 unless the person set it,
+    beside them, --mmap-experts unless the experts are shared another way, --pipeline-windows 2 on multiple AMD cards
+    unless the person set it,
     "parallel": 1, and "HSA_ENABLE_SDMA": "0" in
     "env" (SDMA has a known fault in the AMD driver).  This run's choice wins; a run that did not ask keeps the front
     stage of the config it rewrites (`old`); a run that chose one make of card removes it."""
@@ -5503,8 +5511,10 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         front = front_options(cfg.get("args")) or front_options((old or {}).get("args"))
     had = any(str(x) in MIXED_FLAGS for x in cfg.get("args") or []) or (
         MIXED_CHOICE is False and bool(front_options((old or {}).get("args"))))
-    if front is not None and not (isinstance(cfg.get("gpu"), list) and len(cfg["gpu"]) >= 2):
-        warn("MixedGPU: this model is set up on one AMD card, and MixedGPU needs two or more: it runs without it")
+    gpu = cfg.get("gpu")
+    n_amd = len(gpu) if isinstance(gpu, list) else 1 if isinstance(gpu, int) else 0
+    if front is not None and n_amd == 0:
+        warn("MixedGPU: no AMD card is selected; it runs without MixedGPU")
         front = None
     if front is None:
         if had:
@@ -5518,6 +5528,11 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     args, out, i = mixed_strip([str(x) for x in cfg.get("args") or []]), [], 0
     while i < len(args):
         n = MIXED_REFUSED.get(args[i])
+        if n_amd == 1 and args[i] in ("--layer-split", "--split-device", "--pipeline-windows"):
+            if args[i:i + 2] != ["--pipeline-windows", "0"]:
+                warn(f"MixedGPU: {args[i]} left out on one AMD card (docs/MIXED_SPLIT.md)")
+            i += 2
+            continue
         if n is not None:
             warn(f"MixedGPU: {args[i]} is not supported with it, left out (docs/MIXED_SPLIT.md)")
             i += 1 + n
@@ -5526,7 +5541,7 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         i += 1
     if "--mmap-experts" not in out and "--shared-expert-arena" not in out:
         out.append("--mmap-experts")                   # else the host and the front stage each load the experts into RAM
-    if "--pipeline-windows" not in out:               # the tested setup's mode; off by default beside the mixed split
+    if n_amd > 1 and "--pipeline-windows" not in out: # tested with two AMD cards; serial windows on one
         out += ["--pipeline-windows", "2"]
     out += ["--front-exe", str(front["exe"]), "--front-layers", str(front["layers"])]
     for x in front["args"]:
@@ -9898,6 +9913,8 @@ def main() -> int:
     # starting an installed model: --gpus 0,2 (or all) saves those cards for it and starts on them (it used to start
     # on the first one alone unless given with --setup), --gpu N runs this start on one card; neither: the saved
     # choice, and asked once when the PC has cards that could share the model
+    if a.backend == "mixed_split":                     # MIXED_SPLIT (this branch): --gpus also accepts one AMD card
+        mixed_single_gpu(a)
     run_gpu = start_gpus(a.gpus) or a.gpu
     port = a.port or 8080                              # a new install's port (issue #32: --port for an existing one)
     if a.calibrate and (a.setup or a.check or not have):    # #2036: said, not dropped
@@ -9975,7 +9992,7 @@ def main() -> int:
                                for g in amd_ok)
             + f"   ({'the ready-made AMD engine' if WIN else 'compiled here'}, pictures on"
               " - docs/AMD_HIP.md)")
-        mixed_offer = mixed_split_available() and len(amd_ok) >= 2   # MIXED_SPLIT (this branch)
+        mixed_offer = mixed_split_available() and bool(amd_ok)      # MIXED_SPLIT (this branch)
         if mixed_offer:
             say(mixed_offer_line(found, amd_ok))
         else:

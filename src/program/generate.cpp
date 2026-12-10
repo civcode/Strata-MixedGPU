@@ -4917,6 +4917,15 @@ int main(int argc, char** argv) {
     // stage and runs layers [0, front_le), then serves the front link instead of the serve protocol.
     const int64_t front_lb = o.front_exe.empty() ? 0 : o.front_layers;
     const int64_t front_le = o.front_stage;
+    // Auto with one visible card is the same as no local split. Leave explicit cuts (including the
+    // same-card A/B split) and the multi-card path alone.
+    const bool single_mixed_host = [&] {
+        if (front_lb < 2 || !o.split_device.empty() || (!o.layer_split.empty() && o.layer_split != "auto")) return false;
+        int n = 0;
+        const bool ok = cudaGetDeviceCount(&n) == cudaSuccess;
+        (void) cudaGetLastError();
+        return ok && n == 1;
+    }();
     size_t front_parts_cap = 0, front_images_cap = 0;   // the front stage's session store (set below)
     bool front_pipe = false;   // the front stage of a host with --pipeline-windows: a verifier per window parity (set below)
     MixedSplitHost mixed_host;
@@ -4925,7 +4934,7 @@ int main(int argc, char** argv) {
                        : o.front_exe.empty() || o.front_exe[0] != '/' ? "--front-exe needs the absolute path of the other build's strata"
                        : o.front_layers < 2 ? "--front-layers K needs K of 2 or more"
                        : front_le > 0 ? "--front-stage is the front stage's own option"
-                       : o.layer_split.empty() ? "the host needs an explicit --layer-split for its own cards"
+                       : o.layer_split.empty() && !single_mixed_host ? "the host needs --layer-split or one visible GPU"
                        : o.split_skip_if_fits ? "--split-skip-if-fits is not supported (the host's cards run layers past the front stage's)"
                        : o.batch != 0 ? "--batch / --slots are not supported yet"
                        : o.draft == "dflash2" || o.draft_auto ? "the DFlash2 drafter is not supported yet (--draft mtp)"
@@ -4938,6 +4947,15 @@ int main(int argc, char** argv) {
             return 2;
         }
         if (o.pipeline_windows < 0) o.pipeline_windows = 0;   // (the default would turn them on for a layer split on gfx12; asked for, they run)
+        if (single_mixed_host) {
+            o.layer_split.clear();
+            if (o.pipeline_windows > 0)
+                std::fprintf(stderr, "strata serve: mixed split: one host GPU, --pipeline-windows is off\n");
+            o.pipeline_windows = 0;
+            // Keep the lookup windows within the shared hand-off, as with the local layer split.
+            o.lookup_max_t = std::clamp(o.lookup_max_t, 0, (int) strata::kernels::kVerifyNarrowT);
+            o.spec = std::min(o.spec, (int) strata::kernels::kVerifyNarrowT);
+        }
         // the prompt checkpoints and the conversation cache stay as asked: each save and restore of the first stage's
         // session is repeated on the front stage's (MixedSplitHost::at).  The front stage gets --prompt-cache and
         // --conversation-cache-slots too, to size its store of them.
@@ -4948,6 +4966,7 @@ int main(int argc, char** argv) {
             static const char* const with_value[] = {"--front-exe", "--front-layers", "--front-arg", "--layer-split", "--split-device",
                                                      "--mtp", "--conversation-cache-mib",
                                                      "--gpu", "--vram-reserve-later-mib", "--draft"};
+            if (single_mixed_host && a == "--pipeline-windows") { ++i; continue; }
             bool skip_it = false;
             for (const char* w : with_value) if (a == w) { ++i; skip_it = true; }
             if (!skip_it) wa.push_back(a);
@@ -5099,6 +5118,12 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
+#if defined(STRATA_MIXED_SPLIT)
+    if (front_lb > 0 && split_devs.empty() && !single_mixed_host) {
+        std::fprintf(stderr, "strata serve: mixed split: no local split remains; select one host GPU or free VRAM on a later GPU\n");
+        return 2;
+    }
+#endif
     bool multi_gpu = !split_devs.empty() && !split_same;   // cleared by --split-skip-if-fits before any stage loads
     // STRATA_PRIMARY_DEVICE: a later stage's list (`--split-device` values must be > 0) still assumes the
     // primary is device 0 - refuse the combination rather than mis-place a stage.  The peer tier takes the
@@ -12900,6 +12925,7 @@ int main(int argc, char** argv) {
             }
 #if defined(STRATA_MIXED_SPLIT)
             if (multi_gpu) sp.set_stage(front_lb, split_at[0], &stages[0]->sp);
+            else if (single_mixed_host) sp.set_stage(front_lb, -1, nullptr);
 #else
             if (multi_gpu) sp.set_stage(0, split_at[0], &stages[0]->sp);
 #endif
@@ -13176,6 +13202,31 @@ int main(int argc, char** argv) {
                     stage_ver_p(st, par).set_always_publish(true);
                 }
         }
+#if defined(STRATA_MIXED_SPLIT)
+        auto attach_front = [&](uint32_t* out_h, uint32_t* out_d) {
+            // The first local verifier waits on the front stage's ready word, and forwards run/commit first.
+            ver.set_handoff_flags(mixed_flag_h, mixed_flag_d, out_h, out_d);
+            strata::core::Verifier::FrontCalls fc;
+            fc.run = [&mixed_host](int T, const int32_t* tokens, int64_t pos0, std::string& e) { return mixed_host.run(T, tokens, pos0, e); };
+            fc.commit = [&mixed_host](int n_keep, std::string& e) { return mixed_host.commit(n_keep, e); };
+            fc.pl_launch = [&mixed_host](int T, const int32_t* tokens, int64_t pos0, std::string& e) { return mixed_host.pl_run(0, T, tokens, pos0, e); };
+            fc.pl_commit = [&mixed_host](int n_keep, std::string& e) { return mixed_host.pl_commit(0, n_keep, e); };
+            ver.set_front(std::move(fc));
+            if (mixed_split_timing()) {
+                mixed_host.t_flag_d = mixed_flag_d;
+                mixed_host.t_pl_ver[0] = &ver;
+                mixed_host.t_pl_flag_d[0] = mixed_flag_d;
+                mixed_host.t_pl_mark[0] = mixed_split_pl_mark(mixed_flag_h);
+                mixed_host.t_stage.clear();
+                for (int st = 0; st < n_stages; ++st) mixed_host.time_stage(stage_ver(st), st == 0);
+            }
+        };
+        if (single_mixed_host) {
+            // The only local stage consumes the front's rows and runs through the output head.
+            ver.set_stage(front_lb, -1, mixed_hand_d, nullptr);
+            attach_front(nullptr, nullptr);
+        }
+#endif
         if (n_stages > 1) {
             // pipelined slot groups write their rows at hbase = group * rows-per-group, so with more than
             // kVerifyNarrowT slots in groups the hand-off holds one row per slot (otherwise kVerifyNarrowT, as before; a
@@ -13279,27 +13330,7 @@ int main(int argc, char** argv) {
             }
             for (int st = 0; st + 1 < n_stages; ++st) stage_ver(st).set_next(&stage_ver(st + 1), &split_drive);
 #if defined(STRATA_MIXED_SPLIT)
-            if (front_lb > 0) {
-                // MIXED SPLIT: the first local stage's window waits (bounded) on the front stage's ready word, and its
-                // run / commit go to the front stage first - the mirror image of set_next
-                ver.set_handoff_flags(mixed_flag_h, mixed_flag_d, overlap ? hflag_h[0] : nullptr, overlap ? hflag_d[0] : nullptr);
-                strata::core::Verifier::FrontCalls fc;
-                fc.run = [&mixed_host](int T, const int32_t* tokens, int64_t pos0, std::string& e) { return mixed_host.run(T, tokens, pos0, e); };
-                fc.commit = [&mixed_host](int n_keep, std::string& e) { return mixed_host.commit(n_keep, e); };
-                fc.pl_launch = [&mixed_host](int T, const int32_t* tokens, int64_t pos0, std::string& e) { return mixed_host.pl_run(0, T, tokens, pos0, e); };
-                fc.pl_commit = [&mixed_host](int n_keep, std::string& e) { return mixed_host.pl_commit(0, n_keep, e); };
-                ver.set_front(std::move(fc));
-                if (mixed_split_timing()) {   // STRATA_SPLIT_TIMING: the wait on the ready word and every local stage's windows
-                    mixed_host.t_flag_d = mixed_flag_d;
-                    mixed_host.t_pl_ver[0] = &ver;   // (--pipeline-windows: the even windows' verifier, its ready word, the record)
-                    mixed_host.t_pl_flag_d[0] = mixed_flag_d;
-                    mixed_host.t_pl_mark[0] = mixed_split_pl_mark(mixed_flag_h);
-                    mixed_host.t_stage.clear();
-                    for (int st = 0; st < n_stages; ++st) mixed_host.time_stage(stage_ver(st), st == 0);
-                }
-            }
-#endif
-#if defined(STRATA_MIXED_SPLIT)
+            if (front_lb > 0) attach_front(overlap ? hflag_h[0] : nullptr, overlap ? hflag_d[0] : nullptr);
             std::string plan_s = std::to_string(front_lb) + "-" + std::to_string(split_at[0] - 1) + " (CUDA0)";
 #else
             std::string plan_s = "0-" + std::to_string(split_at[0] - 1) + " (CUDA0)";
