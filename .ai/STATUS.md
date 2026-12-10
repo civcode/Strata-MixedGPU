@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0097 reviewed 2026-12-10; no open handoff).
+Turn holder: **Coding Agent (Tier 2)**, handoff 0098 (are the Human User's `build-0093-*` binaries bit-identical to a release rebuild; build options against setup's). Builds only, no GPU runs.
 
 - **Milestone:** public preview on vanilla 0.2.15, on `release/mixed-split-preview` (docs from `chat/readme` merged).
   Not published yet: `main` still at vanilla 0.2.12, no release tag, Issues off.
