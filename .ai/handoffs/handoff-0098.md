@@ -51,9 +51,7 @@ are exactly what the release produces:
 
 - No GPU process. No changes to engine code, `setup.py` or the Human User's run files.
 - You may add a small comparison script under `mixed_split/tools/` if it helps.
-- Commit with the author `civcode <civcode@users.noreply.github.com>`
-  (`git -c user.name=civcode -c user.email=civcode@users.noreply.github.com commit ...`); never with the machine's
-  own git identity, which contains a personal email address.
+- Commit with the machine's own git identity, as configured (Human User, 2026-12-10).
 - Push to `release/mixed-split-preview` only. Committed results: hashes, tables and option lists, no home paths.
 - Remove temporary clones and worktrees before the turn ends; keep the `build-0098*` folders.
 
