@@ -202,10 +202,13 @@ split and removes the front stage from the model's config.
 
 ## Known issues
 
-- **Non-finite logits after a conversation restore**, seen only in stress tests that restore cached conversations far
-  more often than a live agent does, and not in two weeks of live use. Vanilla's guard catches it: the affected tokens
-  are not sent, and the engine re-reads the prompt, which costs time. If you see `non-finite logits` in the log,
-  please report it.
+- **Non-finite logits after a conversation restore**, seen only with a special replay tool, never in an agent run. The
+  tool re-sends the prompts of a recorded agent session. Each of those prompts contains the replies of the original
+  session, not the ones the model has just written, so at almost every request the engine has to go back to an earlier
+  cached state and restore it. A normal agent run does that rarely. Under this replay it happened twice, both times
+  right after the same restore; in two weeks of live agent use it has not appeared. Vanilla's guard catches it: the
+  affected tokens are not sent, and the engine re-reads the prompt, which costs time. If you see `non-finite logits`
+  in the log, please report it.
 - *A host crash* (19 November) on an earlier build, before the snapshot hardening this release carries, during a
   long stress run with swap in use and the AMD driver busy restoring user memory. The cause was not found; it led to
   that hardening and to the SDMA rule above. Details: [TEST_SETUP.md](TEST_SETUP.md#stability-record).

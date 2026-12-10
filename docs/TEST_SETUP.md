@@ -117,10 +117,12 @@ differ from each other by about ±7%, so a single session is an upper reference,
   logits. **Tested version: tag `mixed-split-preview-1`.** The build used for those two weeks was made during
   development from engine sources identical to that tag's (`src/`, `include/`, `mixed_split/`, the CMake files); the
   only difference is two comment lines in the CMake files.
-- Non-finite logits after a conversation restore, seen only in stress tests: replays of a recorded session that
-  restore cached conversations far more often than a live agent does. There it happened twice, both times right after
-  restoring the same 106,783-token conversation, with the engine code of this release. Vanilla's guard caught it: no
-  wrong tokens were sent. It has not appeared in the two weeks of live use.
+- Non-finite logits after a conversation restore, seen only with a special replay tool, never in an agent run. The
+  tool re-sends the recorded prompts of an earlier agent session; because those contain the original session's replies
+  instead of the ones just generated, the engine restores an earlier cached state at almost every request, a load
+  pattern a normal agent run does not produce. Under this replay it happened twice, both times right after restoring
+  the same 106,783-token conversation, with the engine code of this release. Vanilla's guard caught it: no wrong tokens
+  were sent. It has not appeared in the two weeks of live use.
 - 19 November: one host crash in a synthetic long-context stress run (214K tokens, swap in use). It ran an earlier
   build, before the snapshot hardening that this release carries, and a different configuration. The cause was not
   found; the hardening and the `HSA_ENABLE_SDMA=0` rule were the response.
