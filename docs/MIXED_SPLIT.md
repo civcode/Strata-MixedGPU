@@ -229,6 +229,7 @@ Please open an issue with the **Mixed split report** form. It asks for:
   the engine compiles to vanilla 0.2.15. `python3 mixed_split/tools/check_off_is_vanilla.py` checks this without a GPU.
   The one exception is a hardening of conversation snapshots on HIP (pinned readback buffers and a checked restore),
   carried as a single labelled commit; see [.ai/HARDENING.md](../.ai/HARDENING.md).
+- **How it works inside:** [ARCHITECTURE.md](ARCHITECTURE.md).
 - **With it on:** [.ai/DIVERGENCE.md](../.ai/DIVERGENCE.md) lists every change and the reason for it, and
   [.ai/SEAM.md](../.ai/SEAM.md) describes the link between the two engines.
 - `setup.py` gains one marked block and a few marked hooks; without answer 3 or `--backend mixed_split` it does what
