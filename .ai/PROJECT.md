@@ -82,8 +82,8 @@ The engine is at the top level (`src`, `include`, `CMakeLists.txt`); the mixed s
     controller, not the compute or memory path);
   - `amdgpu|workqueue:.*\[amdgpu\]|restore_userptr_worker|svm_range_restore_work|MES`, the engine's `paused the GPU`
     lines, and growing swap use. Background: the 19 November crash case in `.ai/HARDENING.md`.
-- **Stop markers** left by an earlier turn (a local STOP file) are not stop signals once the Human User has cleared the
-  stop; a report that ends with `Stopped (safety)` names the marker it leaves and where.
+- **After a safety stop** the next handoff states the Human User's decision on GPU runs. No stop-marker files: agents
+  do not create them, and a file left by an earlier turn is not a stop signal.
 - **Processes:** start servers and engines only through the tools in `mixed_split/tools/` or a script that calls
   `mixed_split_common.reset_ignored_signals()` first (a background shell job inherits SIGINT ignored). Never `&` or
   `nohup`. Stop them with `stop_cooperatively` (SIGINT and the drain, then SIGTERM); never SIGKILL, never a killing

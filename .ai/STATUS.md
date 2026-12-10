@@ -14,4 +14,5 @@ Turn holder: **Chat AI** (report 0098 reviewed 2026-12-10; no open handoff).
   the mixed split only. Checked without a GPU: 21 mixed setup tests, 63 vanilla setup tests, vanilla check 6/6.
 - **Next:** the Human User's own run-through of setup from a fresh clone (`ROCM_PATH=/opt/rocm/core-10.1`, answer 3,
   existing model files), then `main`, tag, Issues, About text, branch cleanup.
-- **Pending:** the 0097 stop marker in the local archive (`runs/0097/STOP`) blocks GPU runs until cleared.
+- **Stop markers dropped** (Human User, 2026-12-10): the 0095 and 0097 STOP files are evidence in the local archive,
+  not rules; the next handoff states whether GPU runs are allowed.
