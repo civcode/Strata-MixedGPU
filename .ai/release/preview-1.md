@@ -16,7 +16,8 @@ pushed from Chat AI's session.
 
 ```sh
 git fetch origin
-git push origin origin/release/mixed-split-preview:refs/heads/main     # fast-forward from vanilla 0.2.12
+# main holds the release history from before the author rewrite (2026-12-10 17:36, ece4e777b): replace it
+git push --force-with-lease=main:ece4e777b0 origin origin/release/mixed-split-preview:refs/heads/main
 git fetch origin                                                       # main now at the release head
 git tag -a mixed-split-preview-1 origin/main -m "Strata-MixedGPU preview 1 (Strata 0.2.15 + mixed split)"
 git tag -a mixed-split-tested-1plus2 70cff17f8 -m "Engine sources of the build used for two weeks (1 NVIDIA + 2 AMD)"
@@ -46,7 +47,8 @@ native backend (CUDA and HIP), built on [Strata](https://github.com/Niko1221/Str
 
 **What works**
 - One NVIDIA card plus one or more AMD cards, Linux, built from source through `./setup.sh` (answer 3: MixedGPU).
-- Pipelined prompt processing and Strata's pipelined MTP speculative decoding across both kinds of card.
+- Pipelined prompt processing across both kinds of card; with two or more AMD cards also Strata's pipelined MTP
+  speculative decoding (one AMD card decodes serially, as vanilla Strata does with two stages).
 - Existing Strata installs and model files are reused (`--data-dir`, `--gguf-dir`).
 
 **Tested on** one machine: RTX 4070 Ti SUPER + 2× Radeon AI PRO R9700, Qwen3.8-Flash-Next GSQ-RCO IQ3_XXS
@@ -67,7 +69,7 @@ every public branch except `main`, and the old tag that points into the history 
 git push origin --delete \
   archive/hardened-0069 archive/heterogeneous-adapter-0062 archive/mixed-native-0.2.15 archive/mixed-native-0.2.16 \
   base/vanilla-0.2.15-pinned-readback \
-  chat/mixed-config-tool chat/model-reuse chat/overlap-1plus1 chat/production-mirror chat/readme chat/sdma-rule \
+  chat/cuda-side-split chat/mixed-config-tool chat/mixed-info chat/model-reuse chat/overlap-1plus1 chat/production-mirror chat/readme chat/readme-svgs chat/sdma-rule \
   chat/setup-mixed-split \
   docs/known-good-strata-configuration experiment/common-numerical-contract experiment/hc-numerical-parity \
   feature/heterogeneous-256k feature/heterogeneous-cuda-file-experts feature/heterogeneous-cuda-final-verifier \
@@ -89,5 +91,5 @@ purge them on request.
 
 The text for the upstream feature-request issues (agreed 2026-12-10): one sentence about the issue, the project in two
 sentences with the repository link, the test system with the model link and "up to about 146 tokens/s (best session so
-far)", the limits as a list, reuse of existing models, the guide link, and the closing paragraph for developers. Update
-the limits line once one AMD card is supported.
+far)", the limits as a list, reuse of existing models, the guide link, and the closing paragraph for developers. One AMD card is
+supported (serial decode).
