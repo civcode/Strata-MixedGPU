@@ -9996,7 +9996,7 @@ def main() -> int:
         from strata_control import gpu_fit
         bigger = gpu_fit.other_vendor_note([{**g, "vendor": "nvidia", "usable": gpu_problem(g) is None} for g in found] +
                                            [{**g, "vendor": "amd", "usable": True} for g in amd_ok], "nvidia")
-        if bigger:
+        if bigger and not mixed_offer:                 # MIXED_SPLIT (this branch): answers 2 and 3 already name the AMD cards
             say("  " + bigger)
         which = ask("Which cards?", ["1", "2", "3"] if mixed_offer else ["1", "2"],
                     "3" if mixed_offer and mixed_split_installed() else "1", a.yes or a.check)
