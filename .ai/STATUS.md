@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0099 reviewed 2026-12-10; no open handoff).
+Turn holder: **Coding Agent (Tier 1)**, handoff 0100 (one NVIDIA + one AMD card with overlapping decode windows, c2b). Up to 120 minutes of GPU time.
 
 - **Milestone:** public preview on vanilla 0.2.15, on `release/mixed-split-preview`. Not published (`.ai/release/preview-1.md`).
 - **Report 0099:** one NVIDIA + one AMD card works through setup (path b, `single_mixed_host`, guarded; vanilla check
@@ -10,7 +10,6 @@ Turn holder: **Chat AI** (report 0099 reviewed 2026-12-10; no open handoff).
   `presence_penalty`, so its requests never got pipelined decode on any card count. Pipelined prompt reading applies.
 - **Priorities (Human User, 2026-12-10):** (1) release condition: 1 NVIDIA + 1 AMD and 1 NVIDIA + n AMD, with
   overlapping windows; (2) after the release: n NVIDIA + n AMD. Nothing may tie the front stage to one card.
-- **Open decision for the Human User:** whether the overlap requirement for 1+1 is met by pipelined prompt reading
-  plus +29% serial decode, or needs c2b (pipelined decode, helps only requests without penalties), or c2b plus
-  penalties in the pipelined loop (a change to vanilla's speculation code).
+- **Decided (Human User, 2026-12-10):** overlapping MTP decode for 1+1 is required before the release: handoff 0100
+  (c2b). It also counts how often requests decode serially because of repetition penalties.
 - **Last known-good state:** two AMD cards: `build-0093-*`; one AMD card: the setup builds of report 0099.
