@@ -103,6 +103,69 @@ mixed split: layers 0-14 on the NVIDIA card (CUDA), the rest on the AMD cards (H
 
 The server offers the same OpenAI- and Anthropic-compatible API on localhost as vanilla.
 
+## Run config reference
+
+The mixed split adds **no new keys** to the run config, `strata-<model>.json`. It uses vanilla's keys and three new
+engine options in `"args"`. Setup writes all of this; this section is for reading or editing a config by hand.
+
+**New engine options** (in `"args"`):
+
+| Option | Meaning |
+| --- | --- |
+| `--front-exe PATH` | The CUDA build's `strata` that runs the front stage on the NVIDIA card. An absolute path; setup uses `engine-front/strata`. Its presence turns the mixed split on. |
+| `--front-layers K` | The front stage runs layers 0 to K-1; the AMD cards run the rest. K is 2 or more; 15 on a 16 GB card was tested. |
+| `--front-arg A` | Passes one argument to the front stage; repeat it for each word. Example: `--front-arg --vram-reserve-mib --front-arg 450`. |
+
+How the front stage gets its options: it receives the host's own engine options, minus those that only concern the
+host (`--layer-split`, `--split-device`, `--gpu`, `--mtp`, `--draft`, `--conversation-cache-mib`,
+`--vram-reserve-later-mib`), then every `--front-arg` in order. A `--front-arg` therefore overrides the same option
+given to the host. Useful ones:
+
+| Through `--front-arg` | Meaning |
+| --- | --- |
+| `--vram-reserve-mib N` | The front stage's VRAM reserve. Lower values leave more room for its expert cache (450 tested). |
+| `--gpu N` | Which NVIDIA card, when there are several (setup adds it then). |
+| `--host-core first\|last\|sibling` | The CPU core of the front stage's main thread. With `--pipeline-windows` it defaults to a core away from the host's, which matters for speed. |
+
+**Vanilla keys and options that matter for the mixed split:**
+
+| Key or option | Value | Why |
+| --- | --- | --- |
+| `"backend"` | `"hip"` | The host is the HIP engine. |
+| `"exe"` | the HIP build's `strata` (`engine/strata`) | Built with `STRATA_MIXED_SPLIT`. |
+| `"gpu"` | the AMD cards, for example `[0, 1]` | Two or more. |
+| `"layer_split"` | `"auto"` | Vanilla's planner spreads the remaining layers over the AMD cards. |
+| `"parallel"` | `1` | One request at a time. |
+| `"env"` | `{"HSA_ENABLE_SDMA": "0"}` | Required (safety rule above). |
+| `--mmap-experts` | in `"args"` | The host and the front stage share the experts in RAM instead of loading them twice. |
+| `--pipeline-windows 2` | in `"args"` | Off by default with the mixed split; turn it on explicitly. |
+
+Refused beside the mixed split (the engine stops with a message): `--split-skip-if-fits`, `--batch` / `--slots`,
+`--peer-device`, `--expert-cache-remote`, the DFlash2 drafter. Do not set `--front-stage`: the host passes it to the
+front stage itself.
+
+**Environment variables** (in `"env"`, optional): `STRATA_MIXED_PF_AHEAD=0` turns off pipelined prefill (each prompt
+chunk waits for the previous one); `STRATA_SPLIT_TIMING=1` logs the time spent in the front stage and the link.
+
+A shortened example (paths abbreviated):
+
+```json
+{
+ "exe": "~/Strata-MixedGPU/engine/strata",
+ "args": ["--native", ".../Qwen3.8-Flash-Next-IQ3_XXS.gguf", "--max-context", "262144", "--kv", "int8",
+          "--mmap-experts", "--spec", "4", "--mtp-max-t", "2", "--pipeline-windows", "2",
+          "--front-exe", "~/Strata-MixedGPU/engine-front/strata", "--front-layers", "15",
+          "--front-arg", "--vram-reserve-mib", "--front-arg", "450"],
+ "backend": "hip",
+ "gpu": [0, 1],
+ "layer_split": "auto",
+ "parallel": 1,
+ "env": {"HSA_ENABLE_SDMA": "0"}
+}
+```
+
+In a real config the paths are absolute (setup writes them so); `~` and `...` only shorten them here. `--front-exe` in particular must be absolute.
+
 ## Tuning
 
 Your options go into the model's run config, `strata-<model>.json`, under `"args"`, as in vanilla. Setup keeps your own
@@ -115,7 +178,7 @@ options when it runs again.
   stage more expert slots. On the test machine, 450 MiB filled all of them.
 - **Speculative windows**: `--spec 4 --mtp-max-t 2` limits the model's own draft (MTP) to 2 tokens and lets drafts
   copied from earlier text run to 4. `--spec 2` without `--mtp-max-t` is the same setting.
-- `--pipeline-windows 2` is faster than serial windows on the test machine.
+- `--pipeline-windows 2` is faster than serial windows on the test machine. It is off by default with the mixed split.
 
 ## Switch it off
 
