@@ -4926,6 +4926,8 @@ int main(int argc, char** argv) {
         (void) cudaGetLastError();
         return ok && n == 1;
     }();
+    // A small first HIP stage carries the remote window; the last stage is a full GpuStage on the same device.
+    const bool shared_mixed_stages = single_mixed_host && o.pipeline_windows > 0 && !o.mtp.empty() && o.spec >= 2;
     size_t front_parts_cap = 0, front_images_cap = 0;   // the front stage's session store (set below)
     bool front_pipe = false;   // the front stage of a host with --pipeline-windows: a verifier per window parity (set below)
     MixedSplitHost mixed_host;
@@ -4949,9 +4951,10 @@ int main(int argc, char** argv) {
         if (o.pipeline_windows < 0) o.pipeline_windows = 0;   // (the default would turn them on for a layer split on gfx12; asked for, they run)
         if (single_mixed_host) {
             o.layer_split.clear();
-            if (o.pipeline_windows > 0)
-                std::fprintf(stderr, "strata serve: mixed split: one host GPU, --pipeline-windows is off\n");
-            o.pipeline_windows = 0;
+            if (!shared_mixed_stages && o.pipeline_windows > 0) {
+                std::fprintf(stderr, "strata serve: mixed split: --pipeline-windows needs the MTP drafter (--mtp, --spec)\n");
+                o.pipeline_windows = 0;
+            }
             // Keep the lookup windows within the shared hand-off, as with the local layer split.
             o.lookup_max_t = std::clamp(o.lookup_max_t, 0, (int) strata::kernels::kVerifyNarrowT);
             o.spec = std::min(o.spec, (int) strata::kernels::kVerifyNarrowT);
@@ -4966,7 +4969,7 @@ int main(int argc, char** argv) {
             static const char* const with_value[] = {"--front-exe", "--front-layers", "--front-arg", "--layer-split", "--split-device",
                                                      "--mtp", "--conversation-cache-mib",
                                                      "--gpu", "--vram-reserve-later-mib", "--draft"};
-            if (single_mixed_host && a == "--pipeline-windows") { ++i; continue; }
+            if (single_mixed_host && !shared_mixed_stages && a == "--pipeline-windows") { ++i; continue; }
             bool skip_it = false;
             for (const char* w : with_value) if (a == w) { ++i; skip_it = true; }
             if (!skip_it) wa.push_back(a);
@@ -5119,6 +5122,12 @@ int main(int argc, char** argv) {
         }
     }
 #if defined(STRATA_MIXED_SPLIT)
+    if (shared_mixed_stages) {
+        // Do not enter vanilla's restricted split_same path: each stage has its own session, cache and verifiers.
+        split_at.push_back(front_lb + 2);
+        split_devs.push_back(0);
+        o.layer_split = std::to_string(split_at.front());
+    }
     if (front_lb > 0 && split_devs.empty() && !single_mixed_host) {
         std::fprintf(stderr, "strata serve: mixed split: no local split remains; select one host GPU or free VRAM on a later GPU\n");
         return 2;
@@ -5239,6 +5248,12 @@ int main(int argc, char** argv) {
         }
         std::string devs;
         for (const int d : split_devs) devs += (devs.empty() ? "" : ",") + std::to_string(d);
+#if defined(STRATA_MIXED_SPLIT)
+        if (shared_mixed_stages)
+            std::fprintf(stderr, "strata generate: mixed split: two local stages on one GPU (split at layer %s)\n",
+                         o.layer_split.c_str());
+        else
+#endif
         std::fprintf(stderr, "strata generate: layer split across %zu GPUs: CUDA0, then CUDA%s (split %s)\n",
                      split_devs.size() + 1, devs.c_str(), o.layer_split.c_str());
     }
@@ -6881,7 +6896,12 @@ int main(int argc, char** argv) {
         GpuStage& st = *stages.back();
         st.dev = split_devs[i];
         double free_gib = 0;
+#if defined(STRATA_MIXED_SPLIT)
+        // This is a local stage, not a helper device. The primary GPU has already loaded stage 0's weights.
+        if (!shared_mixed_stages && !strata::core::RemoteExperts::preflight(st.dev, free_gib, err)) {
+#else
         if (!strata::core::RemoteExperts::preflight(st.dev, free_gib, err)) {
+#endif
             std::fprintf(stderr, "strata generate: %s\n", err.c_str());
             return 1;
         }
@@ -9867,7 +9887,16 @@ int main(int argc, char** argv) {
         // had no room left for them: "mtp: the draft head does not fit" on two 16 GB cards.  (Strata-DualGPU)
         const int64_t draft_head = (&st == last_st && !o.mtp.empty() && st.head.loaded())
                                        ? (int64_t) mtp.bind_bytes(st.head.row_bytes(), n_vocab) : 0;
+#if defined(STRATA_MIXED_SPLIT)
+        // Sizing the last cache reads the same device's remaining VRAM (after the first cache), but neither
+        // stage's verifiers nor the first stage's own prompt buffers have been allocated yet.
+        const int64_t shared_reserve = shared_mixed_stages
+            ? ((strata::program::stage_reserve::kWindowMib + owned_prefill_mib()) << 20) + pipe_first : 0;
+        auto available = [&] { return stage_room(st.dev, true, false) - shared_reserve; };
+        int64_t room = available() - draft_head;
+#else
         int64_t room = stage_room(st.dev, true, false) - draft_head;
+#endif
         const strata::core::OnDevice on(st.dev);
 #if defined(STRATA_HAVE_DFLASH2)
         // DFlash2's own draft head and logits (and, in serve, the prompt staging) are bound on its card AFTER the caches, as the single card prices them (mtp_bind above): without
@@ -9885,7 +9914,11 @@ int main(int argc, char** argv) {
             std::string herr;
             const uint64_t head_mib = st.head.weight_bytes() >> 20;
             if (st.head.to_host(herr)) {
+#if defined(STRATA_MIXED_SPLIT)
+                room = available();
+#else
                 room = stage_room(st.dev, true, false);
+#endif
                 std::fprintf(stderr, "strata generate: short of GPU memory: CUDA%d: the cache would have no room, so the output head (%llu MiB) moves to pinned host memory and is read over "
                                      "PCIe for every logits row: decode is slower; the room for experts is now %.2f GiB\n",
                              st.dev, (unsigned long long) head_mib, (double) room / 1073741824.0);
@@ -13221,7 +13254,7 @@ int main(int argc, char** argv) {
                 for (int st = 0; st < n_stages; ++st) mixed_host.time_stage(stage_ver(st), st == 0);
             }
         };
-        if (single_mixed_host) {
+        if (single_mixed_host && n_stages == 1) {
             // The only local stage consumes the front's rows and runs through the output head.
             ver.set_stage(front_lb, -1, mixed_hand_d, nullptr);
             attach_front(nullptr, nullptr);

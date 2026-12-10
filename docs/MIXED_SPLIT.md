@@ -44,7 +44,10 @@ Single live sessions vary by about ±7%.
 With **one R9700**, three short IQ3_XXS text runs at a 32K context limit gave a median of **116 decode tok/s** with
 MixedGPU (RTX 4070 Ti SUPER + R9700), versus **90 tok/s** on the R9700 alone. Median prompt reading was about
 **1,305 vs 899 tok/s** for a 1,421-token prompt. These are short-run results, not long agent sessions.
-See [report 0099](../.ai/reports/report-0099.md) for the spread and the conversation restore check.
+See [report 0099](../.ai/reports/report-0099.md) for the serial-window results. In the follow-up with penalties off,
+**pipelined** decode on the same pair reached a median of **146 vs 138 tok/s** for three short requests (prose, Python
+and counting). It was faster for Python and counting but slower for that prose prompt. See
+[report 0100](../.ai/reports/report-0100.md) for the ranges and the settings.
 
 Settings: the developer's own config, in daily agent use for two weeks without failures. It is published with
 placeholders for the paths as [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json).
@@ -240,11 +243,11 @@ given to the host. Useful ones:
 | `"backend"` | `"hip"` | The host is the HIP engine. |
 | `"exe"` | the HIP build's `strata` (`engine/strata`) | Built with `STRATA_MIXED_SPLIT`. |
 | `"gpu"` | `0` for one AMD card, or a list such as `[0, 1]` for more | Selects the AMD cards. |
-| `"layer_split"` | `"auto"` for two or more; omit for one | Vanilla's planner spreads the remaining layers over the AMD cards. |
+| `"layer_split"` | `"auto"` for two or more; omit for one | Vanilla spreads the remaining layers over multiple AMD cards. With one AMD card and pipelining, the engine automatically puts two stages on that card. |
 | `"parallel"` | `1` | One request at a time. |
 | `"env"` | `{"HSA_ENABLE_SDMA": "0"}` | Required (safety rule above). |
 | `--mmap-experts` | in `"args"` | The host and the front stage share the experts in RAM instead of loading them twice. |
-| `--pipeline-windows 2` | in `"args"` with two or more AMD cards | Off by default with the mixed split; setup writes it for multiple AMD cards. |
+| `--pipeline-windows 2` | in `"args"` | Setup adds it unless you pick another value. Use `--pipeline-windows 0` for serial decode; with one AMD card this also keeps all the AMD layers in one stage. |
 
 Refused beside the mixed split (the engine stops with a message): `--split-skip-if-fits`, `--batch` / `--slots`,
 `--peer-device`, `--expert-cache-remote`, the DFlash2 drafter. Do not set `--front-stage`: the host passes it to the
@@ -287,9 +290,10 @@ options when it runs again.
   copied from earlier text (repeated code, tool calls) run to 5. Without `--mtp-max-t`, the engine sets the MTP cap to
   `--spec` and allows copied drafts 2 tokens more, so `--spec 2` alone equals `--spec 4 --mtp-max-t 2`. Each window
   width costs the front stage a little VRAM; watch its expert-cache line when you go wider.
-- `--pipeline-windows 2` is faster than serial windows on the test machine with two AMD cards. Setup writes it in
-  that case unless you set a value yourself. With one AMD card, setup leaves it out and the engine runs decode
-  windows one at a time. Prompt chunks can still overlap across NVIDIA and AMD.
+- `--pipeline-windows 2` lets NVIDIA work on the next decode window while AMD verifies the current one. With one AMD
+  card it costs a second set of window buffers and splits the AMD expert cache in two. That can mean smaller prompt
+  chunks and slower prompt reading. If your workload is slower, try `--pipeline-windows 0`. Prompt chunks can still
+  overlap across NVIDIA and AMD with decode pipelining off.
 
 ## Switch it off
 
@@ -298,8 +302,10 @@ split and removes the front stage from the model's config.
 
 ## Limits
 
-- With one AMD card, decode windows are not pipelined. Don't split the remaining layers again on that same card:
-  the vanilla `--split-device 0` mode does not support parking conversations.
+- Requests with repetition penalties (including presence or frequency penalties) or coupled draft sampling decode
+  serially even if pipelining is enabled. This is also true with two AMD cards.
+- On one AMD card, let MixedGPU choose the local stages. Don't set `--split-device 0`: vanilla's same-card mode
+  shares a session and does not support parking conversations.
 - One request at a time (`"parallel": 1`).
 - Options the engine refuses beside the mixed split, which setup leaves out and names: `--split-skip-if-fits`,
   `--batch`, `--slots`, `--peer-device`, `--expert-cache-remote`. No DFlash2 drafter.

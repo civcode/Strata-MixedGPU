@@ -145,19 +145,26 @@ class Config(Base):
         self.assertNotIn("env", cfg)
         self.assertNotIn("--front-exe", cfg["args"])
 
-    def test_one_amd_card_keeps_mixed_and_uses_serial_windows(self):
+    def test_one_amd_card_defaults_to_pipeline_and_keeps_explicit_zero(self):
         self.pick(gpus="0")
         for gpu in (0, [0]):
             with self.subTest(gpu=gpu):
                 cfg = {**production_cfg(), "gpu": gpu}
-                cfg["args"] += ["--layer-split", "32", "--split-device", "0", "--conversation-cache-mib", "512"]
+                i = cfg["args"].index("--pipeline-windows")
+                del cfg["args"][i:i + 2]
+                cfg["args"] += ["--conversation-cache-mib", "512"]
                 setup.mixed_split_config(cfg)
                 a = cfg["args"]
                 self.assertIn("--front-exe", a)
-                for flag in ("--layer-split", "--split-device", "--pipeline-windows"):
+                for flag in ("--layer-split", "--split-device"):
                     self.assertNotIn(flag, a)
+                i = a.index("--pipeline-windows")
+                self.assertEqual(a[i + 1], "2")
                 self.assertEqual(a[a.index("--conversation-cache-mib") + 1], "512")
                 self.assertEqual(cfg["env"]["HSA_ENABLE_SDMA"], "0")
+                a[i + 1] = "0"
+                setup.mixed_split_config(cfg)
+                self.assertEqual(setup.flag_value(cfg["args"], "--pipeline-windows"), "0")
 
     def test_vanilla_config_untouched(self):
         setup.MIXED_CHOICE = None

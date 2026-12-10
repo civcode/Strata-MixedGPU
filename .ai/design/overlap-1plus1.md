@@ -1,5 +1,18 @@
 # One NVIDIA + one AMD card, with overlapping windows
 
+**Outcome (report 0100):** Implemented **c2b**. When one AMD GPU is visible and setup enables `--pipeline-windows 2`,
+HIP stage 0 runs the first two layers after the seam. A full HIP stage 1 on the same GPU holds the rest. The last cache
+sizes from the same GPU's free VRAM after allocating the first cache and reserving pending buffers for both stages.
+The existing split pipeline and the front link were reused unchanged. `--pipeline-windows 0` selects path (b).
+
+On an RTX 4070 Ti SUPER + one R9700 with IQ3_XXS, the stage allocations were 7,680 CUDA and 1,024 + 13,584 HIP expert
+slots. The trace showed overlapping windows and successful undo with forced misses. Decode on the short no-penalty
+suite was 146.3 tok/s vs 138.4 in serial mode. Python and counting improved; prose and prompt prefill did not. The
+recorded pi requests had no explicit penalties, but vanilla still uses its usual per-request serial fallback if the
+request's effective settings include them. See [report 0100](../reports/report-0100.md) for measurements and limits.
+
+## Design before 0100
+
 **Update after report 0099 (2026-12-10):** path (b) is built (`single_mixed_host`, commit `3cfcca56e`): one NVIDIA +
 one AMD card works, serial decode windows, pipelined prompt reading. Three short runs on one R9700: MixedGPU 116.1
 against HIP-only 90.3 tok/s decode (+29%), 1304.7 against 898.5 tok/s prompt (+45%). **Vanilla decodes every request

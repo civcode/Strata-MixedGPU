@@ -56,7 +56,13 @@ What `generate.cpp` adds:
 - **One visible HIP GPU (report 0099):** no local split is needed (`auto` is accepted too). Its prefill path and verifier
   start at `front_lb`, read the shared hand-off, and run through the output head. The existing first-stage run/commit
   hooks now also attach to this sole verifier. The link still carries the same cache operations. Decode uses the serial
-  path and bounds lookup windows to the shared buffer; no second verifier is requested from the CUDA worker.
+  path and bounds lookup windows to the shared buffer when `--pipeline-windows` is off.
+- **One host GPU with pipelining (report 0100):** `generate.cpp` inserts an automatic local cut two layers after
+  `front_lb`. The later stage is a full `GpuStage` on the same device, not vanilla's `split_same`. It skips helper-device
+  preflight and sizes its expert cache from the remaining VRAM, reserving room for both stages' pending window
+  buffers and any owned prompt buffers. The verifier attachment and vanilla window and cache logic are unchanged.
+  The existing per-request serial fallback uses those same two stages. The RTX 4070 Ti SUPER + R9700 measured
+  146.3 vs 138.4 decode tok/s across the short no-penalty suite; prose alone was slower.
 - **Timing** (`STRATA_SPLIT_TIMING`, logging only): GPU events for the front stage's window, the link round trips, the
   host's wait on the ready word and each local stage's window.
 - **Front stage settings,** all vanilla options:
@@ -77,7 +83,8 @@ explicitly). For the mixed split, setup builds as the tested `build-0093-*` was 
 `-DSTRATA_MMQ=ON` (vanilla setup: OFF), and the vision helpers with `tools/vision`'s portable default (vanilla setup: native,
 `-DSTRATA_PORTABLE=OFF`), stamped `vision_portable` so a native helper is rebuilt. Before a download, an interactive mixed-split setup asks for the folder
 with the model files the person already has (used as `--gguf-dir`; Enter, `--yes` and `--check` download as vanilla). Setup writes `--pipeline-windows 2` for the mixed split unless the config
-sets it, and only for two or more AMD cards. For one AMD card, setup accepts `--gpu N` or `--gpus N` and uses the serial path. `tools/strata_bench.py` (vanilla) has one marked block: for a config with `--front-exe`, its report names the front stage's
+sets it. For one AMD card, setup accepts `--gpu N` or `--gpus N` and lets the engine choose the local stages.
+`tools/strata_bench.py` (vanilla) has one marked block: for a config with `--front-exe`, its report names the front stage's
 NVIDIA card and the config's AMD cards (amd-smi), and says "mixed split" in its title and settings line. Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
 results as on vanilla.
 

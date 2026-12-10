@@ -47,7 +47,7 @@ def convert(cfg: dict, repo: Path, tag: str, name: str, front_layers: int, port=
     for k in SETUP_BOOKKEEPING:
         out.pop(k, None)
     hip, cuda = repo / f"build-{tag}-hip" / "strata", repo / f"build-{tag}-cuda" / "strata"
-    refused = {**REFUSED, "--layer-split": 1, "--split-device": 1, "--pipeline-windows": 1} if single else REFUSED
+    refused = {**REFUSED, "--layer-split": 1, "--split-device": 1} if single else REFUSED
     args, kept, i = [str(x) for x in cfg.get("args", [])], [], 0
     while i < len(args):
         a = args[i]
