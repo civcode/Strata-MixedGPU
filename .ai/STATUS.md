@@ -1,19 +1,20 @@
 # Status
 
-Turn holder: **Coding Agent (Tier 2)**, handoff 0097 (clean install, same-workload comparison; repeats 0096, which stopped on a boot-time display-engine line before any GPU run). Stop rule fixed 2026-12-10.
+Turn holder: **Chat AI** (report 0097 reviewed 2026-12-10; no open handoff).
 
-- **Milestone:** public preview on vanilla 0.2.15. Clean history on `release/mixed-split-preview` (carried patch,
-  mixed split, `.ai/` record, setup option, user docs), without run data or system details. Next: the clean-install
-  test and the same-workload comparison (handoff 0097), then `main` and a GitHub pre-release.
-- **Last known-good state:** engine sources of tag `mixed-split-0.2.15-stable-1` (`331cf3ff`, built as `build-0093-*`);
-  the release branch has the same engine sources.
-- **Report 0095 conclusions:** neither the drafter on the NVIDIA card (A) nor the role swap (B) is worth building. The
-  queue sweep gave no measurable gain for any `GPU_MAX_HW_QUEUES` value, so the default stays. The `--spec` /
-  `--mtp-max-t` sweep was not run. `--spec 2` and `--spec 4 --mtp-max-t 2` resolve to the same windows.
-- **One extra commit after report 0095** (`report-0095-sweep.md`, a second report for the same number) predates
-  workflow 1.4's rule of one report per handoff; kept as it is.
+- **Milestone:** public preview on vanilla 0.2.15, on `release/mixed-split-preview` (docs from `chat/readme` merged).
+  Not published yet: `main` still at vanilla 0.2.12, no release tag, Issues off.
+- **Report 0097:** the clean install from a fresh clone works after three setup/launch-check fixes (setup writes
+  `"parallel": 1`; switching to HIP removes the SDMA entry; `check_launch.py` accepts setup-installed builds). First
+  side-by-side replay, one run each, `--spec 4`: mixed 129.7, HIP-only 123.5 tok/s (+5%). Stopped (safety): the second
+  mixed replay hit non-finite logits right after restoring the 106,783-token checkpoint (request 89), the same point
+  as the 0095 sweep's stop. 2 of 8 mixed replays fail there; 6 pass; one HIP-only replay passed. Stop marker in the
+  local archive (`runs/0097/STOP`), to be cleared by the Human User.
+- **Last known-good state:** engine sources of the release branch = those of `build-0093` (two CMake comment lines
+  differ). No engine code changed since.
 - **Open decisions for the Human User:**
-  - approve the release branch, then move `main` to it (fast-forward from vanilla 0.2.12) and publish the pre-release;
-  - which public branches to delete once the private repository holds the full history;
-  - whether the `--spec` sweep (`docs/MIXED_SPLIT.md`, Tuning) goes into a later handoff.
-- **Next milestone:** move to a current vanilla release once its HIP kernel regression is understood.
+  - publish now with the non-finite logits as a known issue, or investigate the reproducible restore point first;
+  - clearing the 0097 stop marker; GPU runs resume only after that;
+  - the announcement text (draft reviewed 2026-12-10), after publication.
+- **Next:** depending on the decision, a Tier 1 handoff to reproduce and locate the non-finite logits at the 106,783-
+  token restore (mixed against HIP-only, front stage's checkpoint part), or the publication steps.
