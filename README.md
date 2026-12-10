@@ -77,6 +77,12 @@ Two rules before your first run: keep `HSA_ENABLE_SDMA=0` (setup writes it; it a
 stop the server with Ctrl-C, never `kill -9`. Everything else, including tuning and switching it off, is in
 [docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md).
 
+**Prefer to build it yourself?** The mixed split runs two engines built from the same source, one for HIP (the AMD
+cards) and one for CUDA (the NVIDIA card); vanilla Strata builds one GPU backend at a time, so these are two separate
+CMake builds by design. The exact commands of the tested build are in
+[Build by hand](docs/MIXED_SPLIT.md#build-by-hand), and why it works this way is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#two-builds-two-processes).
+
 ## Contributing
 
 This project is for people who like to dig in. If you have an NVIDIA card and AMD cards in one PC and can debug a
