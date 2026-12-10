@@ -43,14 +43,18 @@ All figures are decode speed (tokens per second, generated tokens only) on the t
 These are not yet a controlled comparison on one workload; a side-by-side replay of both setups will replace this
 table. Single live sessions vary by about ±7% on their own, so differences smaller than that are not meaningful.
 
-Settings used (the engine options in the model's run config):
+Settings: the developer's own config, in daily agent use for two weeks without failures. It is published with
+placeholders for the paths as [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json).
+The options that matter for speed:
 
 ```text
---spec 4 --mtp-max-t 2 --mtp-window 16384 --pipeline-windows 2
---front-layers 15 --front-arg --vram-reserve-mib --front-arg 450
+--spec 5 --mtp-max-t 2 --spec-min-p 0.5 --mtp-window 16384 --pipeline-windows 2
+--vram-reserve-mib 700 --front-layers 15 --front-arg --vram-reserve-mib --front-arg 450
 ```
 
-and `"layer_split": "auto"` for the AMD cards.
+with `"layer_split": "auto"` for the AMD cards, `--mmap-experts`, `--kv int8`, a 256K context, and in `"env"`:
+`HSA_ENABLE_SDMA=0`, `STRATA_SPLIT_OVERLAP=1`, `STRATA_PIPELINE_AUTO=0`, `STRATA_MTP_STAGE0=0`,
+`HIP_FORCE_DEV_KERNARG=0`, `GPU_MAX_HW_QUEUES=4`.
 
 ## Before you start: two rules for your system's safety
 
@@ -147,13 +151,14 @@ front stage itself.
 **Environment variables** (in `"env"`, optional): `STRATA_MIXED_PF_AHEAD=0` turns off pipelined prefill (each prompt
 chunk waits for the previous one); `STRATA_SPLIT_TIMING=1` logs the time spent in the front stage and the link.
 
-A shortened example (paths abbreviated):
+A shortened example (paths abbreviated; the full config the developer uses is
+[`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json)):
 
 ```json
 {
  "exe": "~/Strata-MixedGPU/engine/strata",
  "args": ["--native", ".../Qwen3.8-Flash-Next-IQ3_XXS.gguf", "--max-context", "262144", "--kv", "int8",
-          "--mmap-experts", "--spec", "4", "--mtp-max-t", "2", "--pipeline-windows", "2",
+          "--mmap-experts", "--spec", "5", "--mtp-max-t", "2", "--pipeline-windows", "2",
           "--front-exe", "~/Strata-MixedGPU/engine-front/strata", "--front-layers", "15",
           "--front-arg", "--vram-reserve-mib", "--front-arg", "450"],
  "backend": "hip",
@@ -176,8 +181,10 @@ options when it runs again.
   than it wants, use fewer layers or a smaller reserve.
 - **The front stage's VRAM reserve** (`--front-arg --vram-reserve-mib --front-arg 450`): lower values give the front
   stage more expert slots. On the test machine, 450 MiB filled all of them.
-- **Speculative windows**: `--spec 4 --mtp-max-t 2` limits the model's own draft (MTP) to 2 tokens and lets drafts
-  copied from earlier text run to 4. `--spec 2` without `--mtp-max-t` is the same setting.
+- **Speculative windows**: `--spec 5 --mtp-max-t 2` limits the model's own draft (MTP) to 2 tokens and lets drafts
+  copied from earlier text (repeated code, tool calls) run to 5. Without `--mtp-max-t`, the engine sets the MTP cap to
+  `--spec` and allows copied drafts 2 tokens more, so `--spec 2` alone equals `--spec 4 --mtp-max-t 2`. Each window
+  width costs the front stage a little VRAM; watch its expert-cache line when you go wider.
 - `--pipeline-windows 2` is faster than serial windows on the test machine. It is off by default with the mixed split.
 
 ## Switch it off

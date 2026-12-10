@@ -1,5 +1,9 @@
 # Example run configs (test machine)
 
+**Start here:** `iq3_xxs-mixed.example.json` is the developer's daily IQ3_XXS mixed config (two weeks of agent use
+without failures up to 2026-12-10). Set `TAG` to your build tag (`build-<tag>-hip`, `-cuda`, `-vision-*`).
+The files below are earlier measurement configs from the development record.
+
 `mixed.example.json` (CUDA [0,15) + HIP [15,33) + [33,48)) and `hiponly.example.json` (the report 0067 HIP-only
 configuration). Report 0080 adds two HIP-only variants: `hiponly-native.example.json` (the same on the native Q2_0 pack,
 `tools/iq_pack.py --base ${STRATA_DATA}/packs/q2_0 --out ${STRATA_DATA}/packs/q2_0-native`) and
