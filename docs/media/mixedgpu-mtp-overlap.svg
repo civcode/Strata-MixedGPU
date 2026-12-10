@@ -18,8 +18,8 @@
 <path d="M513 190 V416" fill="none" stroke="#3c526a" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 7"/>
 <path d="M821 190 V416" fill="none" stroke="#3c526a" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 7"/>
 <path d="M1134 190 V416" fill="none" stroke="#3c526a" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 7"/>
-<text x="52" y="228" font-size="20" fill="#a4dc65" font-weight="700" text-anchor="start">NVIDIA GPU</text>
-<text x="52" y="251" font-size="16" fill="#a4bbd0" font-weight="400" text-anchor="start">CUDA · first stage</text>
+<text x="52" y="228" font-size="20" fill="#a4dc65" font-weight="700" text-anchor="start">NVIDIA GPUs</text>
+<text x="52" y="251" font-size="16" fill="#a4bbd0" font-weight="400" text-anchor="start">CUDA · the first layers</text>
 <text x="52" y="302" font-size="20" fill="#bc9aff" font-weight="700" text-anchor="start">Shared memory</text>
 <text x="52" y="325" font-size="16" fill="#a4bbd0" font-weight="400" text-anchor="start">Mixed split seam</text>
 <text x="52" y="371" font-size="20" fill="#ff898c" font-weight="700" text-anchor="start">AMD GPUs</text>

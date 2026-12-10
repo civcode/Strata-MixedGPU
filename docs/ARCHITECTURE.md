@@ -42,11 +42,11 @@ flowchart TB
         V0 ==> VB ==> V1 ==> V2 --> VH
     end
 
-    subgraph MIXED["Strata Mixed Split — Heterogeneous Layer Split"]
+    subgraph MIXED["Strata Mixed Split — n × NVIDIA + m × AMD"]
         direction LR
 
         subgraph CPROC["CUDA Process"]
-            C0["NVIDIA GPU<br/>Vanilla Verifier / Prefill"]
+            C0["NVIDIA GPUs 1 … n<br/>Vanilla Verifier / Prefill<br/>(n > 1: planned)"]
         end
 
         subgraph SEAM["Mixed Split Seam"]
@@ -55,12 +55,12 @@ flowchart TB
         end
 
         subgraph HPROC["HIP Process"]
-            H0["AMD GPU 0<br/>Vanilla Verifier / Prefill"]
-            H1["AMD GPU 1<br/>Vanilla Verifier / Prefill"]
+            H0["AMD GPU 1<br/>Vanilla Verifier / Prefill"]
+            H1["AMD GPU m<br/>Vanilla Verifier / Prefill"]
             HH["Output Head"]
             HOST["Vanilla Generation Loop"]
 
-            H0 ==> H1 --> HH
+            H0 ==>|"vanilla layer split"| H1 --> HH
             HH --> HOST
         end
 
