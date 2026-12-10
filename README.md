@@ -87,8 +87,9 @@ CMake builds by design. The exact commands of the tested build are in
 
 This project is for people who like to dig in. If you have an NVIDIA card and AMD cards in one PC and can debug a
 build or a crash yourself, or with an AI coding agent, your help is very welcome: **pull requests, and issues that come
-with a diagnosis**. The developer cannot work through reports that only say something went wrong. For a report that
-it works, or about speed, attach the report of `./bench.sh`: it records your cards, drivers and settings.
+with a diagnosis**. The developer cannot work through reports that only say something went wrong. Start every
+report with the output of `python3 mixed_split/tools/mixed_info.py` (your cards, drivers, builds, config and logs, with
+paths and names removed); for a report that it works, or about speed, add the report of `./bench.sh`.
 
 To get up to speed, you or your agent can start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (how it works),
 [.ai/DIVERGENCE.md](.ai/DIVERGENCE.md) (every change against vanilla Strata and why) and

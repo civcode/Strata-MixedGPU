@@ -740,6 +740,16 @@ def mixed_split_machine(cfg: dict | None, local: dict) -> dict | None:
             "driver": "; ".join(x for x in (f"NVIDIA {nv_drv}" if nv_drv else "", f"AMD {amd_drv}" if amd_drv else "") if x) or None}
 
 
+def mixed_split_section(cfg: dict) -> list[str] | None:
+    """The report's MixedGPU section (mixed_split/tools/mixed_info.py): builds, toolkits, layout and pipeline."""
+    try:
+        sys.path.insert(0, str(ROOT / "mixed_split" / "tools"))
+        import mixed_info  # noqa: PLC0415
+        return mixed_info.bench_section(cfg)
+    except Exception as e:                              # noqa: BLE001 - a report without the section is still a report
+        return ["## MixedGPU", "", f"- the MixedGPU facts could not be read: {type(e).__name__}", ""]
+
+
 def collect_machine(base: str, key: str, cfg: dict | None, gpu_arg: str | None = None) -> dict:
     status = try_json(base, "/v1/status", key) or {}
     metrics = try_json(base, "/metrics", key, 30) or {}
@@ -785,6 +795,7 @@ def collect_machine(base: str, key: str, cfg: dict | None, gpu_arg: str | None =
         "gpu": gpu_names, "gpu_vram_mib": vram_mib,
         "gpu_driver": (mixed["driver"] if mixed else used[0].get("driver") if used else local.get("rocm_driver")),
         "mixed_split": bool(mixed),
+        "mixedgpu_section": mixed_split_section(cfg) if mixed else None,
         "gpu_detail": [{k: v for k, v in g.items() if k not in ("name", "vram_mib", "driver")} for g in used] or None,
         "cuda": local.get("cuda"), "engine_build": engine_build(cfg),
         "cpu": static.get("cpu_name") or cpu_name(), "cpu_cores": static.get("cores"),
@@ -992,6 +1003,8 @@ def render_readme(res: dict) -> str:
             else f"{' (' + mc['config']['backend'] + ' backend)' if mc.get('config', {}).get('backend') else ''}")
          + "; thinking "
          f"{'on' if p['think'] else 'off'} for the suite; temperature 0", ""]
+    if mc.get("mixed_split") and mc.get("mixedgpu_section"):   # MIXED_SPLIT (this fork)
+        L += mc["mixedgpu_section"]
     if mc.get("launch"):
         L += ["```text", mc["launch"], "```", ""]
     env = (mc.get("config") or {}).get("env")
