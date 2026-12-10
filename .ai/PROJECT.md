@@ -13,6 +13,22 @@ Read this file at the start of every turn. The collaboration protocol is `.ai/WO
 Strata-MixedGPU (`civcode/Strata-MixedGPU`, a fork of `Niko1221/Strata`): one model across an NVIDIA card (CUDA front
 stage) and AMD cards (HIP host with vanilla's layer split). Public; users read `docs/MIXED_SPLIT.md`.
 
+## Target configurations
+
+**The design target is general: one or more NVIDIA cards and one or more AMD cards** (Human User, 2026-12-10). No
+change may assume a particular count on either side. The CUDA process may run vanilla's layer split over its NVIDIA
+cards and the HIP process over its AMD cards; the seam is always from the last CUDA stage to the first HIP stage.
+
+Tested on the test machine, and every change is judged on both:
+1. **One NVIDIA + one AMD card, with overlapping windows**: the configuration most people have; it must decode faster
+   than HIP-only on the same AMD card (one R9700 left idle).
+2. **One NVIDIA + two AMD cards** (the test machine as it is).
+
+More than one NVIDIA card cannot be tested here with real cards; its code path is exercised with vanilla's same-card
+split on the one NVIDIA card (`--front-arg --layer-split ... --front-arg --split-device 0`), and real multi-NVIDIA
+setups wait for contributors' reports. The test machine's other specifics (the model and quantization, the narrow PCIe
+link of the NVIDIA card, ROCm's `core-X.Y` folder) are test points, not design assumptions.
+
 ## Implementation contract
 
 1. Use vanilla Strata code wherever possible. Add code only for CUDA/HIP interoperability.
