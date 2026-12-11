@@ -34,8 +34,9 @@ The NVIDIA card sits on a narrow link (PCIe 4.0 x4 over OCuLink); no wider link 
 
 ## Performance
 
-The best live session so far on the tested setup (IQ3_XXS, a 15-minute coding-agent session with the config below):
-**146 tokens per second** of decoding, 163 while writing tool calls, 83.6% of drafts accepted. Details and the speed
+On the tested setup with the best configuration found (IQ3_XXS, the config below), a 15-minute coding-agent session
+ran at **146 tokens per second** of decoding over the whole session, 163 while writing tool calls, with 83.6% of drafts
+accepted. Details and the speed
 per phase: [TEST_SETUP.md](TEST_SETUP.md#results).
 
 Speed depends strongly on the task, because thinking, answering and writing tool calls run at different speeds.

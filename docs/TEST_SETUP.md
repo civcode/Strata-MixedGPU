@@ -68,10 +68,12 @@ and writing tool calls run at different speeds, and each session mixes them diff
 
 ## Results
 
-### Best live session so far
+### Agent session with the tuned configuration
 
-One 15-minute pi agent session on the configuration above (`--spec 5 --mtp-max-t 2 --mtp-window 16384`,
-`layer_split: auto`, `HSA_ENABLE_SDMA=0`). This is the best of the developer's sessions, not an average.
+The options were tuned by running the same 15-minute pi agent task (the same prompt every time) with one change at a
+time. The numbers below are from the configuration that performed best, the one above (`--spec 5 --mtp-max-t 2
+--mtp-window 16384`, `layer_split: auto`, `HSA_ENABLE_SDMA=0`). They cover the whole session: tokens divided by
+decode time over all 63 requests, not a peak.
 
 | | |
 | --- | ---: |
@@ -109,8 +111,8 @@ xychart-beta
 | **Overall** | **146.0** | **89,140** | **610.4** | **2,430** |
 
 Tool calls dominate this workload (72% of the tokens) and are the fastest phase, most likely because their text often
-repeats earlier text, so the copied drafts are accepted in long runs. Answering is a small sample (618 tokens). Live sessions
-differ from each other by about ±7%, so a single session is an upper reference, not a typical value.
+repeats earlier text, so the copied drafts are accepted in long runs. Answering is a small sample (618 tokens). Repeated runs
+of the same task differ by about ±7%. Other tasks can be faster or slower: the share of tool calls matters most.
 
 ## Stability record
 

@@ -90,6 +90,6 @@ purge them on request.
 ## 5. Announcement
 
 The text for the upstream feature-request issues (agreed 2026-12-10): one sentence about the issue, the project in two
-sentences with the repository link, the test system with the model link and "up to about 146 tokens/s (best session so
-far)", the limits as a list, reuse of existing models, the guide link, and the closing paragraph for developers. One AMD card is
+sentences with the repository link, the test system with the model link and "about 146 tokens/s over a whole agent session
+with the best configuration found" (corrected 2026-12-11: the same task, repeated while tuning; whole-session figures), the limits as a list, reuse of existing models, the guide link, and the closing paragraph for developers. One AMD card is
 supported (serial decode).

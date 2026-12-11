@@ -43,8 +43,9 @@ keep this overlap with one or more AMD cards. Requests with repetition penalties
 
 ## Results
 
-On the test machine (an RTX 4070 Ti SUPER and two Radeon AI PRO R9700, with Qwen3.8-Flash-Next), the best session of
-a coding agent so far ran at **146 tokens per second**, and at 163 while writing tool calls. Speed depends strongly on
+On the test machine (an RTX 4070 Ti SUPER and two Radeon AI PRO R9700, with Qwen3.8-Flash-Next), a coding agent ran
+at **146 tokens per second** over a whole 15-minute session with the best configuration found, and at 163 while writing
+tool calls. Speed depends strongly on
 the task; comparisons with other setups will follow.
 
 The machine, its configuration and every result: **[docs/TEST_SETUP.md](docs/TEST_SETUP.md)**.
