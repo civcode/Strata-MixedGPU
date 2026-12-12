@@ -12,6 +12,10 @@ only what is needed to connect the two kinds of card. Everything else is Strata 
 > **Experimental preview.** Linux only, built from source, tested on one machine. See
 > **[docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md)** for setup and known issues.
 
+> **Not a competing fork.** Strata-MixedGPU is where this feature is developed and tested with the community. If it
+> proves useful, reliable and maintainable, and the Strata maintainer is interested, the goal is to contribute it back
+> to [Strata](https://github.com/Niko1221/Strata).
+
 ## How it works
 
 A language model is a stack of layers, and every word passes through all of them. Strata can already spread those
@@ -97,6 +101,10 @@ To get up to speed, you or your agent can start with [docs/ARCHITECTURE.md](docs
 [.ai/PROJECT.md](.ai/PROJECT.md) (the project's rules, including the safety rules for GPU runs). The whole development
 record, written for AI agents to pick up, is in [.ai/](.ai/). Problems that also happen with vanilla Strata belong
 [upstream](https://github.com/Niko1221/Strata/issues).
+
+The aim is a change Strata can take over, so the rules follow Strata's own: the mixed split is opt-in, every engine
+change sits behind the `STRATA_MIXED_SPLIT` build flag, and with that flag off the build is vanilla Strata
+(`mixed_split/tools/check_off_is_vanilla.py` checks this). Please keep contributions in that shape.
 
 ## Learn more
 
