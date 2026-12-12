@@ -2,10 +2,6 @@
 
 **Run one AI model on NVIDIA and AMD graphics cards at the same time.**
 
-> **Not a competing fork.** Strata-MixedGPU is where this feature is developed and tested with the community. If it
-> proves useful, reliable and maintainable, and the Strata maintainer is interested, the goal is to contribute it back
-> to [Strata](https://github.com/Niko1221/Strata).
-
 Most local AI software uses graphics cards of one make only. If your PC has an NVIDIA card next to AMD cards, one of
 them sits idle. Strata-MixedGPU puts all of them to work on the same model, each card running the software it was made
 for: CUDA on the NVIDIA card, HIP on the AMD cards.
@@ -13,6 +9,12 @@ for: CUDA on the NVIDIA card, HIP on the AMD cards.
 It is a fork of [Strata](https://github.com/Niko1221/Strata), a fast local inference engine for Qwen models, and adds
 only what is needed to connect the two kinds of card. Everything else is Strata as it is.
 
+> [!NOTE]
+> **Not a competing fork.** Strata-MixedGPU is where this feature is developed and tested with the community. If it
+> proves useful, reliable and maintainable, and the Strata maintainer is interested, the goal is to contribute it back
+> to [Strata](https://github.com/Niko1221/Strata).
+
+> [!WARNING]
 > **Experimental preview.** Linux only, built from source, tested on one machine. See
 > **[docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md)** for setup and known issues.
 
