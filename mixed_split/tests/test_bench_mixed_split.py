@@ -65,6 +65,30 @@ class MixedMachine(unittest.TestCase):
             self.assertEqual(sb.amd_slot_link(node), "gen5 x8")
             self.assertIsNone(sb.amd_slot_link(Path(d) / "pci0000:00"))
 
+    def test_running_mixed_split_config_found_from_url(self):
+        import json as _json, subprocess, tempfile, time
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "server.py").write_text("import time\ntime.sleep(30)\n")
+            (d / "strata-mixed.json").write_text(_json.dumps(
+                {"exe": "x", "args": ["--front-exe", "f", "--front-layers", "15"], "gpu": [0, 1], "port": 8080}))
+            (d / "strata-plain.json").write_text(_json.dumps({"exe": "x", "args": [], "gpu": 0}))
+            procs = [subprocess.Popen([sys.executable, "server.py", "--config", "strata-mixed.json", "--port", "18093"], cwd=d),
+                     subprocess.Popen([sys.executable, "server.py", "--config", "strata-plain.json", "--port", "18094"], cwd=d)]
+            try:
+                time.sleep(0.5)
+                found = sb.mixed_split_running_config("http://127.0.0.1:18093")
+                self.assertIsNotNone(found)
+                self.assertEqual(found[0], d / "strata-mixed.json")
+                self.assertEqual(found[1]["gpu"], [0, 1])
+                self.assertIsNone(sb.mixed_split_running_config("http://127.0.0.1:18094"))    # not a mixed split
+                self.assertIsNone(sb.mixed_split_running_config("http://127.0.0.1:18095"))    # nothing there
+                self.assertIsNone(sb.mixed_split_running_config("http://10.0.0.5:18093"))     # not this machine
+            finally:
+                for p in procs:
+                    p.terminate()          # the test's own sleeping helpers, not GPU processes
+                    p.wait()
+
 
 if __name__ == "__main__":
     unittest.main()

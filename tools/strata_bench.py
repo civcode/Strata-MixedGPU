@@ -766,6 +766,32 @@ def mixed_split_machine(cfg: dict | None, local: dict) -> dict | None:
             "driver": "; ".join(x for x in (f"NVIDIA {nv_drv}" if nv_drv else "", f"AMD {amd_drv}" if amd_drv else "") if x) or None}
 
 
+def mixed_split_running_config(url: str) -> tuple[Path, dict] | None:
+    """--url without --config: the config of the local Strata server behind that URL, when it is a mixed split, so the
+    report still names every card (the server does not report its engine's options).  Read from the server process's
+    own command line (/proc); None for a remote URL, another kind of config, or when nothing matches."""
+    import urllib.parse  # noqa: PLC0415
+    u = urllib.parse.urlparse(url if "://" in url else "http://" + url)
+    if (u.hostname or "") not in ("127.0.0.1", "localhost", "::1", "0.0.0.0"):
+        return None
+    want = u.port or 80
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            parts = (proc / "cmdline").read_bytes().decode("utf-8", "replace").split("\0")
+            if not any(x.endswith("server.py") for x in parts) or "--config" not in parts:
+                continue
+            path = Path(parts[parts.index("--config") + 1])
+            if not path.is_absolute():
+                path = Path(os.readlink(proc / "cwd")) / path
+            cfg = json.loads(path.read_text(encoding="utf-8-sig"))
+            port = int(parts[parts.index("--port") + 1]) if "--port" in parts else int(cfg.get("port", 8080))
+        except (OSError, ValueError, IndexError):
+            continue
+        if port == want and isinstance(cfg, dict) and "--front-exe" in [str(x) for x in cfg.get("args") or []]:
+            return path, cfg
+    return None
+
+
 def mixed_split_section(cfg: dict) -> list[str] | None:
     """The report's MixedGPU section (mixed_split/tools/mixed_info.py): builds, toolkits, layout and pipeline."""
     try:
@@ -1174,6 +1200,11 @@ def main(argv=None) -> int:
                   "or give --url of a running server.", file=sys.stderr)
             return 2
         cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+    if cfg is None and a.url:                           # MIXED_SPLIT (this fork): a running mixed split's own config
+        found_mixed = mixed_split_running_config(a.url)
+        if found_mixed:
+            cfg_path, cfg = found_mixed
+            say(f"The server at {a.url} is a mixed split started from {cfg_path.name}: its cards are read from there.")
     key = usable_key(a.api_key) or usable_key((cfg or {}).get("api_key"))
     if a.url:
         base = a.url.rstrip("/")
