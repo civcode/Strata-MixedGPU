@@ -95,7 +95,8 @@ unless the config sets it. For one AMD card, setup accepts `--gpu N` or `--gpus 
 NVIDIA card and the config's AMD cards (amd-smi), and says "mixed split" in its title and settings line; it also adds a MixedGPU section (both engines' build
 options, the toolkits, the layout, pipeline and serial-decode lines of the server log) from `mixed_split/tools/mixed_info.py`. With `--url` and no `--config`, it reads the config of the local server behind that URL from the server process's
 command line (`/proc`), when that config is a mixed split; without it the report fell back to vanilla's one-make card
-list (found 2026-12-14). Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
+list (found 2026-12-14). Its version line names the fork's commit and the Strata release it is built on (`strata_cli`'s
+PRODUCT_VERSION) next to the engine's number, instead of vanilla's "project 0.1.x". Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
 results as on vanilla.
 
 ## Refused in mixed mode (the engine says so at start)

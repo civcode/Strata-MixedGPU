@@ -89,6 +89,11 @@ class MixedMachine(unittest.TestCase):
                     p.terminate()          # the test's own sleeping helpers, not GPU processes
                     p.wait()
 
+    def test_version_line_names_the_release_and_the_fork(self):
+        line = sb.mixed_split_version_line({"strata_commit": "abcd1234", "engine_version": "0.1.61"})
+        self.assertIn("Strata-MixedGPU, commit abcd1234", line)
+        self.assertIn("built on Strata 0.2.15 (engine 0.1.61)", line)
+
 
 if __name__ == "__main__":
     unittest.main()

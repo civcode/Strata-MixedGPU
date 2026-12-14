@@ -792,6 +792,19 @@ def mixed_split_running_config(url: str) -> tuple[Path, dict] | None:
     return None
 
 
+def mixed_split_version_line(mc: dict) -> str:
+    """The version line of a mixed split's report: the Strata release it is built on (strata_cli's PRODUCT_VERSION) and
+    the fork's commit.  Vanilla's line gives the CMake project version (0.1.x), which is the engine's own number, not the
+    release's, and reads as an old Strata next to "Strata 0.2.15"."""
+    try:
+        m = re.search(r'PRODUCT_VERSION\s*=\s*"([^"]+)"', (ROOT / "strata_cli" / "__init__.py").read_text(encoding="utf-8"))
+        release = m.group(1) if m else None
+    except OSError:
+        release = None
+    return (f"- Strata-MixedGPU, commit {mc.get('strata_commit') or 'not a git checkout'}; built on Strata "
+            f"{release or '?'} (engine {mc.get('engine_version') or mc.get('strata_version') or 'not read'})")
+
+
 def mixed_split_section(cfg: dict) -> list[str] | None:
     """The report's MixedGPU section (mixed_split/tools/mixed_info.py): builds, toolkits, layout and pipeline."""
     try:
@@ -1041,8 +1054,9 @@ def render_readme(res: dict) -> str:
          f"- OS: {mc.get('os')}; GPU driver: {mc.get('gpu_driver') or 'not read'}; "
          f"CUDA (driver supports up to): {mc.get('cuda') or 'not read'}"
          + (f"; engine built for CUDA {(mc.get('engine_build') or {}).get('cuda')}" if (mc.get('engine_build') or {}).get('cuda') else ""),
-         f"- Strata: project {mc.get('strata_version') or '?'}, commit {mc.get('strata_commit') or 'not a git checkout'}; "
-         f"engine {mc.get('engine_version') or 'not read'}"]
+         (mixed_split_version_line(mc) if mc.get("mixed_split") else                              # MIXED_SPLIT (this fork)
+          f"- Strata: project {mc.get('strata_version') or '?'}, commit {mc.get('strata_commit') or 'not a git checkout'}; "
+          f"engine {mc.get('engine_version') or 'not read'}")]
     for g in (mc.get("gpu_detail") or []):
         if g:
             L.append("- GPU detail (after the run, near idle): " + ", ".join(f"{k}={v}" for k, v in g.items() if v is not None))
