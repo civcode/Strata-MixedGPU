@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent, handoff 0102** (prompt-chunk sweep, Tier 2).
+Turn holder: **Coding Agent, handoff 0103** (checkpoint fix for one AMD card, lent prompt chunks; Tier 2).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -11,8 +11,10 @@ Turn holder: **Coding Agent, handoff 0102** (prompt-chunk sweep, Tier 2).
   5,497 tok/s, agent decode 78; NVIDIA + 2x R9700 4,333 / 107; NVIDIA + 1 R9700 with `--pipeline-windows 0`
   2,825 / 103 (with 2: 1,753); one R9700 3,490 / 96. The second R9700's slot runs at PCIe gen4 x8 (trained down from
   gen5; no AER errors); the Human User investigates.
-- **Open questions for 0102:** 1+2 reads prompts in 8,192-token chunks (vanilla on the R9700s: up to 32K); 1+1 reads
-  each suite prompt as one 32K chunk, so the cards may not overlap at all.
+- **Report 0102 (64K context):** 1+2 reads prompts fastest with `auto` (8,192 rows; 32K 4,329 tok/s); larger chunks
+  are slower (32K chunks: 2,860), so the chunks pipeline across the cards. 1+1: 8K chunks read 16K prompts at 3,468
+  against 2,848 with `auto` (one 32K chunk), but fixed chunks cost decode and fail every prompt longer than one chunk:
+  the front stage reads ahead past a checkpoint. Fix in 0103 (unbuilt): `pf_snapshot_due` for one AMD card.
 - **Setup since the release:** one-AMD default `--pipeline-windows 0` set again when the AMD card count changes;
   answer 4 (NVIDIA + one AMD card); the benchmark report's layout summary and PCIe links.
 - **Two agents on one slot (`parallel: 1`):** non-finite logits after conversation switches; the restore path is the

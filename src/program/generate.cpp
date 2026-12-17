@@ -1912,7 +1912,7 @@ struct MixedSplitHost {
     // it must hold exactly those tokens then.  STRATA_MIXED_PF_AHEAD=0: every chunk waits (no read ahead).
     const float* pf_rows[2] = {nullptr, nullptr};
     int64_t pf_cap = 0;
-    std::function<bool(int64_t done)> pf_snapshot_due;
+    std::function<bool(int64_t done, int64_t n)> pf_snapshot_due;   // n: the chunk that ends at `done`
     int pf_buf = -1, pf_next = 0;        ///< the buffer of the chunk read ahead (-1: none); the buffer a new chunk takes
     int64_t pf_pos = -1, pf_n = 0;
     std::vector<int32_t> pf_tok;         ///< the chunk read ahead
@@ -1945,7 +1945,7 @@ struct MixedSplitHost {
         }
         if (!timed(kTPrefill, [&] { return link->prefill_wait(b, err); })) { err = "mixed split: the front stage: " + err; return nullptr; }
         pf_next = 1 - b;
-        if (next_n > 0 && pf_ahead() && !(pf_snapshot_due && pf_snapshot_due(pos0 + n))) {
+        if (next_n > 0 && pf_ahead() && !(pf_snapshot_due && pf_snapshot_due(pos0 + n, n))) {
             // chunk c+1 into the other buffer: the first stage read the chunk before from it, and that chunk has
             // finished (its stream was synchronized at the chunk's end) before this one starts
             if (!pf_start(tokens + n, next_n, pos0 + n, pf_next, err)) { err = "mixed split: the front stage: " + err; return nullptr; }
@@ -14810,9 +14810,22 @@ int main(int argc, char** argv) {
 #if defined(STRATA_MIXED_SPLIT)
             // MIXED SPLIT: where the first stage saves its part (the rule above), the front stage reads no chunk ahead
             if (mixed_host.on())
-                mixed_host.pf_snapshot_due = [&](int64_t done) { return o.prompt_cache > 0 && o.prompt_cache_every > 0 && done >= part_next[0]; };
+                mixed_host.pf_snapshot_due = [&](int64_t done, int64_t) { return o.prompt_cache > 0 && o.prompt_cache_every > 0 && done >= part_next[0]; };
 #endif
         }
+#if defined(STRATA_MIXED_SPLIT)
+        else if (mixed_host.on()) {
+            // MIXED SPLIT, one local stage (report 0102): checkpoint_at (on_chunk above) asks the front stage for its part
+            // at `done`, so it reads no chunk ahead past a checkpoint: the periodic and the tail rule of on_chunk, without
+            // its layer-major exception (reading one chunk less ahead is safe, a part at the wrong length ends the request)
+            mixed_host.pf_snapshot_due = [&](int64_t done, int64_t n) {
+                const bool periodic = o.prompt_cache_every > 0 && done >= pp_next_check;
+                const bool tail = o.prompt_cache_tail && o.prompt_cache > 0 && o.prompt_cache_every > 0 && !pp_tail_saved &&
+                                  pp_total - done > std::max<int64_t>(1, o.short_read) && pp_total - done <= n;
+                return periodic || tail;
+            };
+        }
+#endif
         drive.d.plan = ver.plan_sink();
         // Foresight swap space (STRATA_FS_SLOTS; unset = null and nothing changes)
         std::unique_ptr<strata::core::ForesightSwap> fs_swap;

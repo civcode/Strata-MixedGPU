@@ -7,8 +7,10 @@ summary (summary.md, summary.json) under --out.
 Variants (`--only` picks some):
   2-auto, 2-auto32k, 2-16k, 2-auto32k-fl12   NVIDIA + the AMD cards of --two: --prefill auto | auto:32768 | 16384 |
                                              auto:32768 with --front-layers 12
-  1-auto, 1-8k, 1-16k                        NVIDIA + one AMD card (--one, or --two's first AMD card, no layer split,
-                                             --pipeline-windows 0): --prefill auto | 8192 | 16384
+  1-auto, 1-8k, 1-16k, 1-auto8k, 1-auto16k   NVIDIA + one AMD card (--one, or --two's first AMD card, no layer split,
+                                             --pipeline-windows 0): --prefill auto | 8192 | 16384 | auto:8192 |
+                                             auto:16384 (auto:N lends the chunk's buffers from the expert cache, a fixed
+                                             N takes them from it for good)
   hip-1                                      the same AMD card alone (the 1-auto config without the front stage)
 
   python3 mixed_split/tools/chunk_sweep.py --two strata-iq3_xxs.json --out out/handoff-0102 [--rounds 3] [--dry-run]
@@ -70,7 +72,8 @@ def variants(two: dict, one: dict | None) -> dict:
         if fl:
             c["args"] = set_opt(c["args"], "--front-layers", fl)
         v[name] = c
-    for name, prefill in (("1-auto", None), ("1-8k", "8192"), ("1-16k", "16384")):
+    for name, prefill in (("1-auto", None), ("1-8k", "8192"), ("1-16k", "16384"), ("1-auto8k", "auto:8192"),
+                          ("1-auto16k", "auto:16384")):
         c = copy.deepcopy(one)
         if prefill:
             c["args"] = set_opt(c["args"], "--prefill", prefill)
@@ -156,6 +159,14 @@ def facts(run_dir: Path) -> dict | None:
     for size in ("4K", "16K", "32K"):
         out[f"prompt_{size}"] = ((p.get(size) or {}).get("prompt_tps") or {}).get("median")
     out["ttft_32K"] = ((p.get("32K") or {}).get("ttft_s") or {}).get("median")
+    reqs = list((res.get("chat") or {}).get("requests") or [])
+    for size in p.values():
+        reqs += size.get("requests") or []
+    for session in (res.get("agent") or {}).get("sessions") or []:
+        reqs += session
+    bad = [q for q in reqs if not q.get("ok")]
+    out["failed_requests"] = len(bad) + len(res.get("failures") or [])
+    out["failures"] = sorted({str(q.get("err"))[:200] for q in bad})
     return out
 
 
@@ -165,17 +176,19 @@ COLS = ("prompt_4K", "prompt_16K", "prompt_32K", "ttft_32K", "chat_decode", "age
 def summarise(rows: dict) -> tuple[dict, str]:
     """rows: variant -> list of facts (one per round).  Median and range per column."""
     summ, md = {}, ["| Variant | Prompt rows | 4K prompt tok/s | 16K prompt tok/s | 32K prompt tok/s | 32K first token s "
-                    "| Chat decode tok/s | Agent decode tok/s | Runs |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+                    "| Chat decode tok/s | Agent decode tok/s | Runs | Failed requests |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for v, runs in rows.items():
         ok = [r for r in runs if r]
-        s = {"runs": len(ok), "prompt_rows": sorted({r.get("prompt_rows") for r in ok if r.get("prompt_rows")})}
+        s = {"runs": len(ok), "prompt_rows": sorted({r.get("prompt_rows") for r in ok if r.get("prompt_rows")}),
+             "failed_requests": sum(r.get("failed_requests") or 0 for r in ok),
+             "failures": sorted({f for r in ok for f in r.get("failures") or []})}
         cells = []
         for c in COLS:
             vals = [r[c] for r in ok if r.get(c) is not None]
             s[c] = {"median": statistics.median(vals), "min": min(vals), "max": max(vals)} if vals else None
             cells.append(f"{s[c]['median']:,.1f} ({s[c]['min']:,.1f}-{s[c]['max']:,.1f})" if s[c] else "-")
         summ[v] = s
-        md.append(f"| {v} | {', '.join(f'{x:,}' for x in s['prompt_rows']) or '-'} | " + " | ".join(cells) + f" | {s['runs']} |")
+        md.append(f"| {v} | {', '.join(f'{x:,}' for x in s['prompt_rows']) or '-'} | " + " | ".join(cells) + f" | {s['runs']} | {s['failed_requests']} |")
     return summ, "\n".join(md)
 
 
@@ -186,11 +199,21 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=REPO / "out" / "handoff-0102")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--only", help="variants, comma-separated (default: all)")
+    ap.add_argument("--host-exe", help="the HIP engine for every variant (default: the source's \"exe\")")
+    ap.add_argument("--front-exe", help="the CUDA front-stage engine for the mixed variants (default: the source's)")
+    ap.add_argument("--max-context", type=int, help="set --max-context in every variant (default: the source's)")
     ap.add_argument("--dry-run", action="store_true", help="write the variants' configs and print the plan; no runs")
     a = ap.parse_args()
     two = json.loads(a.two.read_text(encoding="utf-8-sig"))
     one = json.loads(a.one.read_text(encoding="utf-8-sig")) if a.one else None
     vs = variants(two, one)
+    for c in vs.values():
+        if a.max_context:
+            c["args"] = set_opt(c["args"], "--max-context", a.max_context)
+        if a.host_exe:
+            c["exe"] = a.host_exe
+        if a.front_exe and "--front-exe" in c["args"]:
+            c["args"] = set_opt(c["args"], "--front-exe", a.front_exe)
     if a.only:
         keep = [x.strip() for x in a.only.split(",")]
         unknown = [x for x in keep if x not in vs]
