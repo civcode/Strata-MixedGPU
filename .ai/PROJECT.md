@@ -59,7 +59,7 @@ The engine is at the top level (`src`, `include`, `CMakeLists.txt`); the mixed s
 ## Environment (test machine)
 
 - Cards: NVIDIA RTX 4070 Ti SUPER (16 GB, sm_89) and two AMD Radeon AI PRO R9700 (gfx1201).
-- HIP: ROCm at `/opt/rocm/core-10.1`, `-DCMAKE_HIP_ARCHITECTURES=gfx1201 -DSTRATA_PREFILL_MMQ=ON -DSTRATA_MMQ=ON`.
+- HIP: ROCm at `/opt/rocm/core-10.1`, `-DCMAKE_HIP_ARCHITECTURES=gfx1201 -DSTRATA_PREFILL_MMQ=ON -DSTRATA_MMQ=OFF` (vanilla's; MMQ made no difference, report 0107).
 - CUDA: 13.0 at `/usr/local/cuda-13.0` (`/usr/local/cuda` is 12.0 and cannot build 0.2.15; leave it), driver 580.
 - The checkout's own `.venv`; build with 28 jobs.
 - **One working directory:** `~/workspace/Strata-heterogeneous`. No further worktrees or clones without saying so in

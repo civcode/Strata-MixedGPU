@@ -5163,7 +5163,7 @@ def build_engine_hip(gpu, llama, vision="none") -> Path:
     cmake_build(ROOT, ROOT / "build-hip", "strata",
                 ["-DSTRATA_ENABLE_HIP=ON", "-DSTRATA_ENABLE_CUDA=OFF", "-DSTRATA_BUILD_TESTS=OFF",
                  "-DSTRATA_PREFILL_MMQ=ON", "-DSTRATA_Q6K_EXPERTS=ON", "-DSTRATA_MMQ_KQUANTS=ON", "-DCMAKE_HIP_ARCHITECTURES=" + ";".join(archs),
-                 "-DSTRATA_MMQ=" + ("ON" if mixed else "OFF"),   # without llama.cpp's MMQ, also in a build folder configured before (its cache says ON); MIXED_SPLIT (this branch): ON, as the tested build
+                 "-DSTRATA_MMQ=OFF",   # without llama.cpp's MMQ, also in a build folder configured before (its cache says ON); MIXED_SPLIT (this branch) too: report 0107, no measurable prompt difference on 2x R9700 (the fused int8 kernels run either way)
                  "-DSTRATA_MIXED_SPLIT=" + ("ON" if mixed else "OFF"),   # MIXED_SPLIT (this branch)
                  f"-DCMAKE_HIP_COMPILER={root / 'llvm' / 'bin' / 'clang++'}", f"-DCMAKE_HIP_COMPILER_ROCM_ROOT={root}",
                  "-DCMAKE_PREFIX_PATH=" + ";".join([str(root), *libs]),

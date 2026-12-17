@@ -87,8 +87,8 @@ its build stamp, `write_setup_config`, the start's file check, the flags and the
 vanilla's keys only: the mixed split is the engine options `--front-exe` / `--front-layers` in `"args"`, plus
 `"HSA_ENABLE_SDMA": "0"` in `"env"` and `--mmap-experts`. Without `--backend mixed_split` or answer 3, and with no
 `--front-exe` in a run config, setup does what vanilla does (the HIP build passes `-DSTRATA_MIXED_SPLIT=OFF`
-explicitly). For the mixed split, setup builds as the tested `build-0093-*` was (Human User, 2026-12-10, report 0098): the HIP engine with
-`-DSTRATA_MMQ=ON` (vanilla setup: OFF), and the vision helpers with `tools/vision`'s portable default (vanilla setup: native,
+explicitly). For the mixed split, setup builds the HIP engine with vanilla's `-DSTRATA_MMQ=OFF` (until 2026-12-17 ON, as the tested
+`build-0093-*`; report 0107: no measurable prompt difference on 2x R9700), and the vision helpers with `tools/vision`'s portable default (vanilla setup: native,
 `-DSTRATA_PORTABLE=OFF`), stamped `vision_portable` so a native helper is rebuilt. Before a download, an interactive mixed-split setup asks for the folder
 with the model files the person already has (used as `--gguf-dir`; Enter, `--yes` and `--check` download as vanilla). Setup writes `--pipeline-windows 2` for the mixed split with two or more AMD
 cards and `--pipeline-windows 0` with one (vanilla's rule: two stages overlap only with the drafter on the first card),

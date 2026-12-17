@@ -191,7 +191,7 @@ cmake -S . -B build-hip -G Ninja \
    -DCMAKE_BUILD_TYPE=Release \
    -DSTRATA_ENABLE_HIP=ON -DSTRATA_ENABLE_CUDA=OFF \
    -DCMAKE_HIP_ARCHITECTURES=gfx1201 \
-   -DSTRATA_PREFILL_MMQ=ON -DSTRATA_MMQ=ON \
+   -DSTRATA_PREFILL_MMQ=ON -DSTRATA_MMQ=OFF \
    -DSTRATA_MIXED_SPLIT=ON \
    -DCMAKE_BUILD_RPATH=/opt/rocm/lib
 cmake --build build-hip -j "$(nproc)"
@@ -206,8 +206,10 @@ cmake -S . -B build-cuda -G Ninja \
 cmake --build build-cuda -j "$(nproc)"
 ```
 
-- `STRATA_PREFILL_MMQ=ON` alone does nothing: llama.cpp's MMQ prompt kernels are built on HIP only together with
-  `STRATA_MMQ=ON`. The tested build has both; vanilla setup builds without MMQ.
+- These are vanilla setup's HIP options. `STRATA_PREFILL_MMQ=ON` alone does nothing: llama.cpp's MMQ prompt kernels
+  are built on HIP only together with `STRATA_MMQ=ON`. On two R9700s with IQ3_XXS, a build with MMQ read prompts at the
+  same speed as one without (the prompt's experts run on Strata's fused int8 kernels either way), so MixedGPU builds
+  without MMQ, as vanilla does.
 - `-DSTRATA_BUILD_TESTS=ON` adds the test suite (the mixed split's CPU tests run with `ctest -R mixed_split`).
 - The image helpers are built from `tools/vision` with its default, portable options; setup does that for you.
 - Then write a run config: `mixed_split/tools/make_mixed_config.py` turns a vanilla config into one for these builds,

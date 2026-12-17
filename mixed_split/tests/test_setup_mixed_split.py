@@ -333,8 +333,8 @@ class HipBuild(Base):
     def test_mixed_build_has_the_option_and_the_front_engine(self):
         self.pick()
         c = self.build()
-        self.assertIn("-DSTRATA_MMQ=ON", c["defs"])                    # as the tested build (build-0093-hip)
-        self.assertNotIn("-DSTRATA_MMQ=OFF", c["defs"])
+        self.assertIn("-DSTRATA_MMQ=OFF", c["defs"])                   # vanilla's (report 0107: MMQ made no difference)
+        self.assertNotIn("-DSTRATA_MMQ=ON", c["defs"])
         self.assertIn("-DSTRATA_MIXED_SPLIT=ON", c["defs"])
         self.assertTrue(c["front"])
         self.assertTrue(c["meta"]["mixed_split"])
