@@ -828,6 +828,24 @@ def mixed_split_machine(cfg: dict | None, local: dict) -> dict | None:
             "driver": "; ".join(x for x in (f"NVIDIA {nv_drv}" if nv_drv else "", f"AMD {amd_drv}" if amd_drv else "") if x) or None}
 
 
+def hip_cards_machine(cfg: dict | None) -> dict | None:
+    """A HIP config without a front stage on a PC that also has an NVIDIA card: the config's AMD cards, so the report
+    does not name the NVIDIA card the engine never used (vanilla falls back to nvidia-smi when the HIP engine names
+    its card only "AMD Radeon"; found 2026-12-17).  None for any other config."""
+    if not cfg or cfg.get("backend") != "hip" or "--front-exe" in [str(x) for x in cfg.get("args") or []]:
+        return None
+    amd = amd_cards_local()
+    if not amd:
+        return None
+    sel = cfg.get("gpu")
+    sel = sel if isinstance(sel, list) else [sel] if isinstance(sel, int) else []
+    host = [amd[i] for i in sel if isinstance(i, int) and 0 <= i < len(amd)] or amd[:1]
+    used = [{"card": g["name"], **g} for g in host]
+    drv = next((c.get("driver") for c in host if c.get("driver")), None)
+    return {"used": used, "names": [g["name"] for g in used], "vram_mib": sum(g.get("vram_mib") or 0 for g in used) or None,
+            "driver": f"AMD {drv}" if drv else None}
+
+
 def mixed_split_running_config(url: str) -> tuple[Path, dict] | None:
     """--url without --config: the config of the local Strata server behind that URL, when it is a mixed split, so the
     report still names every card (the server does not report its engine's options).  Read from the server process's
@@ -912,15 +930,19 @@ def collect_machine(base: str, key: str, cfg: dict | None, gpu_arg: str | None =
     elif used and used[0].get("vram_mib"):
         vram_mib = sum(g.get("vram_mib") or 0 for g in used)
     mixed = mixed_split_machine(cfg, local)            # MIXED_SPLIT (this fork): every card, both makes
-    if mixed:
-        used, gpu_names, vram_mib = mixed["used"], mixed["names"], mixed["vram_mib"] or vram_mib
+    hip = None if mixed else hip_cards_machine(cfg)    # MIXED_SPLIT (this fork): a HIP config's own AMD cards
+    if mixed or hip:
+        cards = mixed or hip
+        used, gpu_names, vram_mib = cards["used"], cards["names"], cards["vram_mib"] or vram_mib
+    if hip:
+        local = {**local, "cuda": None}                # the PC's CUDA belongs to a card the engine did not use
     n_ctx = None
     for d in models.get("data") or []:
         n_ctx = (d.get("meta") or {}).get("n_ctx") or n_ctx
     n_ctx = n_ctx or (props.get("default_generation_settings") or {}).get("n_ctx")
     return {
         "gpu": gpu_names, "gpu_vram_mib": vram_mib,
-        "gpu_driver": (mixed["driver"] if mixed else used[0].get("driver") if used else local.get("rocm_driver")),
+        "gpu_driver": ((mixed or hip)["driver"] if (mixed or hip) else used[0].get("driver") if used else local.get("rocm_driver")),
         "mixed_split": bool(mixed),
         "mixedgpu_section": mixed_split_section(cfg) if mixed else None,
         "gpu_detail": [{k: v for k, v in g.items() if k not in ("name", "vram_mib", "driver")} for g in used] or None,
@@ -1126,7 +1148,7 @@ def render_readme(res: dict) -> str:
          f"- OS: {mc.get('os')}; GPU driver: {mc.get('gpu_driver') or 'not read'}; "
          f"CUDA (driver supports up to): {mc.get('cuda') or 'not read'}"
          + (f"; engine built for CUDA {(mc.get('engine_build') or {}).get('cuda')}" if (mc.get('engine_build') or {}).get('cuda') else ""),
-         (mixed_split_version_line(mc) if mc.get("mixed_split") else                              # MIXED_SPLIT (this fork)
+         (mixed_split_version_line(mc) if "mixed_split" in mc else                                # MIXED_SPLIT (this fork): every run of this fork's bench
           f"- Strata: project {mc.get('strata_version') or '?'}, commit {mc.get('strata_commit') or 'not a git checkout'}; "
           f"engine {mc.get('engine_version') or 'not read'}")]
     for g in (mc.get("gpu_detail") or []):
