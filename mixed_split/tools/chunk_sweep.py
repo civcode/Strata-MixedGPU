@@ -31,6 +31,18 @@ KERNEL_SCOPE = re.compile(r"(?i)amdgpu|amdkfd|kfd|drm|NVRM|nvidia|Xid|pcieport|A
                           r"I/O error|BUG:|Oops|general protection|page fault|gfxhub|GCVM|Bad page|rcu.*stall")
 
 
+def unlike_setup(vs: dict) -> list:
+    """The variants a large-RAM setup would not write: --max-context of 64K or more and no --kv-resident (reports
+    0102-0106 ran 262K with all of the K/V in VRAM because --max-context raised a smaller config's context)."""
+    out = []
+    for name, c in vs.items():
+        args = [str(x) for x in c.get("args", [])]
+        ctx = int(args[args.index("--max-context") + 1]) if "--max-context" in args[:-1] else 0
+        if ctx >= 65536 and "--kv-resident" not in args:
+            out.append(name)
+    return out
+
+
 def set_opt(args: list, flag: str, value) -> list:
     args = list(args)
     if flag in args:
@@ -248,11 +260,14 @@ def main() -> int:
     ap.add_argument("--variant", action="append", default=[], metavar="NAME=BASE:FLAG VALUE[,FLAG VALUE]",
                     help="an extra variant: BASE's config with these engine options set; front:FLAG VALUE sets the front "
                          "stage's --front-arg FLAG --front-arg VALUE, env:NAME VALUE the config's env, del FLAG leaves an "
-                         "option out; e.g. 2-kvr0=2-auto:--kv-resident 0")
+                         "option out, exe: PATH sets the host engine; e.g. 2-kvr0=2-auto:--kv-resident 0")
     ap.add_argument("--engine", action="append", default=[], metavar="NAME=HOST[,FRONT]",
                     help="a pair of engines; with several, every chosen variant runs on each (name@NAME)")
     ap.add_argument("--context", action="append", type=int, default=[], metavar="N",
                     help="a --max-context; with several, every chosen variant runs at each (name@Nk)")
+    ap.add_argument("--allow-resident-kv", action="store_true",
+                    help="run variants of 64K context or more without --kv-resident (setup streams the K/V there when "
+                         "the RAM holds it, so such a config is not one setup writes on a large-RAM PC)")
     ap.add_argument("--dry-run", action="store_true", help="write the variants' configs and print the plan; no runs")
     a = ap.parse_args()
     two = json.loads(a.two.read_text(encoding="utf-8-sig"))
@@ -276,6 +291,8 @@ def main() -> int:
                 c["args"] = set_front_opt(c["args"], flag[6:], value)
             elif flag == "--front-exe":
                 c["args"] = set_opt(c["args"], flag, Path(value).resolve())
+            elif flag == "exe:":                       # exe: PATH: this variant's host engine (a global --host-exe overrides it)
+                c["exe"] = str(Path(value).resolve())
             else:
                 c["args"] = set_opt(c["args"], flag, value)
         msc.force_sdma_off(c.setdefault("env", {}))
@@ -309,6 +326,11 @@ def main() -> int:
                         d["args"] = set_opt(d["args"], "--max-context", ctx)
                     grid[name + (f"@{ename}" if ename else "") + (f"@{ctx // 1024}k" if ctx else "")] = d
         vs = grid
+    unlike = unlike_setup(vs)
+    if unlike and not a.allow_resident_kv:
+        raise SystemExit("these variants keep all of the K/V in VRAM at 64K context or more, which setup does not write on "
+                         "a PC whose RAM holds the K/V (setup.py kv_streaming_wanted: --kv-resident 32768): "
+                         + ", ".join(unlike) + ". Add --kv-resident to them, or pass --allow-resident-kv on purpose.")
     cdir = a.out / "configs"
     cdir.mkdir(parents=True, exist_ok=True)
     paths = {}

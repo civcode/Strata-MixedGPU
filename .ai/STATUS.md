@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0106 reviewed 2026-12-17; no open handoff).
+Turn holder: **Coding Agent** (handoff 0107 open, 2026-12-17).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -28,6 +28,13 @@ Turn holder: **Chat AI** (report 0106 reviewed 2026-12-17; no open handoff).
   baseline (78 tok/s; config not recorded; the Human User's HIP-only config puts the drafter on the last card).
   `--front-layers 12`: prompt +2-4%, decode -2-5%; a CUDA front stage with MMQ (with or without MMQ_DIRECT): no gain.
   The trace marks chunk starts only, so per-stage durations stay unmeasured.
+- **Correction (2026-12-17):** reports 0102-0106 ran 262K with all of the K/V in VRAM: their source config was written
+  for a smaller context and `--max-context` raised it. Setup writes `--kv-resident 32768` there on this PC
+  (`kv_streaming_wanted`), as in the Human User's 5,497 run. Relative comparisons within one report stand; absolute
+  numbers are low, and the vanilla-vs-MixedGPU picture must be measured again with setup's configs.
+  `chunk_sweep.py` now refuses such variants (`--allow-resident-kv` to run them on purpose).
+- **Handoff 0107:** the MMQ hypothesis on 2x R9700 (MMQ build vs not, fused prompt experts on/off), with the
+  config as setup writes it, `h-ref` reproducing 5,497, and the calibration's `--adapt-*` on and off.
 - **Next (Human User, 2026-12-17):** (1) an R9700 limited to 16 GB (`--vram-reserve-mib` ~16,900) alone vs with the
   NVIDIA card: the case where the extra VRAM should matter; (2) one synthetic agent session
   (`agent_session.py --context 131072 --compactions 1`) to measure its duration before a MixedGPU-vs-vanilla comparison
