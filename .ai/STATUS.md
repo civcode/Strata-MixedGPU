@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent, handoff 0105** (the 262K chat decode drop with two AMD cards; Tier 2).
+Turn holder: **Chat AI** (report 0105 reviewed 2026-12-17; no open handoff).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -18,7 +18,12 @@ Turn holder: **Coding Agent, handoff 0105** (the 262K chat decode drop with two 
   decode unchanged.
 - **Report 0104:** the build and the checkpoint fix do not change decode (ranges overlap at each context); the
   context does: NVIDIA + 2x R9700 chat decode 97.8 at 64K, 82.9 at 262K, on the installed engines too. Not a
-  regression of this branch. 0105 tests `--kv-resident 0` and a smaller front-stage reserve at 262K.
+  regression of this branch. Report 0105: the cause is the front stage's expert cache (7,513 of its 7,680 experts at
+  262K with a 450 MiB reserve); a 300 MiB reserve fills it and brings chat decode back (98). Setup now writes 300 on
+  an NVIDIA card without a display. (0105's handoff assumed `--kv-resident 32768` in the source config; it had none.)
+- **Next candidate:** prompt reading with NVIDIA + 2x R9700 is ~20% below the two R9700s alone; likely the 4070 is the
+  slowest stage plus pipeline fill: `STRATA_TRACE=1` per-stage timings, `--front-layers 10/12` with `auto`, a CUDA
+  front build with MMQ; and a best-settings vanilla 2x R9700 baseline (drafter on the first card, pipelined windows).
 - **Preview 2 candidate:** the checkpoint fix (prompts longer than one chunk on one AMD card) and `auto:8192`.
 - **Setup since the release:** one-AMD default `--pipeline-windows 0` set again when the AMD card count changes;
   answer 4 (NVIDIA + one AMD card); the benchmark report's layout summary and PCIe links.

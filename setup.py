@@ -5275,6 +5275,7 @@ def build_vision_cpu(eng: Path, stamp: Path, meta: dict, llama, vsrc) -> Path:
 # built with the option).  Linux, a source checkout.  None of this runs unless `--backend mixed_split` is given or the
 # mixed split is chosen at the first question.  The run config has no key of its own for it: a model is set up as a mixed
 # split when its "args" carry the engine's --front-exe (and --front-layers), and a config without them is vanilla's.
+FRONT_RESERVE_MIB = 300                # the front stage's --vram-reserve-mib on an NVIDIA card without a display
 MIXED_CHOICE = None                    # True: this run sets the mixed split up; False: this run chose one make of card; None: not asked
 MIXED_FRONT = None                     # this run's NVIDIA card (a gpus() entry), MIXED_LAYERS its layer count
 MIXED_LAYERS = None
@@ -5376,6 +5377,7 @@ def mixed_split_pick(a, found, amd_ok) -> None:
              "use --backend hip or --backend cuda")
     MIXED_CHOICE = True
     MIXED_FRONT = {**max(nv, key=lambda g: (round(g["vram_gb"]), -g["index"])), "nvidia_count": len(found)}
+    MIXED_FRONT["display"] = gpu_drives_display(MIXED_FRONT)    # its desktop needs VRAM: the host's reserve stays
     if not a.gpus and a.gpu is None:
         a.gpus = ",".join(str(g["index"]) for g in amd_ok)
     mixed_single_gpu(a)
@@ -5516,7 +5518,10 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     front = None
     if cfg.get("backend") == "hip" and MIXED_CHOICE is True:
         front = {"exe": str(FRONT_DIR / EXE), "layers": str(int(MIXED_LAYERS)),
-                 "args": ["--gpu", str(MIXED_FRONT["index"])] if MIXED_FRONT.get("nvidia_count", 1) > 1 else []}
+                 "args": (["--gpu", str(MIXED_FRONT["index"])] if MIXED_FRONT.get("nvidia_count", 1) > 1 else []) +
+                         # a card without a display: a smaller reserve, so its expert cache holds every expert of its
+                         # layers at 262K context too (report 0105: 7,513 -> 7,680 slots, chat decode 84 -> 98 tok/s)
+                         ([] if MIXED_FRONT.get("display") else ["--vram-reserve-mib", str(FRONT_RESERVE_MIB)])}
     elif cfg.get("backend") == "hip" and MIXED_CHOICE is None:
         front = front_options(cfg.get("args")) or front_options((old or {}).get("args"))
     had = any(str(x) in MIXED_FLAGS for x in cfg.get("args") or []) or (

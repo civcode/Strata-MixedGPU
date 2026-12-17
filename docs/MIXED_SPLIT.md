@@ -299,8 +299,13 @@ options when it runs again.
 - **Layers on the NVIDIA card** (`--front-layers K`): more layers move work off the AMD cards but leave less of the
   NVIDIA card's VRAM for experts. Check the front stage's start-up log for its expert cache: if it reports fewer slots
   than it wants, use fewer layers or a smaller reserve.
-- **The front stage's VRAM reserve** (`--front-arg --vram-reserve-mib --front-arg 450`): lower values give the front
-  stage more expert slots. On the test machine, 450 MiB filled all of them.
+- **The front stage's VRAM reserve** (`--front-arg --vram-reserve-mib --front-arg 300`): lower values give the front
+  stage more expert slots. Setup writes 300 MiB when the NVIDIA card drives no display; with a display it leaves the
+  host's reserve (`--vram-reserve-mib`, 700 by default), because the desktop needs VRAM too. The front stage should hold
+  every expert of its layers (with this model 512 per layer: 7,680 for 15 layers): on the test machine at 262K context,
+  450 MiB left it at 7,513 slots and chat decode at 84 tok/s; 300 MiB filled all 7,680 and brought it back to 98
+  ([report 0105](../.ai/reports/report-0105.md)). A longer context or wider speculative windows take more of the
+  card's VRAM.
 - **Speculative windows**: `--spec 5 --mtp-max-t 2` limits the model's own draft (MTP) to 2 tokens and lets drafts
   copied from earlier text (repeated code, tool calls) run to 5. Without `--mtp-max-t`, the engine sets the MTP cap to
   `--spec` and allows copied drafts 2 tokens more, so `--spec 2` alone equals `--spec 4 --mtp-max-t 2`. Each window

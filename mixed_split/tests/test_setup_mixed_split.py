@@ -48,8 +48,9 @@ class Base(unittest.TestCase):
     def tearDown(self):
         setup.MIXED_CHOICE, setup.MIXED_FRONT, setup.MIXED_LAYERS = self.saved
 
-    def pick(self, **kw):
-        with mock.patch.object(setup, "mixed_split_available", return_value=True):
+    def pick(self, display=True, **kw):
+        with mock.patch.object(setup, "mixed_split_available", return_value=True), \
+                mock.patch.object(setup, "gpu_drives_display", return_value=display):
             a = args(**kw)
             setup.mixed_split_pick(a, [NV], AMD)
             return a
@@ -206,8 +207,19 @@ class Config(Base):
         setup.mixed_split_config(cfg)
         self.assertEqual(cfg, production_cfg())
 
+    def test_a_front_card_without_a_display_gets_a_smaller_reserve(self):
+        self.pick(display=False)
+        cfg = production_cfg()
+        setup.mixed_split_config(cfg)
+        self.assertEqual(cfg["args"][-4:], ["--front-arg", "--vram-reserve-mib", "--front-arg", "300"])
+        self.pick(display=True)                                        # its desktop needs VRAM: the host's reserve
+        cfg = production_cfg()
+        setup.mixed_split_config(cfg)
+        self.assertNotIn("--front-arg", cfg["args"])
+
     def test_two_nvidia_cards_name_the_front_card(self):
-        with mock.patch.object(setup, "mixed_split_available", return_value=True):
+        with mock.patch.object(setup, "mixed_split_available", return_value=True), \
+                mock.patch.object(setup, "gpu_drives_display", return_value=True):
             setup.mixed_split_pick(args(), [{**NV, "index": 0, "vram_gb": 8.0}, {**NV, "index": 1}], AMD)
         cfg = production_cfg()
         setup.mixed_split_config(cfg)
