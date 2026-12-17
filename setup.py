@@ -5337,8 +5337,18 @@ def mixed_offer_line(found: list, amd_ok: list) -> str:
     cards = ([front] if front else []) + list(amd_ok)
     n = len(cards)
     words = {2: "both", 3: "all three", 4: "all four", 5: "all five", 6: "all six"}
-    return (f"  3) MixedGPU: {mixed_cards(cards)}, one model on {words.get(n, f'all {n}')}"
+    line = (f"  3) MixedGPU: {mixed_cards(cards)}, one model on {words.get(n, f'all {n}')}"
             "   (experimental - docs/MIXED_SPLIT.md)")
+    if len(amd_ok) > 1:                                # one AMD card of several: answer 4 (another one: --gpu N)
+        one = ([front] if front else []) + [amd_ok[0]]
+        line += (f"\n  4) MixedGPU: {mixed_cards(one)}, one model on both"
+                 "   (experimental; another AMD card: --gpu N)")
+    return line
+
+
+def mixed_answers(amd_ok: list) -> list:
+    """The answers of the first question when MixedGPU is offered: 4 only with two or more AMD cards."""
+    return ["1", "2", "3", "4"] if len(amd_ok) > 1 else ["1", "2", "3"]
 
 
 def mixed_split_off() -> None:
@@ -10008,10 +10018,12 @@ def main() -> int:
                                            [{**g, "vendor": "amd", "usable": True} for g in amd_ok], "nvidia")
         if bigger and not mixed_offer:                 # MIXED_SPLIT (this branch): answers 2 and 3 already name the AMD cards
             say("  " + bigger)
-        which = ask("Which cards?", ["1", "2", "3"] if mixed_offer else ["1", "2"],
+        which = ask("Which cards?", mixed_answers(amd_ok) if mixed_offer else ["1", "2"],
                     "3" if mixed_offer and mixed_split_installed() else "1", a.yes or a.check)
-        hip = which in ("2", "3")
-        if which == "3":
+        hip = which in ("2", "3", "4")
+        if which == "4" and a.gpu is None and not a.gpus:   # MIXED_SPLIT (this branch): NVIDIA + the first AMD card
+            a.gpu = amd_ok[0]["index"]
+        if which in ("3", "4"):
             mixed_split_pick(a, found, amd_ok)
         else:
             mixed_split_off()

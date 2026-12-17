@@ -97,16 +97,18 @@ ROCM_PATH=/opt/rocm/core-10.1 ./setup.sh --setup
 On the test machine ROCm 10.1 is in `/opt/rocm/core-10.1`, and `/opt/rocm` leads to the same files, so setup finds it
 either way.
 
-On a PC with NVIDIA and AMD cards, the first question offers a third answer:
+On a PC with NVIDIA and AMD cards, the first question offers MixedGPU as a third answer, and with two or more AMD
+cards also a fourth:
 
 ```text
   1) NVIDIA: ...
   2) AMD: ...
-  3) MixedGPU: NVIDIA GeForce RTX 4070 Ti SUPER (16 GB) + 2x AMD Radeon ... (32 GB), one model on all three   (experimental - docs/MIXED_SPLIT.md)
+  3) MixedGPU: <NVIDIA card> + 2x <AMD card>, one model on all three   (experimental - docs/MIXED_SPLIT.md)
+  4) MixedGPU: <NVIDIA card> + <AMD card>, one model on both   (experimental; another AMD card: --gpu N)
 Which cards? [1]:
 ```
 
-Answer `3`. Setup asks how many layers go on the NVIDIA card (15 on a 16 GB card, scaled by its VRAM), then continues
+Answer `3` for the NVIDIA card and every AMD card, `4` for the NVIDIA card and the first AMD card. Setup asks how many layers go on the NVIDIA card (15 on a 16 GB card, scaled by its VRAM), then continues
 with vanilla's questions: the model, the context, pictures, and so on. It compiles two engines from this checkout:
 
 - the HIP engine with the mixed split built in, into `engine/`, with llama.cpp's MMQ prompt kernels as in the tested
@@ -114,7 +116,19 @@ with vanilla's questions: the model, the context, pictures, and so on. It compil
 - the CUDA front-stage engine, into `engine-front/` (10 to 20 minutes, once).
 
 Without questions: `./setup.sh --setup --backend mixed_split --front-layers 15 --yes`, plus any of vanilla's options.
-To use one AMD card, even when more are installed, add `--gpu 0` (or `--gpus 0`), substituting its number from setup's list.
+
+**Choosing the AMD cards.** The NVIDIA card always runs the front stage; the options choose the AMD side. AMD cards are
+numbered as setup lists them ("Your AMD GPUs: GPU 0: ..."):
+
+```sh
+./setup.sh --setup --gpu 0        # the NVIDIA card + AMD card 0
+./setup.sh --setup --gpu 1        # the NVIDIA card + AMD card 1
+./setup.sh --setup --gpus 0,1     # the NVIDIA card + AMD cards 0 and 1 (what answer 3 takes with two AMD cards)
+```
+
+With one AMD card, setup writes `"gpu": 0` (one number) and no layer split, and `--pipeline-windows 0`; with two or
+more, a list, `"layer_split": "auto"` and `--pipeline-windows 2` (see Tuning). If the AMD cards sit in slots of
+different speed, take the faster one for a single card: the hand-off and expert loading go through its link.
 Already have the model? See the next section: setup downloads nothing it can find. Add `--vision no` for text only
 and `--no-start` to install without starting.
 
