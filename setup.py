@@ -5536,8 +5536,18 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         i += 1
     if "--mmap-experts" not in out and "--shared-expert-arena" not in out:
         out.append("--mmap-experts")                   # else the host and the front stage each load the experts into RAM
+    old_gpu = (old or {}).get("gpu")
+    old_n = len(old_gpu) if isinstance(old_gpu, list) else 1 if isinstance(old_gpu, int) else None
+    if "--pipeline-windows" in out and old_n is not None and old_n != n_amd and (old_n > 1) != (n_amd > 1):
+        j = out.index("--pipeline-windows")            # the cards changed across the rule: the earlier value no longer fits
+        del out[j:j + 2]
+        ok(f"MixedGPU: {n_amd} AMD card{'s' if n_amd > 1 else ''} now: --pipeline-windows set again for them")
     if "--pipeline-windows" not in out:
         out += ["--pipeline-windows", "2" if n_amd > 1 else "0"]
+    elif n_amd == 1 and out[out.index("--pipeline-windows") + 1] != "0":
+        warn("MixedGPU: --pipeline-windows " + out[out.index("--pipeline-windows") + 1] + " with one AMD card splits that "
+             "card in two and makes reading prompts much slower; --pipeline-windows 0 is the default for one AMD card "
+             "(docs/MIXED_SPLIT.md, Tuning)")
     out += ["--front-exe", str(front["exe"]), "--front-layers", str(front["layers"])]
     for x in front["args"]:
         out += ["--front-arg", str(x)]

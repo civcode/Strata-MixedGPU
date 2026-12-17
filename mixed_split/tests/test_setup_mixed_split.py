@@ -166,6 +166,22 @@ class Config(Base):
                 setup.mixed_split_config(cfg)
                 self.assertEqual(setup.flag_value(cfg["args"], "--pipeline-windows"), "2")
 
+    def test_card_count_across_the_rule_sets_pipeline_windows_again(self):
+        self.pick(gpus="0")
+        two = production_cfg()                                         # a two-AMD config with --pipeline-windows 2
+        self.assertEqual(setup.flag_value(two["args"], "--pipeline-windows"), "2")
+        cfg = {**production_cfg(), "gpu": 0}
+        setup.mixed_split_config(cfg, old=two)                         # rewritten for one AMD card
+        self.assertEqual(setup.flag_value(cfg["args"], "--pipeline-windows"), "0")
+        back = {**production_cfg(), "gpu": [0, 1]}
+        back["args"][back["args"].index("--pipeline-windows") + 1] = "0"
+        setup.mixed_split_config(back, old=cfg)                        # and back to two AMD cards
+        self.assertEqual(setup.flag_value(back["args"], "--pipeline-windows"), "2")
+        same = {**production_cfg(), "gpu": [0, 1]}
+        same["args"][same["args"].index("--pipeline-windows") + 1] = "0"
+        setup.mixed_split_config(same, old={**production_cfg(), "gpu": [0, 1]})   # same cards: the person's value stays
+        self.assertEqual(setup.flag_value(same["args"], "--pipeline-windows"), "0")
+
     def test_vanilla_config_untouched(self):
         setup.MIXED_CHOICE = None
         cfg = production_cfg()

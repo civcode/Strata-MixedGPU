@@ -90,7 +90,9 @@ explicitly). For the mixed split, setup builds as the tested `build-0093-*` was 
 `-DSTRATA_PORTABLE=OFF`), stamped `vision_portable` so a native helper is rebuilt. Before a download, an interactive mixed-split setup asks for the folder
 with the model files the person already has (used as `--gguf-dir`; Enter, `--yes` and `--check` download as vanilla). Setup writes `--pipeline-windows 2` for the mixed split with two or more AMD
 cards and `--pipeline-windows 0` with one (vanilla's rule: two stages overlap only with the drafter on the first card),
-unless the config sets it. For one AMD card, setup accepts `--gpu N` or `--gpus N` and lets the engine choose the local stages.
+unless the config sets it. When a rerun changes the number of AMD cards across that rule (one ↔ two or more), the earlier
+value is set again for the new cards; with one AMD card and a value other than 0 setup warns (2026-12-17: a 1+1 config
+with `--pipeline-windows 2` read 32K prompts at 1,753 tok/s, with 0 at 2,825). For one AMD card, setup accepts `--gpu N` or `--gpus N` and lets the engine choose the local stages.
 `tools/strata_bench.py` (vanilla) has one marked block: for a config with `--front-exe`, its report names the front stage's
 NVIDIA card and the config's AMD cards (amd-smi), and says "mixed split" in its title and settings line; it also adds a MixedGPU section (both engines' build
 options, the toolkits, the layout, pipeline and serial-decode lines of the server log) from `mixed_split/tools/mixed_info.py`. With `--url` and no `--config`, it reads the config of the local server behind that URL from the server process's
