@@ -12,6 +12,7 @@ Variants (`--only` picks some):
                                              auto:16384 (auto:N lends the chunk's buffers from the expert cache, a fixed
                                              N takes them from it for good)
   hip-1                                      the same AMD card alone (the 1-auto config without the front stage)
+  hip-2                                      the AMD cards of --two alone (vanilla's layer split, no front stage)
 
   python3 mixed_split/tools/chunk_sweep.py --two strata-iq3_xxs.json --out out/handoff-0102 [--rounds 3] [--dry-run]
 """
@@ -91,6 +92,9 @@ def variants(two: dict, one: dict | None) -> dict:
     hip = copy.deepcopy(one)
     hip["args"] = strip_front([str(x) for x in hip["args"]])
     v["hip-1"] = hip
+    hip2 = copy.deepcopy(two)                          # the AMD cards of --two alone: vanilla's layer split
+    hip2["args"] = strip_front([str(x) for x in hip2["args"]])
+    v["hip-2"] = hip2
     for c in v.values():
         c["args"] = [str(x) for x in c["args"]]
         msc.force_sdma_off(c.setdefault("env", {}))          # the first rule, in every variant
@@ -242,8 +246,9 @@ def main() -> int:
     ap.add_argument("--front-exe", help="the CUDA front-stage engine for the mixed variants (default: the source's)")
     ap.add_argument("--max-context", type=int, help="set --max-context in every variant (default: the source's)")
     ap.add_argument("--variant", action="append", default=[], metavar="NAME=BASE:FLAG VALUE[,FLAG VALUE]",
-                    help="an extra variant: BASE's config with these engine options set (front:FLAG sets the front "
-                         "stage's --front-arg FLAG --front-arg VALUE), e.g. 2-kvr0=2-auto:--kv-resident 0")
+                    help="an extra variant: BASE's config with these engine options set; front:FLAG VALUE sets the front "
+                         "stage's --front-arg FLAG --front-arg VALUE, env:NAME VALUE the config's env, del FLAG leaves an "
+                         "option out; e.g. 2-kvr0=2-auto:--kv-resident 0")
     ap.add_argument("--engine", action="append", default=[], metavar="NAME=HOST[,FRONT]",
                     help="a pair of engines; with several, every chosen variant runs on each (name@NAME)")
     ap.add_argument("--context", action="append", type=int, default=[], metavar="N",
@@ -260,8 +265,20 @@ def main() -> int:
             raise SystemExit(f"--variant {name}: unknown base {base}")
         c = copy.deepcopy(vs[base])
         for opt in [o.strip() for o in opts.split(",") if o.strip()]:
-            flag, value = opt.split(None, 1)
-            c["args"] = set_front_opt(c["args"], flag[6:], value) if flag.startswith("front:") else set_opt(c["args"], flag, value)
+            flag, value = (opt.split(None, 1) + [""])[:2]
+            if flag == "del":                          # del FLAG: the option and its value left out
+                if value in c["args"]:
+                    j = c["args"].index(value)
+                    del c["args"][j:j + 2]
+            elif flag.startswith("env:"):              # env:NAME VALUE: the config's "env"
+                c.setdefault("env", {})[flag[4:]] = value
+            elif flag.startswith("front:"):
+                c["args"] = set_front_opt(c["args"], flag[6:], value)
+            elif flag == "--front-exe":
+                c["args"] = set_opt(c["args"], flag, Path(value).resolve())
+            else:
+                c["args"] = set_opt(c["args"], flag, value)
+        msc.force_sdma_off(c.setdefault("env", {}))
         vs[name] = c
     for c in vs.values():
         if a.max_context:
