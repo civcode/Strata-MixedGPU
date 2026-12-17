@@ -159,14 +159,9 @@ def facts(run_dir: Path) -> dict | None:
     for size in ("4K", "16K", "32K"):
         out[f"prompt_{size}"] = ((p.get(size) or {}).get("prompt_tps") or {}).get("median")
     out["ttft_32K"] = ((p.get("32K") or {}).get("ttft_s") or {}).get("median")
-    reqs = list((res.get("chat") or {}).get("requests") or [])
-    for size in p.values():
-        reqs += size.get("requests") or []
-    for session in (res.get("agent") or {}).get("sessions") or []:
-        reqs += session
-    bad = [q for q in reqs if not q.get("ok")]
-    out["failed_requests"] = len(bad) + len(res.get("failures") or [])
-    out["failures"] = sorted({str(q.get("err"))[:200] for q in bad})
+    failures = res.get("failures") or []
+    out["failed_requests"] = len(failures)
+    out["failures"] = sorted({str(q.get("error"))[:200] for q in failures})
     return out
 
 
@@ -211,9 +206,9 @@ def main() -> int:
         if a.max_context:
             c["args"] = set_opt(c["args"], "--max-context", a.max_context)
         if a.host_exe:
-            c["exe"] = a.host_exe
+            c["exe"] = str(Path(a.host_exe).resolve())
         if a.front_exe and "--front-exe" in c["args"]:
-            c["args"] = set_opt(c["args"], "--front-exe", a.front_exe)
+            c["args"] = set_opt(c["args"], "--front-exe", Path(a.front_exe).resolve())
     if a.only:
         keep = [x.strip() for x in a.only.split(",")]
         unknown = [x for x in keep if x not in vs]
