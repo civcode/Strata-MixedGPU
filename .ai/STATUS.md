@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0107 open, 2026-12-17).
+Turn holder: **Chat AI** (report 0107 reviewed 2026-12-17; no open handoff).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -28,13 +28,27 @@ Turn holder: **Coding Agent** (handoff 0107 open, 2026-12-17).
   baseline (78 tok/s; config not recorded; the Human User's HIP-only config puts the drafter on the last card).
   `--front-layers 12`: prompt +2-4%, decode -2-5%; a CUDA front stage with MMQ (with or without MMQ_DIRECT): no gain.
   The trace marks chunk starts only, so per-stage durations stay unmeasured.
-- **Correction (2026-12-17):** reports 0102-0106 ran 262K with all of the K/V in VRAM: their source config was written
-  for a smaller context and `--max-context` raised it. Setup writes `--kv-resident 32768` there on this PC
-  (`kv_streaming_wanted`), as in the Human User's 5,497 run. Relative comparisons within one report stand; absolute
-  numbers are low, and the vanilla-vs-MixedGPU picture must be measured again with setup's configs.
-  `chunk_sweep.py` now refuses such variants (`--allow-resident-kv` to run them on purpose).
-- **Handoff 0107:** the MMQ hypothesis on 2x R9700 (MMQ build vs not, fused prompt experts on/off), with the
-  config as setup writes it, `h-ref` reproducing 5,497, and the calibration's `--adapt-*` on and off.
+- **Report 0107 (2x R9700, HIP-only, 262K, setup's `--kv-resident 32768`, MTP, three fresh starts):**
+  - **The drafter explains the 5,497:** the server's Auto picks DFlash2 on a layer split (vanilla's rule,
+    `strata_control/drafting.py`), as in the Human User's run (its engine info: `drafting: dflash2`, spec 8). The
+    first, unintended DFlash2 sweep read 32K at 5,507 (MMQ off) / 5,518 (MMQ on); with MTP the same engines read
+    4,583. DFlash2: about +20% prompt, but the Human User's agent decode was 78 against about 96 with MTP. Reports
+    0102-0106 ran MTP on both sides; the earlier "+37% agent decode, -20% prompt" compared MixedGPU's MTP with
+    vanilla's DFlash2.
+  - **MMQ on HIP (0.2.15):** building with MMQ changes nothing (`h-mmq` 4,583 vs `h-nommq` 4,583 at 32K, ranges
+    overlap); the prompt's experts run on Strata's fused int8 kernels either way. Turning those off is slower
+    (`STRATA_PF_FUSED=0`: 4,135 with MMQ built, 3,533 without; the kernels that ran then are unconfirmed). Within
+    0.2.15, Strata's own kernels are the faster path; the later releases' slowdown is not explained by this.
+  - **K/V residency:** with all of the K/V in VRAM each R9700 still holds all 12,288 expert slots; prompt about 2%
+    slower at 32K (4,489 vs 4,583), agent decode not measurably different. So 0102-0106's source config (no
+    `--kv-resident`) cost little; Chat AI's earlier claim that it explained the gap was wrong.
+  - `--adapt-*` (calibrated on the NVIDIA card alone): no measurable effect on 2x R9700.
+  - Stopped (safety) during optional profiling: the after-run process check matched the checking shell's own command
+    line; an independent check found nothing left. No kernel trace. The check should exclude its own process tree.
+- **Open:** does the mixed split run with DFlash2? A fair comparison needs the drafter named on both sides
+  (vanilla's Auto = DFlash2; MixedGPU so far MTP).
+- `chunk_sweep.py` refuses 64K+ variants without `--kv-resident` (`--allow-resident-kv` to run them); `exe: PATH`
+  per variant. `tools/strata_bench.py --long SIZES` (64k,128k,256k; the whole context = the largest prompt that fits).
 - **Next (Human User, 2026-12-17):** (1) an R9700 limited to 16 GB (`--vram-reserve-mib` ~16,900) alone vs with the
   NVIDIA card: the case where the extra VRAM should matter; (2) one synthetic agent session
   (`agent_session.py --context 131072 --compactions 1`) to measure its duration before a MixedGPU-vs-vanilla comparison
