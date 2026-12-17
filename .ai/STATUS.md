@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0103 reviewed 2026-12-17; no open handoff).
+Turn holder: **Coding Agent, handoff 0104** (the 2-AMD chat decode drop of report 0103; Tier 2).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -16,8 +16,8 @@ Turn holder: **Chat AI** (report 0103 reviewed 2026-12-17; no open handoff).
   Fixed (`pf_snapshot_due` for one AMD card, built and checked in 0103). With lent 8K chunks (`auto:8192`, setup's
   1+1 default since 0103) 1+1 reads 32K prompts at 3,527 tok/s (bare `auto` 2,763; same-session HIP-only 3,085),
   decode unchanged.
-- **Open:** 0103's `2-auto` chat decode 82.5 against 97 in 0102 (other build, 262K context): A/B the release engines
-  against a build of this commit on the same config before a preview 2.
+- **Open (0104):** 0103's `2-auto` chat decode 82.5 against 97 in 0102: engine build x context x the fix, before a
+  preview 2.
 - **Setup since the release:** one-AMD default `--pipeline-windows 0` set again when the AMD card count changes;
   answer 4 (NVIDIA + one AMD card); the benchmark report's layout summary and PCIe links.
 - **Two agents on one slot (`parallel: 1`):** non-finite logits after conversation switches; the restore path is the

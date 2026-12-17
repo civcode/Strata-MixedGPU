@@ -159,6 +159,14 @@ def facts(run_dir: Path) -> dict | None:
     for size in ("4K", "16K", "32K"):
         out[f"prompt_{size}"] = ((p.get(size) or {}).get("prompt_tps") or {}).get("median")
     out["ttft_32K"] = ((p.get("32K") or {}).get("ttft_s") or {}).get("median")
+    chat = (res.get("chat") or {}).get("requests") or []
+    off, acc = sum(q.get("drafts_offered") or 0 for q in chat), sum(q.get("drafts_accepted") or 0 for q in chat)
+    out["chat_accept_pct"] = round(100.0 * acc / off, 1) if off else None
+    ei = m.get("engine_info") or {}
+    out["expert_slots_host"] = ei.get("expert_slots")
+    out["vram_free_mib"] = ei.get("vram_free_mib")
+    out["cache_slots"] = [int(x.replace(",", "")) for ln in m.get("mixedgpu_section") or []
+                          for x in re.findall(r"expert cache ([\d,]+) slots", ln)]
     failures = res.get("failures") or []
     out["failed_requests"] = len(failures)
     out["failures"] = sorted({str(q.get("error"))[:200] for q in failures})
@@ -166,6 +174,32 @@ def facts(run_dir: Path) -> dict | None:
 
 
 COLS = ("prompt_4K", "prompt_16K", "prompt_32K", "ttft_32K", "chat_decode", "agent_decode")
+
+
+def log_hit_rates(log: Path) -> list:
+    try:
+        text = log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    return [float(x) for x in re.findall(r"decode expert cache hit rate: ([\d.]+)%", text)]
+
+
+def diagnostics(rows: dict, logs: dict) -> str:
+    """Why a decode speed differs: the chat drafts accepted, each card's expert cache, the host's free VRAM after
+    loading, and the decode cache hit rate of the variant's server log (all its runs)."""
+    md = ["| Variant | Chat drafts accepted % | Expert cache slots per card | Host free VRAM MiB | Decode cache hit % "
+          "(median, lowest) |", "|---|---:|---|---:|---:|"]
+    for v, runs in rows.items():
+        ok = [r for r in runs if r]
+        acc = [r["chat_accept_pct"] for r in ok if r.get("chat_accept_pct") is not None]
+        slots = sorted({tuple(r.get("cache_slots") or []) for r in ok})
+        free = sorted({r.get("vram_free_mib") for r in ok if r.get("vram_free_mib") is not None})
+        hits = log_hit_rates(logs[v]) if v in logs else []
+        md.append(f"| {v} | {statistics.median(acc) if acc else '-'} | "
+                  f"{'; '.join(', '.join(f'{x:,}' for x in t) for t in slots if t) or '-'} | "
+                  f"{', '.join(str(x) for x in free) or '-'} | "
+                  f"{f'{statistics.median(hits):.1f}, {min(hits):.1f}' if hits else '-'} |")
+    return "\n".join(md)
 
 
 def summarise(rows: dict) -> tuple[dict, str]:
@@ -197,6 +231,10 @@ def main() -> int:
     ap.add_argument("--host-exe", help="the HIP engine for every variant (default: the source's \"exe\")")
     ap.add_argument("--front-exe", help="the CUDA front-stage engine for the mixed variants (default: the source's)")
     ap.add_argument("--max-context", type=int, help="set --max-context in every variant (default: the source's)")
+    ap.add_argument("--engine", action="append", default=[], metavar="NAME=HOST[,FRONT]",
+                    help="a pair of engines; with several, every chosen variant runs on each (name@NAME)")
+    ap.add_argument("--context", action="append", type=int, default=[], metavar="N",
+                    help="a --max-context; with several, every chosen variant runs at each (name@Nk)")
     ap.add_argument("--dry-run", action="store_true", help="write the variants' configs and print the plan; no runs")
     a = ap.parse_args()
     two = json.loads(a.two.read_text(encoding="utf-8-sig"))
@@ -215,6 +253,22 @@ def main() -> int:
         if unknown:
             raise SystemExit(f"unknown variants: {', '.join(unknown)} (known: {', '.join(vs)})")
         vs = {k: vs[k] for k in keep}
+    if a.engine or a.context:                          # the matrix: engines x contexts, every one in every round
+        engines = [(e.split("=", 1)[0], *(e.split("=", 1)[1].split(",") + [None])[:2]) for e in a.engine] or [(None, None, None)]
+        contexts = a.context or [None]
+        grid = {}
+        for name, c in vs.items():
+            for ename, host, front in engines:
+                for ctx in contexts:
+                    d = copy.deepcopy(c)
+                    if host:
+                        d["exe"] = str(Path(host).resolve())
+                    if front and "--front-exe" in d["args"]:
+                        d["args"] = set_opt(d["args"], "--front-exe", Path(front).resolve())
+                    if ctx:
+                        d["args"] = set_opt(d["args"], "--max-context", ctx)
+                    grid[name + (f"@{ename}" if ename else "") + (f"@{ctx // 1024}k" if ctx else "")] = d
+        vs = grid
     cdir = a.out / "configs"
     cdir.mkdir(parents=True, exist_ok=True)
     paths = {}
@@ -249,6 +303,7 @@ def main() -> int:
             failed.add(v)
         rows[v].append(f)
     summ, md = summarise(rows)
+    md += "\n\n" + diagnostics(rows, {v: Path(vs[v]["log"]) for v in vs})
     (a.out / "summary.json").write_text(json.dumps({"rounds": a.rounds, "failed": sorted(failed), "variants": summ},
                                                    indent=1), encoding="utf-8")
     (a.out / "summary.md").write_text(md + "\n", encoding="utf-8")
