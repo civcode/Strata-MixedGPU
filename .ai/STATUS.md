@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0113 open, 2026-12-17; 0111 and 0112 closed).
+Turn holder: **Coding Agent** (handoff 0114 open, 2026-12-17).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -65,7 +65,7 @@ Turn holder: **Coding Agent** (handoff 0113 open, 2026-12-17; 0111 and 0112 clos
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
 - **Handoffs 0111-0112** (closed): the SDMA test's first tries; 0112's first round: 120 of 120 switches restored at
-  150-220K, SDMA off, no symptoms. **Handoff 0113:** the set as one detached process (`park_rounds.py`). Earlier: does the current code still need `HSA_ENABLE_SDMA=0`? `park_stress.py`, a control and three
+  150-220K, SDMA off, no symptoms. **Handoff 0114** (0113 again; 0113 stopped on PROJECT's no-`nohup` rule, now with an exception): the set as one detached process (`park_rounds.py`). Earlier: does the current code still need `HSA_ENABLE_SDMA=0`? `park_stress.py`, a control and three
   SDMA-on rounds (one-time exception in `.ai/PROJECT.md`). Earlier: the five benchmarks with 0109's configs. Earlier: publishable benchmarks of five card combinations with setup's configs, all MTP, `bench.sh --runs 5
   --long 64k,128k`; the first runs of the MixedGPU HIP engine without MMQ (setup since `cfcbe1303`).
 - **Open:** does the mixed split run with DFlash2? A fair comparison needs the drafter named on both sides

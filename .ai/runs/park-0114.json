@@ -1,0 +1,59 @@
+{
+ "common": [
+  "--config",
+  "out/handoff-0109/configs/4070-ti-super+2xr9700-gpu0.json",
+  "--checkout",
+  "out/handoff-0109/mixed",
+  "--switches",
+  "5000",
+  "--max-min",
+  "60",
+  "--leave-gib",
+  "3",
+  "--cache-min-free-mib",
+  "1024"
+ ],
+ "rounds": [
+  {
+   "name": "sdma-off-1",
+   "args": [
+    "--sdma",
+    "off"
+   ]
+  },
+  {
+   "name": "sdma-on-1",
+   "args": [
+    "--sdma",
+    "on",
+    "--override",
+    "can we recreate the exact circumstances but with our current code and try if it works now without export HSA_ENABLE_SDMA=0 / make it three rounds / lets create a clean new handoff with a new number"
+   ]
+  },
+  {
+   "name": "sdma-on-2",
+   "args": [
+    "--sdma",
+    "on",
+    "--override",
+    "can we recreate the exact circumstances but with our current code and try if it works now without export HSA_ENABLE_SDMA=0 / make it three rounds / lets create a clean new handoff with a new number"
+   ]
+  },
+  {
+   "name": "sdma-on-3",
+   "args": [
+    "--sdma",
+    "on",
+    "--override",
+    "can we recreate the exact circumstances but with our current code and try if it works now without export HSA_ENABLE_SDMA=0 / make it three rounds / lets create a clean new handoff with a new number"
+   ]
+  },
+  {
+   "name": "sdma-off-2",
+   "args": [
+    "--sdma",
+    "off"
+   ]
+  }
+ ]
+}

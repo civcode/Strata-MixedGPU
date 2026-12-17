@@ -2,7 +2,8 @@
 
 Read this file at the start of every turn. The collaboration protocol is `.ai/WORKFLOW.md` (version 1.6).
 
-> **FIRST RULE — `HSA_ENABLE_SDMA=0` in EVERY run, no exceptions.** SDMA has a known bug in the AMD driver. Every
+> **FIRST RULE — `HSA_ENABLE_SDMA=0` in EVERY run.** The only exception is the one the Human User recorded below
+> ("Exception to the first rule"). SDMA has a known bug in the AMD driver. Every
 > process that touches a GPU runs with `HSA_ENABLE_SDMA=0`: servers, engines, the front stage, vision helpers, test
 > binaries and CTest (`mixed_split/tools/ctest_sdma_off.sh`), probes and one-off scripts. Every run config's `"env"`
 > has `"HSA_ENABLE_SDMA": "0"`; setup writes it, `check_launch.py` refuses a config without it, and the tools refuse
@@ -48,7 +49,7 @@ link of the NVIDIA card, ROCm's `core-X.Y` folder) are test points, not design a
 
 | What | Where |
 | --- | --- |
-| Base | vanilla 0.2.15, `c77572806996349b49995e4f98d41b5294d36a21`. Later releases are slower on the AMD cards; the Human User attributes it to the replacement of llama.cpp's MMQ prompt kernels by Strata's own (2026-12-17). Moving up is the next milestone |
+| Base | vanilla 0.2.15, `c77572806996349b49995e4f98d41b5294d36a21`. 0.2.16 read prompts 15-20% slower on 2x R9700 (report 0084), so the branch stayed on 0.2.15. The cause is not known: MMQ is not it (report 0107: on 0.2.15 the MMQ build reads prompts at the same speed; the fused int8 kernels run either way). Moving up is the next milestone |
 | Working branch | `main` (until the preview is published: `release/mixed-split-preview`) |
 | Full development history | the Human User's private repository; not pushed from here |
 | Design and differences | `.ai/SEAM.md`, `.ai/DIVERGENCE.md`, `.ai/HARDENING.md`; RC criteria `.ai/RC.md` |
@@ -76,8 +77,8 @@ An explicit instruction of the Human User in the agent's session overrides this 
 line, which rule the instruction overrides and what the risk is, then does it without asking again, and quotes the
 instruction in its report. Chat AI then brings lasting changes into this file.
 
-**Exception to the first rule (the Human User, 2026-12-17), handoffs 0111 to 0113 only:** the three
-`mixed_split/tools/park_stress.py --sdma on` rounds of each (in 0113: `.ai/runs/park-0113.json`) run with `HSA_ENABLE_SDMA=1`, to find out whether the current code
+**Exception to the first rule (the Human User, 2026-12-17), handoffs 0111 to 0114 only:** the three
+`mixed_split/tools/park_stress.py --sdma on` rounds of each (in 0113 and 0114: `.ai/runs/park-011N.json`) run with `HSA_ENABLE_SDMA=1`, to find out whether the current code
 still needs it ("can we recreate the exact circumstances but with our current code and try if it works now without
 export HSA_ENABLE_SDMA=0"; "make it three rounds"). Nothing else changes: every other process keeps
 `HSA_ENABLE_SDMA=0`, and the tools keep refusing another value.
@@ -134,7 +135,11 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   run configs go through `bench_set.py`**: it puts `HSA_ENABLE_SDMA=0` and the MTP into each config copy itself.
 - **Processes:** start servers and engines only through the tools in `mixed_split/tools/` or a script that calls
   `mixed_split_common.reset_ignored_signals()` first (a background shell job inherits SIGINT ignored). Never `&` or
-  `nohup`. Stop them with `stop_cooperatively` (SIGINT and the drain, then SIGTERM); never SIGKILL, never a killing
-  `subprocess` timeout. Run each GPU job in the foreground; afterwards `pgrep -af 'strata|server.py'` shows nothing
+  `nohup`, with one exception: `mixed_split/tools/park_rounds.py` is started detached (`setsid nohup ... &`) so that
+  no command timeout can end its rounds (report 0112); it installs its own SIGINT handler, resets inherited ignored
+  signals for what it starts, and stops its rounds cooperatively on SIGINT. Stop processes with `stop_cooperatively`
+  (SIGINT and the drain, then SIGTERM); never SIGKILL, never a killing `subprocess` timeout, and never let an agent's
+  command timeout end a GPU process: a GPU job that may outlast it goes through `park_rounds.py`. Otherwise run each
+  GPU job in the foreground; afterwards `pgrep -af 'strata|server.py'` shows nothing
   of it. If something survives SIGINT and SIGTERM, start nothing more and report it.
 - Do not dispatch, enable or add GitHub Actions.
