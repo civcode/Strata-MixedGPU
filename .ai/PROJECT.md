@@ -48,7 +48,7 @@ link of the NVIDIA card, ROCm's `core-X.Y` folder) are test points, not design a
 
 | What | Where |
 | --- | --- |
-| Base | vanilla 0.2.15, `c77572806996349b49995e4f98d41b5294d36a21`. Later releases are slower on the AMD cards (cause unknown); moving up is the next milestone |
+| Base | vanilla 0.2.15, `c77572806996349b49995e4f98d41b5294d36a21`. Later releases are slower on the AMD cards; the Human User attributes it to the replacement of llama.cpp's MMQ prompt kernels by Strata's own (2026-12-17). Moving up is the next milestone |
 | Working branch | `main` (until the preview is published: `release/mixed-split-preview`) |
 | Full development history | the Human User's private repository; not pushed from here |
 | Design and differences | `.ai/SEAM.md`, `.ai/DIVERGENCE.md`, `.ai/HARDENING.md`; RC criteria `.ai/RC.md` |

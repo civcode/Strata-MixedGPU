@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent, handoff 0106** (prompt speed of NVIDIA + 2x R9700, vanilla 2x R9700 baselines; Tier 2).
+Turn holder: **Chat AI** (report 0106 reviewed 2026-12-17; no open handoff).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -21,9 +21,17 @@ Turn holder: **Coding Agent, handoff 0106** (prompt speed of NVIDIA + 2x R9700, 
   regression of this branch. Report 0105: the cause is the front stage's expert cache (7,513 of its 7,680 experts at
   262K with a 450 MiB reserve); a 300 MiB reserve fills it and brings chat decode back (98). Setup now writes 300 on
   an NVIDIA card without a display. (0105's handoff assumed `--kv-resident 32768` in the source config; it had none.)
-- **Next candidate:** prompt reading with NVIDIA + 2x R9700 is ~20% below the two R9700s alone; likely the 4070 is the
-  slowest stage plus pipeline fill: `STRATA_TRACE=1` per-stage timings, `--front-layers 10/12` with `auto`, a CUDA
-  front build with MMQ; and a best-settings vanilla 2x R9700 baseline (drafter on the first card, pipelined windows).
+- **Report 0106 (same session, same HIP engine, 262K, front reserve 300):** NVIDIA + 2x R9700 against the two
+  R9700s at vanilla's own default (`v-auto`: pipelined, drafter on the first card): chat decode 99.5 vs 92.3 (+8%),
+  agent decode 103.4 vs 95.5 (ranges overlap with `v-serial`'s 103.8: no measurable gain), prompt 4K/16K/32K
+  2,535/3,867/4,282 vs 2,734/3,937/4,474 (-7/-2/-4%). The earlier "+37% agent decode, -20% prompt" came from a weaker
+  baseline (78 tok/s; config not recorded; the Human User's HIP-only config puts the drafter on the last card).
+  `--front-layers 12`: prompt +2-4%, decode -2-5%; a CUDA front stage with MMQ (with or without MMQ_DIRECT): no gain.
+  The trace marks chunk starts only, so per-stage durations stay unmeasured.
+- **Next (Human User, 2026-12-17):** (1) an R9700 limited to 16 GB (`--vram-reserve-mib` ~16,900) alone vs with the
+  NVIDIA card: the case where the extra VRAM should matter; (2) one synthetic agent session
+  (`agent_session.py --context 131072 --compactions 1`) to measure its duration before a MixedGPU-vs-vanilla comparison
+  on long contexts; (3) a preview 2 with the checkpoint fix, `auto:8192` for one AMD card and the 300 MiB front reserve.
 - **Preview 2 candidate:** the checkpoint fix (prompts longer than one chunk on one AMD card) and `auto:8192`.
 - **Setup since the release:** one-AMD default `--pipeline-windows 0` set again when the AMD card count changes;
   answer 4 (NVIDIA + one AMD card); the benchmark report's layout summary and PCIe links.
