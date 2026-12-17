@@ -5554,6 +5554,11 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         ok(f"MixedGPU: {n_amd} AMD card{'s' if n_amd > 1 else ''} now: --pipeline-windows set again for them")
     if "--pipeline-windows" not in out:
         out += ["--pipeline-windows", "2" if n_amd > 1 else "0"]
+    if n_amd == 1 and "--prefill" in out and out[out.index("--prefill") + 1] == "auto":
+        # one AMD card: prompt chunks of at most 8192, lent from the expert cache, so the NVIDIA and the AMD card read
+        # different chunks at the same time (report 0103: 32K prompt 3,527 against 2,763 tok/s with a bare auto, which
+        # reads up to 32K at once on gfx12; decode unchanged).  Another value the person set stays
+        out[out.index("--prefill") + 1] = "auto:8192"
     elif n_amd == 1 and out[out.index("--pipeline-windows") + 1] != "0":
         warn("MixedGPU: --pipeline-windows " + out[out.index("--pipeline-windows") + 1] + " with one AMD card splits that "
              "card in two and makes reading prompts much slower; --pipeline-windows 0 is the default for one AMD card "

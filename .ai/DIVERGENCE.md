@@ -104,7 +104,8 @@ PRODUCT_VERSION) next to the engine's number, instead of vanilla's "project 0.1.
 layers, each card's expert cache, the hand-off memory, the decode mode) instead of quoting log lines, where the HIP
 process calls its own AMD cards CUDA0, CUDA1. An AMD card's PCIe link is reported as found, with what the slot could
 do when that is more (2026-12-17: the second R9700 of the test machine trained down to gen4 x8). Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
-results as on vanilla.
+results as on vanilla. With one AMD card setup also writes `--prefill auto:8192` in place of a bare `auto` (report 0103); another
+value stays.
 
 ## Refused in mixed mode (the engine says so at start)
 

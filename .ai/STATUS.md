@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent, handoff 0103** (checkpoint fix for one AMD card, lent prompt chunks; Tier 2).
+Turn holder: **Chat AI** (report 0103 reviewed 2026-12-17; no open handoff).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -11,10 +11,13 @@ Turn holder: **Coding Agent, handoff 0103** (checkpoint fix for one AMD card, le
   5,497 tok/s, agent decode 78; NVIDIA + 2x R9700 4,333 / 107; NVIDIA + 1 R9700 with `--pipeline-windows 0`
   2,825 / 103 (with 2: 1,753); one R9700 3,490 / 96. The second R9700's slot runs at PCIe gen4 x8 (trained down from
   gen5; no AER errors); the Human User investigates.
-- **Report 0102 (64K context):** 1+2 reads prompts fastest with `auto` (8,192 rows; 32K 4,329 tok/s); larger chunks
-  are slower (32K chunks: 2,860), so the chunks pipeline across the cards. 1+1: 8K chunks read 16K prompts at 3,468
-  against 2,848 with `auto` (one 32K chunk), but fixed chunks cost decode and fail every prompt longer than one chunk:
-  the front stage reads ahead past a checkpoint. Fix in 0103 (unbuilt): `pf_snapshot_due` for one AMD card.
+- **Reports 0102-0103:** 1+2 reads prompts fastest with `auto` (8K chunks); larger chunks are slower. 1+1 had a
+  bug in the release: a prompt longer than one chunk failed at its first checkpoint (the front stage read ahead).
+  Fixed (`pf_snapshot_due` for one AMD card, built and checked in 0103). With lent 8K chunks (`auto:8192`, setup's
+  1+1 default since 0103) 1+1 reads 32K prompts at 3,527 tok/s (bare `auto` 2,763; same-session HIP-only 3,085),
+  decode unchanged.
+- **Open:** 0103's `2-auto` chat decode 82.5 against 97 in 0102 (other build, 262K context): A/B the release engines
+  against a build of this commit on the same config before a preview 2.
 - **Setup since the release:** one-AMD default `--pipeline-windows 0` set again when the AMD card count changes;
   answer 4 (NVIDIA + one AMD card); the benchmark report's layout summary and PCIe links.
 - **Two agents on one slot (`parallel: 1`):** non-finite logits after conversation switches; the restore path is the

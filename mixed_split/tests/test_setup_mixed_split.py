@@ -166,6 +166,24 @@ class Config(Base):
                 setup.mixed_split_config(cfg)
                 self.assertEqual(setup.flag_value(cfg["args"], "--pipeline-windows"), "2")
 
+    def test_one_amd_card_reads_prompts_in_lent_8k_chunks(self):
+        self.pick(gpus="0")
+        cfg = {**production_cfg(), "gpu": 0}
+        if "--prefill" not in cfg["args"]:
+            cfg["args"] += ["--prefill", "auto"]
+        cfg["args"][cfg["args"].index("--prefill") + 1] = "auto"
+        setup.mixed_split_config(cfg)
+        self.assertEqual(setup.flag_value(cfg["args"], "--prefill"), "auto:8192")
+        cfg["args"][cfg["args"].index("--prefill") + 1] = "16384"      # the person's own value stays
+        setup.mixed_split_config(cfg)
+        self.assertEqual(setup.flag_value(cfg["args"], "--prefill"), "16384")
+        two = {**production_cfg(), "gpu": [0, 1]}                       # two AMD cards: auto stays (report 0102)
+        if "--prefill" not in two["args"]:
+            two["args"] += ["--prefill", "auto"]
+        two["args"][two["args"].index("--prefill") + 1] = "auto"
+        setup.mixed_split_config(two)
+        self.assertEqual(setup.flag_value(two["args"], "--prefill"), "auto")
+
     def test_card_count_across_the_rule_sets_pipeline_windows_again(self):
         self.pick(gpus="0")
         two = production_cfg()                                         # a two-AMD config with --pipeline-windows 2

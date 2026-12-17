@@ -305,6 +305,12 @@ options when it runs again.
   copied from earlier text (repeated code, tool calls) run to 5. Without `--mtp-max-t`, the engine sets the MTP cap to
   `--spec` and allows copied drafts 2 tokens more, so `--spec 2` alone equals `--spec 4 --mtp-max-t 2`. Each window
   width costs the front stage a little VRAM; watch its expert-cache line when you go wider.
+- **Prompt chunks** (`--prefill`): the NVIDIA and the AMD cards read different chunks of a long prompt at the same
+  time, so a prompt read as one large chunk leaves one side waiting. `auto` picks the largest chunk every card can
+  lend memory for; `auto:N` caps it at N; a fixed `N` takes the buffers from the expert cache for good, which costs
+  decode. Setup writes `auto` for two or more AMD cards (8K chunks on the test machine; larger chunks were slower) and
+  `auto:8192` for one AMD card: on the tested RTX 4070 Ti SUPER + R9700, 32K prompts read at 3,527 instead of
+  2,763 tok/s with a bare `auto`, decode unchanged ([report 0103](../.ai/reports/report-0103.md)).
 - `--pipeline-windows 2` lets NVIDIA work on the next decode window while AMD verifies the current one. Setup turns it
   on with two or more AMD cards. **Experimental on one AMD card** (setup writes `0` there): it costs a second set of
   window buffers and splits the AMD expert cache in two, which can mean smaller prompt chunks and slower prompt
