@@ -24,6 +24,19 @@ def cfg(extra=()):
             "args": ["--native", "/m.gguf", "--front-exe", "/f/strata", "--front-layers", "15", *extra]}
 
 
+class HipOnlyCards(unittest.TestCase):
+    def test_a_hip_config_names_its_own_amd_cards(self):
+        with mock.patch.object(sb, "amd_cards_local", return_value=AMD):
+            self.assertEqual(sb.hip_cards_machine({"backend": "hip", "gpu": [0, 1], "args": []})["names"],
+                             [AMD[0]["name"], AMD[1]["name"]])
+            self.assertEqual(sb.hip_cards_machine({"backend": "hip", "gpu": 0, "args": []})["names"], [AMD[0]["name"]])
+
+    def test_cuda_and_mixed_configs_are_left_to_their_own_detection(self):
+        with mock.patch.object(sb, "amd_cards_local", return_value=AMD):
+            self.assertIsNone(sb.hip_cards_machine({"backend": "cuda", "gpu": 0, "args": []}))
+            self.assertIsNone(sb.hip_cards_machine(cfg()))
+
+
 class DrafterLine(unittest.TestCase):
     def test_named_the_way_people_know_it(self):
         self.assertEqual(sb.mixed_split_drafter_line({"drafting": "mtp"}), "MTP draft layer")
