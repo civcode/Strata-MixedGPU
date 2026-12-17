@@ -301,12 +301,66 @@ def bench_section(cfg: dict) -> list[str]:
     lg = info.get("server_log")
     if lg:
         L.append(f"- serial-decode notices: {lg['serial_decode_notices'] or 'none'}")
-        keep = [ln for ln in lg["key_lines"] if re.search(r"(?i)front stage started|layer split: |two verifiers|"
-                                                          r"expert cache \d+ slots|shared hand-off|decodes serially|"
-                                                          r"pipeline-windows .* is off|one host GPU", ln)]
-        if keep:
-            L += ["", "```text", *keep[-20:], "```"]
+        summary = layout_summary(lg["key_lines"], cfg, info)
+        if summary:
+            L += ["", "```text", *summary, "```",
+                  "", "From the server log of this start; the full lines are in `engine-log-excerpt.txt`."]
     return L + [""]
+
+
+def layout_summary(lines: list[str], cfg: dict, info: dict) -> list[str]:
+    """Which card runs which layers, each card's expert cache, the hand-off memory and the decode mode, from the newest
+    start's log lines.  The HIP process's log calls its own cards CUDA0, CUDA1, ... (Strata's HIP build reuses the CUDA
+    code); here they are named as AMD cards."""
+    def card(kind: str, i: int) -> str:
+        cards = (info.get("gpus") or {}).get(kind) or []
+        if kind == "amd":
+            sel = cfg.get("gpu")
+            sel = sel if isinstance(sel, list) else [sel] if isinstance(sel, int) else list(range(len(cards)))
+            i = sel[i] if i < len(sel) else i
+        name = cards[i]["name"] if i < len(cards) and cards[i].get("name") else ("NVIDIA card" if kind == "nvidia" else "AMD card")
+        return name.replace("NVIDIA GeForce ", "").replace("AMD Radeon ", "Radeon ")
+    caches = [(int(m.group(1)), m.group(2)) for m in (re.search(r"expert cache (\d+) slots, ([\d.]+) GiB of VRAM", ln) for ln in lines) if m]
+    front = re.search(r"front stage started .*?: layers (\d+)-(\d+) there", "\n".join(lines))
+    if not front or not caches:
+        return []
+    fa, fb = int(front.group(1)), int(front.group(2))
+    later = {int(m.group(1)): (m.group(2), int(m.group(3)), m.group(4)) for m in
+             (re.search(r"layer split: CUDA(\d+) runs layers (\d+-\d+), expert cache (\d+) slots \(([\d.]+) GiB\)", ln) for ln in lines) if m}
+    first = {int(m.group(1)): m.group(2) for m in (re.search(r"layer split: CUDA(\d+) runs layers (\d+-\d+)$", ln) for ln in lines) if m}
+    head = re.search(r"session \[\d+, (\d+)\) and the head", "\n".join(lines))
+    n_layers = int(head.group(1)) if head else None
+    nv_idx = 0
+    fargs = [str(x) for x in cfg.get("args") or []]
+    for i, x in enumerate(fargs[:-2]):
+        if x == "--front-arg" and fargs[i + 1] == "--gpu" and fargs[i + 2] == "--front-arg" and i + 3 < len(fargs):
+            nv_idx = int(fargs[i + 3]) if fargs[i + 3].isdigit() else 0
+    rows = [(f"layers {fa}-{fb}", f"{card('nvidia', nv_idx)} (CUDA front stage)", caches[0])]
+    host_cache = caches[1] if len(caches) > 1 else None
+    if later or first:                                          # the AMD cards share the rest (vanilla's layer split)
+        for i in sorted({*first, *later}):
+            if i in later:
+                rng, slots, gib = later[i]
+                rows.append((f"layers {rng}", f"{card('amd', i)} #{i + 1} (HIP)", (slots, gib)))
+            else:
+                rows.append((f"layers {first[i]}", f"{card('amd', i)} #{i + 1} (HIP)", host_cache))
+    else:                                                       # one AMD card holds the rest
+        rows.append((f"layers {fb + 1}-{(n_layers - 1) if n_layers else 'end'}", f"{card('amd', 0)} (HIP)", host_cache))
+    rows[-1] = (rows[-1][0], rows[-1][1] + " + output head", rows[-1][2])
+    w1, w2 = max(len(r[0]) for r in rows), max(len(r[1]) for r in rows)
+    out = []
+    for n, (lay, who, cache) in enumerate(rows):
+        c = f"expert cache {cache[0]:,} slots ({float(cache[1]):.1f} GiB)" if cache else "expert cache: not in the log"
+        out.append(f"{'Layout:' if n == 0 else '':<10}{lay:<{w1}}  {who:<{w2}}  {c}")
+    hand = re.search(r"shared hand-off memory ([\d.]+ MiB) \((\d+) window rows, (\d+) prompt rows\)", "\n".join(lines))
+    if hand:
+        out.append(f"{'Hand-off:':<10}{hand.group(1)} shared memory ({hand.group(2)} window rows, {int(hand.group(3)):,} prompt rows)")
+    pw = (info.get("config") or {}).get("options", {}).get("--pipeline-windows")
+    pipelined = any("two verifiers per stage" in ln for ln in lines) or str(pw) not in ("None", "0", "")
+    serial = sum(1 for ln in lines if "decodes serially" in ln)
+    out.append(f"{'Decode:':<10}" + (f"pipelined windows (--pipeline-windows {pw})" if pipelined else "serial windows (--pipeline-windows 0)")
+               + (f"; requests with repetition penalties decode serially ({serial} notice{'s' if serial != 1 else ''})" if pipelined and serial else ""))
+    return out
 
 
 def main() -> int:

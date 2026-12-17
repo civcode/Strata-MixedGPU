@@ -96,7 +96,10 @@ NVIDIA card and the config's AMD cards (amd-smi), and says "mixed split" in its 
 options, the toolkits, the layout, pipeline and serial-decode lines of the server log) from `mixed_split/tools/mixed_info.py`. With `--url` and no `--config`, it reads the config of the local server behind that URL from the server process's
 command line (`/proc`), when that config is a mixed split; without it the report fell back to vanilla's one-make card
 list (found 2026-12-14). Its version line names the fork's commit and the Strata release it is built on (`strata_cli`'s
-PRODUCT_VERSION) next to the engine's number, instead of vanilla's "project 0.1.x". Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
+PRODUCT_VERSION) next to the engine's number, instead of vanilla's "project 0.1.x". The report's MixedGPU section summarises the layout (which card runs which
+layers, each card's expert cache, the hand-off memory, the decode mode) instead of quoting log lines, where the HIP
+process calls its own AMD cards CUDA0, CUDA1. An AMD card's PCIe link is reported as found, with what the slot could
+do when that is more (2026-12-17: the second R9700 of the test machine trained down to gen4 x8). Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
 results as on vanilla.
 
 ## Refused in mixed mode (the engine says so at start)

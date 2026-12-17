@@ -50,20 +50,25 @@ class MixedMachine(unittest.TestCase):
 
     def test_amd_slot_link_is_the_narrowest_on_the_way_to_the_cpu(self):
         import tempfile
-        with tempfile.TemporaryDirectory() as d:
-            # root port (x8, gen5) -> the card's own switch (x16) -> the GPU (x16): the slot decides
-            chain = [("pci0000:00", None), ("0000:00:01.1", ("32.0 GT/s PCIe", "8")),
-                     ("0000:01:00.0", ("32.0 GT/s PCIe", "16")), ("0000:02:00.0", ("32.0 GT/s PCIe", "16")),
-                     ("0000:03:00.0", ("32.0 GT/s PCIe", "16"))]
+
+        def tree(d, root_speed):
+            # root port (x8) -> the card's own switch, up and down (x16) -> the GPU (x16): the slot decides
+            chain = [("pci0000:00", None), ("0000:00:01.3", (root_speed, "8", "32.0", "8")),
+                     ("0000:05:00.0", (root_speed, "8", "32.0", "16")), ("0000:06:00.0", ("32.0", "16", "32.0", "16")),
+                     ("0000:07:00.0", ("32.0", "16", "32.0", "16"))]
             node = Path(d)
             for name, link in chain:
                 node = node / name
                 node.mkdir()
                 if link:
-                    (node / "current_link_speed").write_text(link[0] + "\n")
-                    (node / "current_link_width").write_text(link[1] + "\n")
-            self.assertEqual(sb.amd_slot_link(node), "gen5 x8")
+                    for f, v in zip(("current_link_speed", "current_link_width", "max_link_speed", "max_link_width"), link):
+                        (node / f).write_text(v + (" GT/s PCIe\n" if "speed" in f else "\n"))
+            return node
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(sb.amd_slot_link(tree(d, "32.0")), "gen5 x8")
             self.assertIsNone(sb.amd_slot_link(Path(d) / "pci0000:00"))
+        with tempfile.TemporaryDirectory() as d:                 # the second R9700 of the test machine, 2026-12-17
+            self.assertEqual(sb.amd_slot_link(tree(d, "16.0")), "gen4 x8 (the slot can do gen5 x8)")
 
     def test_running_mixed_split_config_found_from_url(self):
         import json as _json, subprocess, tempfile, time

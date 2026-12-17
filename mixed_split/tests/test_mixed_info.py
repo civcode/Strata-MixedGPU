@@ -115,5 +115,50 @@ class Report(unittest.TestCase):
         self.assertTrue(any("serial-decode notices" in ln for ln in lines))
 
 
+LOG_1PLUS2 = """strata serve: mixed split: front stage started (PID 70765, <strata>/engine-front/strata): layers 0-14 there, 15-... here
+strata generate: expert cache 7680 slots, 10.71 GiB of VRAM; policy is
+strata generate: layer split: CUDA1 holds its weights, session [31, 48) and the head; 28.14 GiB free
+strata generate: expert cache 8192 slots, 13.09 GiB of VRAM; policy is
+strata generate: layer split: CUDA1 runs layers 31-47, expert cache 8704 slots (16.17 GiB), 8704 of its 8704 profiled pairs; slot 0 verified
+strata generate: layer split: CUDA0 runs layers 15-30
+strata serve: mixed split: shared hand-off memory 640.8 MiB (8 window rows, 8192 prompt rows), attached
+strata serve: --pipeline-windows 2: two verifiers per stage, 2 stages overlap across windows (decode too; the GDN snapshots beside the window)
+strata serve: --pipeline-windows: a request with repetition penalties (penalty_last_n) decodes serially""".splitlines()
+
+LOG_1PLUS1 = """strata serve: mixed split: front stage started (PID 2, <strata>/engine-front/strata): layers 0-14 there, 15-... here
+strata generate: expert cache 7680 slots, 10.71 GiB of VRAM; policy is
+strata generate: expert cache 13946 slots, 24.21 GiB of VRAM; policy is
+strata serve: mixed split: shared hand-off memory 2560.8 MiB (8 window rows, 32768 prompt rows), attached""".splitlines()
+
+INFO = {"gpus": {"nvidia": [{"name": "NVIDIA GeForce RTX 4070 Ti SUPER"}],
+                 "amd": [{"name": "AMD Radeon AI PRO R9700"}, {"name": "AMD Radeon AI PRO R9700"}, {"name": "AMD Radeon Graphics"}]}}
+
+
+class LayoutSummary(unittest.TestCase):
+    def test_one_nvidia_two_amd(self):
+        info = {**INFO, "config": {"options": {"--pipeline-windows": "2"}}}
+        out = "\n".join(mi.layout_summary(LOG_1PLUS2, {"gpu": [0, 1], "args": []}, info))
+        self.assertIn("layers 0-14   RTX 4070 Ti SUPER (CUDA front stage)", out)
+        self.assertIn("expert cache 7,680 slots (10.7 GiB)", out)
+        self.assertIn("layers 15-30  Radeon AI PRO R9700 #1 (HIP)", out)
+        self.assertIn("expert cache 8,192 slots (13.1 GiB)", out)
+        self.assertIn("layers 31-47  Radeon AI PRO R9700 #2 (HIP) + output head", out)
+        self.assertIn("expert cache 8,704 slots (16.2 GiB)", out)
+        self.assertIn("640.8 MiB shared memory (8 window rows, 8,192 prompt rows)", out)
+        self.assertIn("pipelined windows (--pipeline-windows 2); requests with repetition penalties decode serially (1 notice)", out)
+        self.assertNotIn("CUDA0", out)
+        self.assertNotIn("CUDA1", out)
+
+    def test_one_nvidia_one_amd(self):
+        info = {**INFO, "config": {"options": {"--pipeline-windows": "0"}}}
+        out = "\n".join(mi.layout_summary(LOG_1PLUS1, {"gpu": 0, "args": []}, info))
+        self.assertIn("layers 15-end  Radeon AI PRO R9700 (HIP) + output head", out)
+        self.assertIn("expert cache 13,946 slots (24.2 GiB)", out)
+        self.assertIn("serial windows (--pipeline-windows 0)", out)
+
+    def test_nothing_to_summarise(self):
+        self.assertEqual(mi.layout_summary(["strata serve: something else"], {}, INFO), [])
+
+
 if __name__ == "__main__":
     unittest.main()
