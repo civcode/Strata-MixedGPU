@@ -62,9 +62,19 @@ The engine is at the top level (`src`, `include`, `CMakeLists.txt`); the mixed s
 - HIP: ROCm at `/opt/rocm/core-10.1`, `-DCMAKE_HIP_ARCHITECTURES=gfx1201 -DSTRATA_PREFILL_MMQ=ON -DSTRATA_MMQ=OFF` (vanilla's; MMQ made no difference, report 0107).
 - CUDA: 13.0 at `/usr/local/cuda-13.0` (`/usr/local/cuda` is 12.0 and cannot build 0.2.15; leave it), driver 580.
 - The checkout's own `.venv`; build with 28 jobs.
-- **One working directory:** `~/workspace/Strata-heterogeneous`. No further worktrees or clones without saying so in
-  the report, and remove them before the turn ends.
+- **One working directory:** `~/workspace/Strata-heterogeneous`. Further clones only where a handoff asks for them,
+  under `out/handoff-NNNN/`; say so in the report.
+- **Setup runs in an agent clone:** `STRATA_SETTINGS_FILE=<clone>/settings.json`, so setup's remembered settings stay
+  in the clone; then `--data-dir ~/workspace/Strata-data` and `--gguf-dir` may be passed (they are remembered there
+  only).
 - The vanilla checkout `~/workspace/Strata` and the Human User's own run files are read-only: work on copies in `out/`.
+
+## The Human User's word
+
+An explicit instruction of the Human User in the agent's session overrides this file and the handoff for that turn
+(Human User, 2026-12-17, after report 0108 stopped twice against a direct instruction). The agent states once, in one
+line, which rule the instruction overrides and what the risk is, then does it without asking again, and quotes the
+instruction in its report. Chat AI then brings lasting changes into this file.
 
 ## Storage locations
 
@@ -72,7 +82,7 @@ The engine is at the top level (`src`, `include`, `CMakeLists.txt`); the mixed s
 | --- | --- | --- |
 | The repository | code (harnesses and analysis scripts included), handoffs, reports, `.ai/DATA.md`, short summaries and configs a report refers to; no home paths, host name, boot IDs or other system details | per turn ownership |
 | `out/` in the working directory (git-ignored) | run outputs: results, logs, traces, kernel log excerpts, crash evidence, copies of the Human User's files; `out/handoff-NNNN/` per turn, `out/shared/` for reused inputs | write only to their own handoff folder and `shared/`; delete nothing |
-| Large inputs: `~/models/` and `~/workspace/Strata-data/` (packs, MTP drafter) | model files and Strata's data | read-only, used in place |
+| Large inputs: `~/models/` and `~/workspace/Strata-data/` (packs, MTP drafter) | model files and Strata's data | read-only, used in place; exception: Strata's own setup and tools may write their small bookkeeping files there (for example the MTP check's `tensors/verified.json`); no model, pack or drafter file is changed, added or deleted |
 | `~/workspace/strata-local-archive/` | the local archive up to 2026-12-17 (older recordings, incident evidence) | read-only |
 
 The data manifest is `.ai/DATA.md`. Nothing a report refers to stays in `/tmp`.
