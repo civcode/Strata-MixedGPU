@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0109 open, 2026-12-17).
+Turn holder: **Coding Agent** (handoff 0110 open, 2026-12-17).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -49,7 +49,11 @@ Turn holder: **Coding Agent** (handoff 0109 open, 2026-12-17).
   the handoff forbade; the agent then declined the Human User's direct instruction because the project file ranked
   higher. Fixed in `.ai/PROJECT.md`: the Human User's word overrides it; setup's bookkeeping files are allowed in the
   large-input location; setup in an agent clone uses `STRATA_SETTINGS_FILE`.
-- **Handoff 0109 (0108 again):** publishable benchmarks of five card combinations with setup's configs, all MTP, `bench.sh --runs 5
+- **Report 0109:** configs and builds made (`out/handoff-0109/`), then stopped: the SDMA key missing from a config's
+  `env` (the variable was exported), and the after-run check's own `journalctl` call failed. Now built into tools:
+  `bench_set.py` (SDMA and MTP in each config copy, checks around each run) and `after_run.py` (exit 2 = tool
+  error, not a symptom); `strata_bench.py` stops its server cooperatively.
+- **Handoff 0110:** the five benchmarks with 0109's configs. Earlier: publishable benchmarks of five card combinations with setup's configs, all MTP, `bench.sh --runs 5
   --long 64k,128k`; the first runs of the MixedGPU HIP engine without MMQ (setup since `cfcbe1303`).
 - **Open:** does the mixed split run with DFlash2? A fair comparison needs the drafter named on both sides
   (vanilla's Auto = DFlash2; MixedGPU so far MTP).

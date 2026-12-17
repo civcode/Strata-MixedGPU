@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""mixed_split/tools/after_run.py and bench_set.py's config copy: no GPU.
+
+    python3 mixed_split/tests/test_after_run.py
+"""
+import datetime
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "mixed_split" / "tools"))
+import after_run as ar  # noqa: E402
+import bench_set as bs  # noqa: E402
+
+
+class Check(unittest.TestCase):
+    def test_since_is_a_form_journalctl_takes(self):
+        st = {"since": datetime.datetime.now().strftime(ar.SINCE_FMT)}
+        datetime.datetime.strptime(st["since"], "%Y-%m-%d %H:%M:%S")
+
+    def test_a_check_that_cannot_run_is_a_check_error_not_silence(self):
+        bad = mock.Mock(returncode=1, stdout="", stderr="Failed to parse timestamp")
+        with mock.patch.object(ar.subprocess, "run", return_value=bad):
+            with self.assertRaises(ar.CheckError):
+                ar.kernel_errors("yesterday-ish")
+
+    def test_display_register_waits_are_not_symptoms(self):
+        out = ("2026-12-17T19:00:00 host kernel: amdgpu 0000:03:00.0: [drm] REG_WAIT timeout 1us * 100 tries - optc1_wait\n"
+               "2026-12-17T19:00:01 host kernel: amdgpu 0000:03:00.0: amdgpu: [gfxhub] page fault\n"
+               "2026-12-17T19:00:02 host kernel: usb 1-2: something unrelated\n")
+        with mock.patch.object(ar, "run", return_value=out):
+            self.assertEqual(len(ar.kernel_errors("2026-12-17 18:00:00")), 1)
+
+    def test_its_own_shell_is_not_a_leftover(self):
+        self.assertIn(os.getpid(), ar.own_tree())
+        self.assertIn(os.getppid(), ar.own_tree())
+        self.assertFalse([x for x in ar.leftovers() if f"pid {os.getpid()}" in x])
+
+    def test_end_names_a_restart_a_lost_card_and_kernel_lines(self):
+        before = {"since": "2026-12-17 18:00:00", "nvidia": 1, "amd": 2, "boot_id": "a"}
+        with mock.patch.object(ar, "devices", return_value={"nvidia": 1, "amd": 1, "boot_id": "b"}), \
+             mock.patch.object(ar, "leftovers", return_value=[]), \
+             mock.patch.object(ar, "kernel_errors", return_value=["amdgpu: page fault"]):
+            found, kern = ar.end(before)
+        self.assertEqual(len(found), 3)
+        self.assertEqual(kern, ["amdgpu: page fault"])
+
+
+class Prepare(unittest.TestCase):
+    def test_the_copy_has_sdma_off_and_the_mtp(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "engine").mkdir()
+            (d / "engine" / "strata").write_text("")
+            src = d / "c.json"
+            src.write_text(json.dumps({"exe": "engine/strata", "args": [], "drafting": "auto"}))
+            cfg = json.loads(bs.prepare("x", d, src, d / "out").read_text())
+            self.assertEqual(cfg["env"]["HSA_ENABLE_SDMA"], "0")
+            self.assertEqual(cfg["drafting"], "mtp")
+            self.assertEqual(json.loads(src.read_text())["drafting"], "auto")      # the source is not touched
+
+    def test_another_sdma_value_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            src = d / "c.json"
+            src.write_text(json.dumps({"exe": "/bin/sh", "args": [], "env": {"HSA_ENABLE_SDMA": "1"}}))
+            with self.assertRaises(SystemExit):
+                bs.prepare("x", d, src, d / "out")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -105,23 +105,27 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
 
 ## Safety in every turn with GPU runs
 
-- **After each GPU run**, check (`.ai/WORKFLOW.md`, Section 12):
+- **After each GPU run**, check with `mixed_split/tools/after_run.py` (`begin` before the run, `end` after it; do not
+  write your own check). It checks (`.ai/WORKFLOW.md`, Section 12):
   - the cards are still there: `nvidia-smi -L` lists the NVIDIA card, `amd-smi list` both AMD cards, and the boot ID
     is unchanged;
-  - nothing the run started is still running (`pgrep -af 'strata|server.py'`);
+  - nothing the run started is still running (engines and servers by executable, never the checking shell);
   - the kernel log has no new error since the run started from the GPU drivers, the PCIe bus or storage:
     `journalctl -k -p err --since '<run start>'`, lines from `amdgpu`, `amdkfd`, `NVRM`/`Xid`, `pcieport`/AER, `nvme`,
     or `BUG:`/`Oops`/`general protection`/page faults. Display-engine timeouts (`REG_WAIT timeout` from
     `optc`/`dcn`/`dce`/`hubp`, a monitor output's timing controller) do not count.
-- If a check fails, or the machine reset: no further GPU runs in this turn. Stop what is still running cooperatively,
+- If a check **finds a symptom** (`after_run.py end` exit 1), or the machine reset: no further GPU runs in this turn. Stop what is still running cooperatively,
   save the log excerpt in `out/handoff-NNNN/`, finish the work that needs no GPU, and report `Stopped (safety)`. The
   stop lasts only for the turn; no stop, lock or marker files. The Human User decides how runs resume.
+- **A check that cannot run is not a symptom** (exit 2: a wrong command, a missing tool): fix the cause and run the
+  check again for the same run; stop only if it still cannot run, and report that as a tool error.
 - **A failed run is not a safety stop:** a crash, an exception or `non-finite logits` with all three checks passing is
   a bug; debug it as usual, and report a `non-finite logits` line with its time and what ran.
 - Warnings are not errors: `workqueue: ... hogged CPU` lines (`restore_userptr_worker`, `svm_range_restore_work`), the
   engine's `paused the GPU` lines and growing swap use are noted in the report, not a stop (background: the
   19 November crash case in `.ai/HARDENING.md`).
-- `mixed_split/tools/chunk_sweep.py` runs these checks after each of its runs.
+- `mixed_split/tools/chunk_sweep.py` and `bench_set.py` run these checks after each of their runs. **Benchmarks of
+  run configs go through `bench_set.py`**: it puts `HSA_ENABLE_SDMA=0` and the MTP into each config copy itself.
 - **Processes:** start servers and engines only through the tools in `mixed_split/tools/` or a script that calls
   `mixed_split_common.reset_ignored_signals()` first (a background shell job inherits SIGINT ignored). Never `&` or
   `nohup`. Stop them with `stop_cooperatively` (SIGINT and the drain, then SIGTERM); never SIGKILL, never a killing

@@ -36,6 +36,7 @@ import json
 import os
 import platform
 import re
+import signal   # MIXED_SPLIT (this fork): the cooperative stop
 import socket
 import statistics
 import subprocess
@@ -993,6 +994,9 @@ def start_server(cfg_path: Path, port: int, gpu: str | None, log_path: Path):
     if gpu:
         cmd += ["--gpu", gpu]
     logf = open(log_path, "w", encoding="utf-8", errors="replace")
+    for s_ in (signal.SIGINT, signal.SIGQUIT):            # MIXED_SPLIT (this fork): an inherited "ignore" would make the
+        if signal.getsignal(s_) == signal.SIG_IGN:        # cooperative stop above do nothing
+            signal.signal(s_, signal.SIG_DFL if s_ == signal.SIGQUIT else signal.default_int_handler)
     return subprocess.Popen(cmd, cwd=str(ROOT), stdout=logf, stderr=subprocess.STDOUT)
 
 
@@ -1014,11 +1018,18 @@ def wait_ready(base: str, key: str, proc, timeout: float, log=print) -> bool:
 def stop_server(proc):
     if proc is None or proc.poll() is not None:
         return
-    proc.terminate()
-    try:
-        proc.wait(90)
-    except subprocess.TimeoutExpired:
-        proc.kill()
+    # MIXED_SPLIT (this fork): never SIGKILL a GPU process (.ai/PROJECT.md): SIGINT and the server's drain, then
+    # SIGTERM; a server that is still running after both is left and named, not killed
+    for sig, wait_s in ((signal.SIGINT, 120), (signal.SIGTERM, 60)):
+        if proc.poll() is not None:
+            return
+        proc.send_signal(sig)
+        try:
+            proc.wait(wait_s)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+    print(f"warning: the server (pid {proc.pid}) did not stop; it was left running, not killed", file=sys.stderr)
 
 
 def log_excerpt(path: Path, limit: int = 80) -> list[str]:

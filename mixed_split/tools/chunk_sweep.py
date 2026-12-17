@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 import mixed_split_common as msc  # noqa: E402
+import after_run  # noqa: E402
 
 FRONT_OPTS = {"--front-exe": 1, "--front-layers": 1, "--front-arg": 1}
 # display-engine timeouts of a monitor output's timing controller: not the compute or memory path (.ai/PROJECT.md)
@@ -115,29 +116,16 @@ def variants(two: dict, one: dict | None) -> dict:
     return v
 
 
-def sh(cmd: list) -> str:
-    try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=60).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
-
-
 def devices() -> dict:
-    nv = len([ln for ln in sh(["nvidia-smi", "-L"]).splitlines() if ln.startswith("GPU ")])
-    amd = len(re.findall(r"(?m)^GPU:\s*\d+", sh(["amd-smi", "list"])))
-    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-    return {"nvidia": nv, "amd": amd, "boot_id": boot}
+    return after_run.devices()                    # one check for every tool (mixed_split/tools/after_run.py)
 
 
 def leftovers() -> list:
-    out = [f"engine pid {p}" for p in msc.engine_processes()]
-    out += [ln for ln in sh(["pgrep", "-af", "serve/server.py"]).splitlines() if ln.strip()]
-    return out
+    return after_run.leftovers()
 
 
 def kernel_errors(since: str) -> list:
-    lines = sh(["journalctl", "-k", "-p", "err", "--since", since, "--no-pager", "-o", "short-iso"]).splitlines()
-    return [ln for ln in lines if KERNEL_SCOPE.search(ln) and not NOT_ABNORMAL.search(ln)]
+    return after_run.kernel_errors(since)
 
 
 def abnormal(before: dict, since: str) -> list:
