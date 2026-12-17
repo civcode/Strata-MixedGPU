@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0110 open, 2026-12-17).
+Turn holder: **Coding Agent** (handoff 0111 open, 2026-12-17).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -53,7 +53,19 @@ Turn holder: **Coding Agent** (handoff 0110 open, 2026-12-17).
   `env` (the variable was exported), and the after-run check's own `journalctl` call failed. Now built into tools:
   `bench_set.py` (SDMA and MTP in each config copy, checks around each run) and `after_run.py` (exit 2 = tool
   error, not a symptom); `strata_bench.py` stops its server cooperatively.
-- **Handoff 0110:** the five benchmarks with 0109's configs. Earlier: publishable benchmarks of five card combinations with setup's configs, all MTP, `bench.sh --runs 5
+- **Report 0110 (setup's configs, MTP, 262K, `--runs 5 --long 64k,128k`, one server start each), prompt tok/s
+  4K/16K/32K/64K/128K, chat / agent decode:**
+  - 2x R9700: 2,934 / 4,079 / 4,587 / 5,513 / 5,910; 92.4 / 97.9
+  - NVIDIA + 2x R9700: 2,565 / 3,863 / 4,354 / 4,912 / 4,884; 98.8 / 104.4 (prompt -13/-5/-5/-11/-17%, ranges
+    apart; decode ranges overlap)
+  - one R9700: 2,006 / 3,068 / 3,059 / 3,144 / 3,081; 95.8 / 98.2
+  - NVIDIA + one R9700: 2,108 / 3,273 / 3,276 / 3,508 / 3,391; 100.7 / 105.5 (prompt +7 to +12% from 16K, ranges
+    apart; 4K and decode overlap)
+  - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
+  - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
+    the NVIDIA card (fixed since; `bench_rerender.py`).
+- **Handoff 0111:** does the current code still need `HSA_ENABLE_SDMA=0`? `park_stress.py`, a control and three
+  SDMA-on rounds (one-time exception in `.ai/PROJECT.md`). Earlier: the five benchmarks with 0109's configs. Earlier: publishable benchmarks of five card combinations with setup's configs, all MTP, `bench.sh --runs 5
   --long 64k,128k`; the first runs of the MixedGPU HIP engine without MMQ (setup since `cfcbe1303`).
 - **Open:** does the mixed split run with DFlash2? A fair comparison needs the drafter named on both sides
   (vanilla's Auto = DFlash2; MixedGPU so far MTP).
