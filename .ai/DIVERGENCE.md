@@ -78,6 +78,8 @@ What `generate.cpp` adds:
 
 ## Setup (`setup.py`, a vanilla Python file)
 
+With two or more AMD cards the first question also offers answer 4: the NVIDIA card and the first AMD card (`--gpu N`
+picks another); vanilla's hint that the AMD card fits bigger models is left out while MixedGPU is offered.
 `./setup.sh` offers the mixed split as answer 3 of its first question (NVIDIA and AMD cards in one PC) and as
 `--backend mixed_split` / `--front-layers K` (`docs/MIXED_SPLIT.md`). The code is one block marked
 `MIXED_SPLIT (this branch)` plus five marked hooks of one or a few lines: the HIP build's `-DSTRATA_MIXED_SPLIT` and
