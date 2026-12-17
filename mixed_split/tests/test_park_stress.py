@@ -32,7 +32,7 @@ class Run(unittest.TestCase):
         (d / "out").mkdir()
         argv = ["park_stress.py", "--config", str(cfg), "--checkout", str(d), "--out", str(d / "out"), "--port", str(port),
                 "--targets", "3000,2000", "--grow-tokens", "1000", "--switches", "6", "--turn-tokens", "100",
-                "--no-pressure", *extra]
+                "--no-pressure", "--check-switches", "0", *extra]
         state = {"since": "2026-12-17 21:00:00", "nvidia": 1, "amd": 2, "boot_id": "x"}
 
         def start(a, c):
@@ -56,6 +56,19 @@ class Run(unittest.TestCase):
         self.assertEqual(sum(r["phase"] == "switch" for r in rows), 6)
         self.assertEqual([r["conv"] for r in rows if r["phase"] == "switch"], list("ABABAB"))
         self.assertEqual(json.loads((out / "config.json").read_text())["env"]["HSA_ENABLE_SDMA"], "0")
+
+    def test_no_restores_stops_early_with_exit_2(self):
+        # the stub caches only the previous request, as a server whose conversation cache parks nothing
+        rc, s, _ = self.run_tool(["--sdma", "off", "--check-switches", "4"])
+        self.assertEqual(rc, 2)
+        self.assertIn("restores not happening", s["outcome"])
+        self.assertEqual(s["switches"], 4)
+
+    def test_the_copy_sets_the_conversation_cache(self):
+        rc, s, out = self.run_tool(["--sdma", "off"])
+        args = json.loads((out / "config.json").read_text())["args"]
+        self.assertEqual(args[args.index("--conversation-cache-mib") + 1], "12288")
+        self.assertEqual(args[args.index("--conversation-cache-min-free-mib") + 1], "2048")
 
     def test_sdma_on_needs_the_override_and_records_it(self):
         with self.assertRaises(SystemExit):

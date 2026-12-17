@@ -87,6 +87,15 @@ def prepare(a) -> Path:
         msc.force_sdma_off(env)
     cfg["drafting"] = "mtp"
     cfg["parallel"] = 1
+    # the parked conversations must fit the conversation cache, or every switch rereads the whole prompt and nothing is
+    # parked or restored (report 0111's first round: 3 GiB cache, two conversations of 150-220K tokens, cached 0)
+    args = [str(x) for x in cfg.get("args") or []]
+    for flag, value in (("--conversation-cache-mib", a.cache_mib), ("--conversation-cache-min-free-mib", a.cache_min_free_mib)):
+        if flag in args[:-1]:
+            args[args.index(flag) + 1] = str(value)
+        else:
+            args += [flag, str(value)]
+    cfg["args"] = args
     dst = a.out / "config.json"
     dst.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
     return dst.resolve()
@@ -149,10 +158,17 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=8097)
     ap.add_argument("--targets", default="200000,150000", help="the two conversations' sizes before the switches")
     ap.add_argument("--grow-tokens", type=int, default=8000, help="tokens added per growth request")
-    ap.add_argument("--switches", type=int, default=200)
+    ap.add_argument("--switches", type=int, default=120)
     ap.add_argument("--turn-tokens", type=int, default=300, help="tokens added per switch request")
     ap.add_argument("--answer-tokens", type=int, default=16)
-    ap.add_argument("--leave-gib", type=float, default=3.0, help="memory the hog leaves available (MemAvailable)")
+    ap.add_argument("--leave-gib", type=float, default=6.0,
+                    help="memory the hog leaves available (MemAvailable); above --cache-min-free-mib, or nothing is parked")
+    ap.add_argument("--cache-mib", type=int, default=12288, help="the engine's conversation cache (default %(default)s)")
+    ap.add_argument("--cache-min-free-mib", type=int, default=2048,
+                    help="the cache parks only while this much RAM stays free (default %(default)s)")
+    ap.add_argument("--check-switches", type=int, default=6,
+                    help="after this many switches, stop with exit 2 unless most of them restored (cached > half the prompt)")
+    ap.add_argument("--max-min", type=float, default=25, help="end the round after this many minutes (0: no limit)")
     ap.add_argument("--no-pressure", action="store_true", help="no memory hog")
     ap.add_argument("--ready-timeout", type=float, default=1800)
     ap.add_argument("--seed", type=int, default=19)
@@ -203,8 +219,10 @@ def main() -> int:
             convs[k].append({"role": "assistant", "content": r.get("content") or "ok"})
             summary["requests"] += 1
             summary["errors"] += bool(r.get("error"))
-            if phase == "switch" and cached > 0:
-                summary["restores"] += 1
+            if phase == "switch":
+                summary["switches"] = summary.get("switches", 0) + 1
+                if cached > (sizes[k] or 0) // 2:
+                    summary["restores"] += 1
             m = meminfo()
             summary["swap_peak_mib"] = max(summary["swap_peak_mib"], m["swap_used_mib"])
             summary["mem_min_avail_mib"] = min(x for x in (summary["mem_min_avail_mib"], m["MemAvailable"]) if x is not None)
@@ -231,9 +249,19 @@ def main() -> int:
             for k in (0, 1):
                 if go and sizes[k] < targets[k]:
                     go = ask(k, a.grow_tokens, "grow")
+        t_switch = time.time()
         for i in range(a.switches if go else 0):
             if not ask(i % 2, a.turn_tokens, "switch"):
                 go = False
+                break
+            if i + 1 == a.check_switches and summary["restores"] * 2 < a.check_switches:
+                summary["outcome"] = (f"restores not happening: {summary['restores']} of {a.check_switches} switches "
+                                      "restored (the test would only reread prompts)")
+                rc = 2
+                go = False
+                break
+            if a.max_min and time.time() - t_switch > a.max_min * 60:
+                summary["outcome"] = f"time limit after {i + 1} switches"
                 break
         summary["outcome"] = summary["outcome"] or "clean"
     except after_run.CheckError as e:
