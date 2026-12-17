@@ -417,8 +417,8 @@ class Suite:
             self.run_clients(self.clients)
         if self.want_long:
             self.run_prompt(32768, "32K")
-        for tokens in getattr(self, "longer", ()):     # MIXED_SPLIT (this fork): --longer, after every vanilla test
-            self.run_prompt(tokens, f"{tokens // 1024}K")
+        for label, tokens in long_targets(getattr(self, "long_sizes", ()), self.ctx):   # MIXED_SPLIT (this fork): --long SIZES
+            self.run_prompt(tokens, label)
         return self.out
 
 
@@ -684,6 +684,45 @@ def gpu_selection(cfg: dict | None, gpu_arg: str | None = None) -> list[int]:
 
 
 # ------------------------------------------------------------------------------------ MIXED_SPLIT (this fork)
+def parse_long_sizes(arg) -> list:
+    """--long's optional SIZES ("64k,128k,256k", "max"): the sizes after vanilla's 32K, in order, without 32K and
+    repeats.  [] for a bare --long or none."""
+    if not arg or arg == "32k":
+        return []
+    out = []
+    for part in str(arg).replace(" ", "").lower().split(","):
+        if not part:
+            continue
+        if part == "max":
+            v = "max"
+        else:
+            try:
+                v = int(float(part[:-1]) * 1024) if part.endswith("k") else int(part)
+            except ValueError:
+                raise SystemExit(f"--long: {part!r} is not a size (use e.g. 64k,128k,256k or max)")
+            if v <= 32768:
+                continue                                # vanilla's sizes run anyway
+        if v not in out:
+            out.append(v)
+    return out
+
+
+def long_targets(sizes, ctx) -> list:
+    """(label, target tokens) for --long's extra sizes: a size of the whole context (or "max") becomes the largest
+    prompt that fits beside the answer, with a margin for the word calibration; a larger size keeps its value and is
+    skipped by run_prompt."""
+    fit = (ctx - LONG_MAX_TOKENS - 256 - 1024) if ctx else None
+    out = []
+    for v in sizes:
+        if v == "max":
+            if fit:
+                out.append(("max", fit))
+            continue
+        label = f"{v // 1024}K" if v % 1024 == 0 else str(v)
+        out.append((label, min(v, fit) if fit and v <= ctx else v))
+    return out
+
+
 PCIE_GEN = {2.5: 1, 5.0: 2, 8.0: 3, 16.0: 4, 32.0: 5, 64.0: 6}
 
 
@@ -1194,10 +1233,9 @@ def main(argv=None) -> int:
     ap.add_argument("--api-key", default=os.environ.get("STRATA_KEY", ""), help="the server's API key, if it has one (or STRATA_KEY)")
     ap.add_argument("--runs", type=int, default=3, help="runs per test (default 3)")
     ap.add_argument("--clients", type=int, default=0, metavar="N", help="also send N requests at once")
-    ap.add_argument("--long", action="store_true", help="also a prompt of about 32,768 tokens")
-    ap.add_argument("--longer", action="store_true",   # MIXED_SPLIT (this fork)
-                    help="also prompts of about 65,536 and 131,072 tokens, after every other test (implies --long; "
-                         "a size larger than the context is skipped)")
+    ap.add_argument("--long", nargs="?", const="32k", default=None, metavar="SIZES",   # MIXED_SPLIT (this fork): optional SIZES
+                    help="also a prompt of about 32,768 tokens; with SIZES (e.g. 64k,128k,256k) also these after it. "
+                         "A size of the whole context, or max, is the largest prompt that fits; a larger one is skipped")
     ap.add_argument("--think", action="store_true", help="leave thinking on (the default suite turns it off)")
     ap.add_argument("--out", help="where to write the results folder (default: bench/results)")
     ap.add_argument("--compare", metavar="DIR", help="a results folder (or its results.json) to put beside this run")
@@ -1263,8 +1301,8 @@ def main(argv=None) -> int:
                 return 1
         t0 = time.time()
         pre = collect_machine(base, key, cfg, a.gpu)
-        suite = Suite(base, key, pre.get("context"), max(1, a.runs), a.think, log=say, want_clients=a.clients, want_long=a.long or a.longer)
-        suite.longer = (65536, 131072) if a.longer else ()   # MIXED_SPLIT (this fork): --longer
+        suite = Suite(base, key, pre.get("context"), max(1, a.runs), a.think, log=say, want_clients=a.clients, want_long=bool(a.long))
+        suite.long_sizes = parse_long_sizes(a.long)          # MIXED_SPLIT (this fork): --long SIZES
         slots = pre.get("parallel_slots") or 1
         if a.clients and a.clients > slots:
             say(f"Note: the server runs {slots} request(s) at a time (--batch), so {a.clients} clients will partly wait their turn.")
@@ -1274,10 +1312,10 @@ def main(argv=None) -> int:
         if not machine.get("gpu"):
             machine["gpu"] = pre.get("gpu")
         res = {"schema": SCHEMA, "tool": "tools/strata_bench.py", "date": datetime.date.today().isoformat(),
-               "params": {"runs": suite.runs, "think": a.think, "clients": a.clients, "long": a.long or a.longer, "started_server": started,
-                          **({"longer": True} if a.longer else {}),   # MIXED_SPLIT (this fork)
+               "params": {"runs": suite.runs, "think": a.think, "clients": a.clients, "long": bool(a.long), "started_server": started,
+                          **({"long_sizes": a.long} if suite.long_sizes else {}),   # MIXED_SPLIT (this fork)
                           "command": "python tools/strata_bench.py" + "".join(
-                              f" {x}" for x in (f"--clients {a.clients}" if a.clients else "", "--longer" if a.longer else "--long" if a.long else "",
+                              f" {x}" for x in (f"--clients {a.clients}" if a.clients else "", (f"--long {a.long}" if suite.long_sizes else "--long") if a.long else "",
                                                 "--think" if a.think else "", f"--runs {a.runs}" if a.runs != 3 else "") if x)},
                "elapsed_s": time.time() - t0, "machine": machine, "results": out}
         parent = Path(a.out) if a.out else ROOT / "bench" / "results"
