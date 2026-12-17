@@ -24,6 +24,51 @@ def cfg(extra=()):
             "args": ["--native", "/m.gguf", "--front-exe", "/f/strata", "--front-layers", "15", *extra]}
 
 
+class LongSizes(unittest.TestCase):
+    def suite(self, ctx, sizes=None):
+        s = sb.Suite("http://x", "", ctx, 1, False, log=lambda *_: None, want_long=True)
+        s.long_sizes = sb.parse_long_sizes(sizes)
+        done = []
+        s.warm_up = s.run_chat = s.run_agent = lambda: None
+        s.run_prompt = lambda tokens, label: done.append((label, tokens))
+        return s, done
+
+    def test_bare_long_is_vanilla(self):
+        self.assertEqual(sb.parse_long_sizes("32k"), [])
+        s, done = self.suite(262144)
+        s.run()
+        self.assertEqual([l for l, _ in done], ["4K", "16K", "32K"])
+
+    def test_sizes_run_after_32k_in_order(self):
+        s, done = self.suite(262144, "64k, 128k,32k,64k")
+        s.run()
+        self.assertEqual(done[2:], [("32K", 32768), ("64K", 65536), ("128K", 131072)])
+
+    def test_the_whole_context_is_the_largest_prompt_that_fits(self):
+        s, done = self.suite(262144, "256k,max")
+        s.run()
+        fit = 262144 - sb.LONG_MAX_TOKENS - 256 - 1024
+        self.assertEqual(done[3:], [("256K", fit), ("max", fit)])
+
+    def test_a_size_beyond_the_context_keeps_its_value_and_is_skipped(self):
+        self.assertEqual(sb.long_targets([524288], 262144), [("512K", 524288)])
+        s = sb.Suite("http://x", "", 262144, 1, False, log=lambda *_: None)
+        s.run_prompt(524288, "512K")
+        self.assertIn("512K", s.out["skipped"])
+
+    def test_a_bad_size_is_named(self):
+        with self.assertRaises(SystemExit):
+            sb.parse_long_sizes("64k,lots")
+
+    def test_the_option_parses_bare_and_with_sizes(self):
+        import argparse
+        ap = argparse.ArgumentParser()
+        ap.add_argument("--long", nargs="?", const="32k", default=None)
+        self.assertEqual(ap.parse_args(["--long"]).long, "32k")
+        self.assertEqual(ap.parse_args(["--long", "64k,128k"]).long, "64k,128k")
+        self.assertIsNone(ap.parse_args([]).long)
+
+
 class MixedMachine(unittest.TestCase):
     def test_front_card_and_the_configs_amd_cards(self):
         with mock.patch.object(sb, "amd_cards_local", return_value=AMD):
