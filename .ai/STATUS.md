@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent, handoff 0104** (the 2-AMD chat decode drop of report 0103; Tier 2).
+Turn holder: **Coding Agent, handoff 0105** (the 262K chat decode drop with two AMD cards; Tier 2).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -16,8 +16,10 @@ Turn holder: **Coding Agent, handoff 0104** (the 2-AMD chat decode drop of repor
   Fixed (`pf_snapshot_due` for one AMD card, built and checked in 0103). With lent 8K chunks (`auto:8192`, setup's
   1+1 default since 0103) 1+1 reads 32K prompts at 3,527 tok/s (bare `auto` 2,763; same-session HIP-only 3,085),
   decode unchanged.
-- **Open (0104):** 0103's `2-auto` chat decode 82.5 against 97 in 0102: engine build x context x the fix, before a
-  preview 2.
+- **Report 0104:** the build and the checkpoint fix do not change decode (ranges overlap at each context); the
+  context does: NVIDIA + 2x R9700 chat decode 97.8 at 64K, 82.9 at 262K, on the installed engines too. Not a
+  regression of this branch. 0105 tests `--kv-resident 0` and a smaller front-stage reserve at 262K.
+- **Preview 2 candidate:** the checkpoint fix (prompts longer than one chunk on one AMD card) and `auto:8192`.
 - **Setup since the release:** one-AMD default `--pipeline-windows 0` set again when the AMD card count changes;
   answer 4 (NVIDIA + one AMD card); the benchmark report's layout summary and PCIe links.
 - **Two agents on one slot (`parallel: 1`):** non-finite logits after conversation switches; the restore path is the

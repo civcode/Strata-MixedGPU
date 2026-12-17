@@ -39,6 +39,16 @@ def set_opt(args: list, flag: str, value) -> list:
     return args
 
 
+def set_front_opt(args: list, flag: str, value) -> list:
+    """--front-arg FLAG --front-arg VALUE: the value set if the pair is there, else the pair added."""
+    args = list(args)
+    for i in range(len(args) - 3):
+        if args[i] == "--front-arg" and args[i + 1] == flag and args[i + 2] == "--front-arg":
+            args[i + 3] = str(value)
+            return args
+    return args + ["--front-arg", flag, "--front-arg", str(value)]
+
+
 def strip_front(args: list) -> list:
     out, i = [], 0
     while i < len(args):
@@ -231,6 +241,9 @@ def main() -> int:
     ap.add_argument("--host-exe", help="the HIP engine for every variant (default: the source's \"exe\")")
     ap.add_argument("--front-exe", help="the CUDA front-stage engine for the mixed variants (default: the source's)")
     ap.add_argument("--max-context", type=int, help="set --max-context in every variant (default: the source's)")
+    ap.add_argument("--variant", action="append", default=[], metavar="NAME=BASE:FLAG VALUE[,FLAG VALUE]",
+                    help="an extra variant: BASE's config with these engine options set (front:FLAG sets the front "
+                         "stage's --front-arg FLAG --front-arg VALUE), e.g. 2-kvr0=2-auto:--kv-resident 0")
     ap.add_argument("--engine", action="append", default=[], metavar="NAME=HOST[,FRONT]",
                     help="a pair of engines; with several, every chosen variant runs on each (name@NAME)")
     ap.add_argument("--context", action="append", type=int, default=[], metavar="N",
@@ -240,6 +253,16 @@ def main() -> int:
     two = json.loads(a.two.read_text(encoding="utf-8-sig"))
     one = json.loads(a.one.read_text(encoding="utf-8-sig")) if a.one else None
     vs = variants(two, one)
+    for spec in a.variant:
+        name, rest = spec.split("=", 1)
+        base, opts = rest.split(":", 1)
+        if base not in vs:
+            raise SystemExit(f"--variant {name}: unknown base {base}")
+        c = copy.deepcopy(vs[base])
+        for opt in [o.strip() for o in opts.split(",") if o.strip()]:
+            flag, value = opt.split(None, 1)
+            c["args"] = set_front_opt(c["args"], flag[6:], value) if flag.startswith("front:") else set_opt(c["args"], flag, value)
+        vs[name] = c
     for c in vs.values():
         if a.max_context:
             c["args"] = set_opt(c["args"], "--max-context", a.max_context)
