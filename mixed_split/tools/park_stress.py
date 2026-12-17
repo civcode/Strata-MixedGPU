@@ -159,6 +159,8 @@ def main() -> int:
     ap.add_argument("--targets", default="200000,150000", help="the two conversations' sizes before the switches")
     ap.add_argument("--grow-tokens", type=int, default=8000, help="tokens added per growth request")
     ap.add_argument("--switches", type=int, default=120)
+    ap.add_argument("--max-prompt", type=int, default=240000,
+                    help="a conversation that would pass this many tokens is cut back to its target size")
     ap.add_argument("--turn-tokens", type=int, default=300, help="tokens added per switch request")
     ap.add_argument("--answer-tokens", type=int, default=16)
     ap.add_argument("--leave-gib", type=float, default=6.0,
@@ -206,7 +208,16 @@ def main() -> int:
         convs = [[{"role": "system", "content": f"Conversation {k}. Answer in one short sentence."}] for k in "AB"]
         sizes = [0, 0]
 
+        def est(msgs) -> int:
+            return int(sum(len(m.get("content") or "") for m in msgs) / 3.3)
+
         def ask(k: int, add_tokens: int, phase: str) -> bool:
+            if phase == "switch" and est(convs[k]) + add_tokens > a.max_prompt:
+                # near the context limit: drop the oldest turns back to the conversation's target size (the server
+                # rejects a prompt over the context with HTTP 400, report 0112). The next request rereads it once.
+                while len(convs[k]) > 3 and est(convs[k]) > targets[k]:
+                    del convs[k][1:3]
+                summary["trims"] = summary.get("trims", 0) + 1
             convs[k].append({"role": "user", "content": ags.filler(corpus, rng, int(add_tokens * 3.3),
                                                                    f"[{phase} {summary['requests']}] Read this:\n")})
             body = dict(model="strata", messages=convs[k], temperature=0, seed=0, max_tokens=a.answer_tokens,
@@ -219,6 +230,7 @@ def main() -> int:
             convs[k].append({"role": "assistant", "content": r.get("content") or "ok"})
             summary["requests"] += 1
             summary["errors"] += bool(r.get("error"))
+            summary["errors_in_a_row"] = summary.get("errors_in_a_row", 0) + 1 if r.get("error") else 0
             if phase == "switch":
                 summary["switches"] = summary.get("switches", 0) + 1
                 if cached > (sizes[k] or 0) // 2:
@@ -242,6 +254,10 @@ def main() -> int:
             if nf:
                 summary["outcome"] = f"non-finite logits at request {summary['requests']}"
                 return False
+            if summary["errors_in_a_row"] >= 3:
+                summary["outcome"] = f"requests failing: {r.get('error')}"
+                summary["tool_error"] = True
+                return False
             return True
 
         go = True
@@ -264,6 +280,8 @@ def main() -> int:
                 summary["outcome"] = f"time limit after {i + 1} switches"
                 break
         summary["outcome"] = summary["outcome"] or "clean"
+        if summary.get("tool_error"):
+            rc = 2
     except after_run.CheckError as e:
         summary["outcome"] = f"check error: {e}"
         rc = 2

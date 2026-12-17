@@ -64,6 +64,22 @@ class Run(unittest.TestCase):
         self.assertIn("restores not happening", s["outcome"])
         self.assertEqual(s["switches"], 4)
 
+    def test_a_conversation_near_the_limit_is_cut_back(self):
+        rc, s, out = self.run_tool(["--sdma", "off", "--switches", "40", "--turn-tokens", "200", "--max-prompt", "3500"])
+        self.assertEqual(rc, 0)
+        self.assertGreater(s["trims"], 0)
+        rows = [json.loads(x) for x in (out / "rows.jsonl").read_text().splitlines()]
+        self.assertLess(max(r["prompt_tokens"] for r in rows if r["conv"] == "A"), 4200)
+
+    def test_repeated_errors_end_the_round_as_a_tool_error(self):
+        import urllib.error
+        def bad(url):
+            return lambda raw: {"error": "HTTPError: HTTP Error 400: Bad Request", "usage": None}
+        with mock.patch.object(ps.ags, "make_sender", bad):
+            rc, s, _ = self.run_tool(["--sdma", "off"])
+        self.assertEqual(rc, 2)
+        self.assertIn("requests failing", s["outcome"])
+
     def test_the_copy_sets_the_conversation_cache(self):
         rc, s, out = self.run_tool(["--sdma", "off"])
         args = json.loads((out / "config.json").read_text())["args"]
