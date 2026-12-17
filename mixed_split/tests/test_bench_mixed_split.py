@@ -24,6 +24,14 @@ def cfg(extra=()):
             "args": ["--native", "/m.gguf", "--front-exe", "/f/strata", "--front-layers", "15", *extra]}
 
 
+class DrafterLine(unittest.TestCase):
+    def test_named_the_way_people_know_it(self):
+        self.assertEqual(sb.mixed_split_drafter_line({"drafting": "mtp"}), "MTP draft layer")
+        self.assertEqual(sb.mixed_split_drafter_line({"drafting": "dflash2", "drafting_note": ""}), "DFlash2")
+        self.assertEqual(sb.mixed_split_drafter_line({"drafting": "mtp", "drafting_note": "Drafting: MTP (DFlash2 didn't start)"}),
+                         "MTP draft layer (Drafting: MTP (DFlash2 didn't start))")
+
+
 class LongSizes(unittest.TestCase):
     def suite(self, ctx, sizes=None):
         s = sb.Suite("http://x", "", ctx, 1, False, log=lambda *_: None, want_long=True)

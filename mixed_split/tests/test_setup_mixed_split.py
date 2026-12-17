@@ -117,6 +117,19 @@ class Config(Base):
         setup.mixed_split_config(cfg)
         self.assertEqual(cfg["parallel"], 1)
 
+    def test_the_mtp_drafter_is_the_default_and_a_named_one_stays(self):
+        self.pick()
+        cfg = production_cfg()
+        cfg.pop("drafting", None)
+        setup.mixed_split_config(cfg)
+        self.assertEqual(cfg["drafting"], "mtp")
+        for named in ("dflash2", "off"):
+            self.pick()
+            cfg = production_cfg()
+            cfg["drafting"] = named
+            setup.mixed_split_config(cfg)
+            self.assertEqual(cfg["drafting"], named)
+
     def test_a_later_run_keeps_it_once(self):
         self.pick()
         cfg = production_cfg()

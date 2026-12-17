@@ -5576,6 +5576,12 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     if (cfg.get("parallel") or 1) > 1:
         warn("MixedGPU: one request at a time (parallel requests are not supported with it yet)")
     cfg["parallel"] = 1
+    # the drafter: the MTP draft layer, which every mixed-split run so far used (reports 0102-0107).  Vanilla's Auto picks
+    # DFlash2 on a layer split; with the mixed split DFlash2 is untested.  A drafter the person named stays
+    if str(cfg.get("drafting") or "auto").lower() == "auto":
+        cfg["drafting"] = "mtp"
+    elif str(cfg.get("drafting")).lower() == "dflash2":
+        warn("MixedGPU: DFlash2 is untested with it; the MTP draft layer is its default (\"drafting\": \"mtp\")")
     if "qwen3.8" not in str(cfg.get("model_name") or "").lower():
         warn("MixedGPU: tested with Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS only; this model is untested")
 

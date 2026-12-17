@@ -296,6 +296,12 @@ In a real config the paths are absolute (setup writes them so); `~` and `...` on
 Your options go into the model's run config, `strata-<model>.json`, under `"args"`, as in vanilla. Setup keeps your own
 options when it runs again.
 
+- **The drafter** (`"drafting"` in the run config): MixedGPU uses the MTP draft layer, and setup writes
+  `"drafting": "mtp"`. Vanilla's Auto picks DFlash2 on a layer split. DFlash2 has not been tested with MixedGPU. The
+  drafter changes both speeds: on two R9700s alone, DFlash2 read a 32K prompt about 20% faster than the MTP, and the
+  MTP decoded agent turns faster. Compare MixedGPU with another setup only when both use the same drafter; the
+  benchmark report names the drafter that ran.
+
 - **Layers on the NVIDIA card** (`--front-layers K`): more layers move work off the AMD cards but leave less of the
   NVIDIA card's VRAM for experts. Check the front stage's start-up log for its expert cache: if it reports fewer slots
   than it wants, use fewer layers or a smaller reserve.

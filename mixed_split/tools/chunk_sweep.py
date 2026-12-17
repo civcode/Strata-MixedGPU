@@ -111,6 +111,7 @@ def variants(two: dict, one: dict | None) -> dict:
         c["args"] = [str(x) for x in c["args"]]
         msc.force_sdma_off(c.setdefault("env", {}))          # the first rule, in every variant
         c["parallel"] = 1
+        c["drafting"] = "mtp"                          # the Human User (2026-12-17): MTP in every benchmark
     return v
 
 

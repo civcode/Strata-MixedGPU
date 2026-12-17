@@ -684,6 +684,15 @@ def gpu_selection(cfg: dict | None, gpu_arg: str | None = None) -> list[int]:
 
 
 # ------------------------------------------------------------------------------------ MIXED_SPLIT (this fork)
+def mixed_split_drafter_line(ei: dict) -> str:
+    """The drafter the engine ran (its /v1/engine "drafting"), named the way people know it: the drafter changes
+    prompt and decode speed (report 0107: DFlash2 read 32K prompts about 20% faster than the MTP on 2x R9700)."""
+    d = str(ei.get("drafting") or "")
+    name = "DFlash2" if d.startswith("dflash") else "MTP draft layer" if d.startswith("mtp") else d
+    note = ei.get("drafting_note")
+    return name + (f" ({note})" if note else "")
+
+
 def parse_long_sizes(arg) -> list:
     """--long's optional SIZES ("64k,128k,256k", "max"): the sizes after vanilla's 32K, in order, without 32K and
     repeats.  [] for a bare --long or none."""
@@ -1116,6 +1125,7 @@ def render_readme(res: dict) -> str:
          "## Model and configuration", "",
          f"- Model and quantization: {model}",
          f"- Context: {mc.get('context') or 'not read'} tokens; parallel slots: {mc.get('parallel_slots') or 1}",
+         *([f"- Drafter: {mixed_split_drafter_line(mc.get('engine_info') or {})}"] if (mc.get("engine_info") or {}).get("drafting") else []),   # MIXED_SPLIT (this fork)
          f"- Settings: the install's own configuration, unchanged"
          + (" (mixed split: CUDA front stage + HIP host)" if mc.get("mixed_split")                  # MIXED_SPLIT (this fork)
             else f"{' (' + mc['config']['backend'] + ' backend)' if mc.get('config', {}).get('backend') else ''}")
