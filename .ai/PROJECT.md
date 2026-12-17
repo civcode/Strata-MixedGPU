@@ -1,6 +1,6 @@
 # Project rules
 
-Read this file at the start of every turn. The collaboration protocol is `.ai/WORKFLOW.md` (version 1.4).
+Read this file at the start of every turn. The collaboration protocol is `.ai/WORKFLOW.md` (version 1.6).
 
 > **FIRST RULE — `HSA_ENABLE_SDMA=0` in EVERY run, no exceptions.** SDMA has a known bug in the AMD driver. Every
 > process that touches a GPU runs with `HSA_ENABLE_SDMA=0`: servers, engines, the front stage, vision helpers, test
@@ -20,8 +20,9 @@ change may assume a particular count on either side. The CUDA process may run va
 cards and the HIP process over its AMD cards; the seam is always from the last CUDA stage to the first HIP stage.
 
 Tested on the test machine, and every change is judged on both:
-1. **One NVIDIA + one AMD card, with overlapping windows**: the configuration most people have; it must decode faster
-   than HIP-only on the same AMD card (one R9700 left idle).
+1. **One NVIDIA + one AMD card**: the configuration most people have; serial windows (`--pipeline-windows 0`, vanilla's
+   rule for two stages) by default. It must decode faster than HIP-only on the same AMD card (one R9700 left idle);
+   overlap that pays on one AMD card is backlog work (`.ai/STATUS.md`).
 2. **One NVIDIA + two AMD cards** (the test machine as it is).
 
 More than one NVIDIA card cannot be tested here with real cards; its code path is exercised with vanilla's same-card
@@ -63,43 +64,52 @@ The engine is at the top level (`src`, `include`, `CMakeLists.txt`); the mixed s
 - The checkout's own `.venv`; build with 28 jobs.
 - **One working directory:** `~/workspace/Strata-heterogeneous`. No further worktrees or clones without saying so in
   the report, and remove them before the turn ends.
-- **Local archive** for everything that stays out of the repository (raw logs, traces, recordings, core dumps, kernel
-  logs, incident evidence): `~/workspace/strata-local-archive/`. Committed: short summaries and tables only, with no
-  home paths, host name, boot IDs or other system details.
-- The vanilla checkout `~/workspace/Strata` and the Human User's own run files are read-only: work on copies.
-- Reference run config: the Human User's IQ3_XXS mixed config (`docs/MIXED_SPLIT.md`, Performance); the recorded
-  agent session for replays is in the local archive (`recordings/session-20261123T170506Z.jsonl`).
+- The vanilla checkout `~/workspace/Strata` and the Human User's own run files are read-only: work on copies in `out/`.
+
+## Storage locations
+
+| Location | Holds | Agents |
+| --- | --- | --- |
+| The repository | code (harnesses and analysis scripts included), handoffs, reports, `.ai/DATA.md`, short summaries and configs a report refers to; no home paths, host name, boot IDs or other system details | per turn ownership |
+| `out/` in the working directory (git-ignored) | run outputs: results, logs, traces, kernel log excerpts, crash evidence, copies of the Human User's files; `out/handoff-NNNN/` per turn, `out/shared/` for reused inputs | write only to their own handoff folder and `shared/`; delete nothing |
+| Large inputs: `~/models/` and `~/workspace/Strata-data/` (packs, MTP drafter) | model files and Strata's data | read-only, used in place |
+| `~/workspace/strata-local-archive/` | the local archive up to 2026-12-17 (older recordings, incident evidence) | read-only |
+
+The data manifest is `.ai/DATA.md`. Nothing a report refers to stays in `/tmp`.
+
+## Hardware the runs use
+
+The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdgpu`, `amd-smi`), their PCIe links
+(`pcieport`, AER) and the NVMe drives the models are read from. The abnormal-state check below covers these.
 
 ## Project stage and hardware test budget
 
 - Stage: **public preview** of the release candidate (Human User, 2026-12-10). `.ai/RC.md` holds the criteria.
 - Budget: **up to 30 minutes of GPU time per handoff**, runs sequential, never two GPU jobs at once. A handoff may
   state a larger budget; Chat AI tells the Human User when it hands it over.
-- Benchmarks: replays of the recorded session, at least 3 runs per variant in alternating order, median and spread.
-  Never compare a traced run with an untraced one.
+- Benchmarks: a replayable workload (the recorded session, or `tools/strata_bench.py`'s generated suite), at least 3
+  runs per variant in alternating order, each from a fresh start; median and spread. Never compare a traced run with an
+  untraced one.
 
 ## Safety in every turn with GPU runs
 
-- **Baseline** before the first GPU run: the kernel lines since boot that match the record signals, `coredumpctl list`
-  since boot, swap use (`free -m`), the boot ID. The same after the last run. After any pause in a turn, check the boot
-  ID before the next run.
-- **Stop signals** count only when they appear **after the baseline** (during or between the turn's runs). Then end
-  the run cooperatively at once, and the handoff: report `Stopped (safety)`.
-  - kernel lines matching `gfxhub|GCVM|page fault|segfault|general protection|Bad page|Bad swap|Oops|BUG:|rcu.*stall|
-    amdgpu.*(fault|reset|timeout|hang)|ring .* timeout|MES failed|Xid|NVRM`, except the display-engine lines named
-    below;
-  - a `non-finite logits` line from the engine; a crash outside the run; a reboot.
-- **Record signals** (report with their times; they do not stop a run):
-  - every matching line already in the baseline (from boot or before the turn), including NVIDIA driver-load `NVRM`
-    lines and AMD initialization lines. **Exception:** a baseline line showing a fault on the compute or memory path
-    (`gfxhub|GCVM|page fault|Bad page|Bad swap|Oops|BUG:|ring .* timeout|Xid`) means the machine already had a fault
-    since boot: start no GPU run, report `Stopped (safety)`, and the Human User decides (usually a reboot first);
-  - display-engine timeouts at any time: `REG_WAIT timeout` from `optc`/`dcn`/`dce`/`hubp` (a monitor output's timing
-    controller, not the compute or memory path);
-  - `amdgpu|workqueue:.*\[amdgpu\]|restore_userptr_worker|svm_range_restore_work|MES`, the engine's `paused the GPU`
-    lines, and growing swap use. Background: the 19 November crash case in `.ai/HARDENING.md`.
-- **After a safety stop** the next handoff states the Human User's decision on GPU runs. No stop-marker files: agents
-  do not create them, and a file left by an earlier turn is not a stop signal.
+- **After each GPU run**, check (`.ai/WORKFLOW.md`, Section 12):
+  - the cards are still there: `nvidia-smi -L` lists the NVIDIA card, `amd-smi list` both AMD cards, and the boot ID
+    is unchanged;
+  - nothing the run started is still running (`pgrep -af 'strata|server.py'`);
+  - the kernel log has no new error since the run started from the GPU drivers, the PCIe bus or storage:
+    `journalctl -k -p err --since '<run start>'`, lines from `amdgpu`, `amdkfd`, `NVRM`/`Xid`, `pcieport`/AER, `nvme`,
+    or `BUG:`/`Oops`/`general protection`/page faults. Display-engine timeouts (`REG_WAIT timeout` from
+    `optc`/`dcn`/`dce`/`hubp`, a monitor output's timing controller) do not count.
+- If a check fails, or the machine reset: no further GPU runs in this turn. Stop what is still running cooperatively,
+  save the log excerpt in `out/handoff-NNNN/`, finish the work that needs no GPU, and report `Stopped (safety)`. The
+  stop lasts only for the turn; no stop, lock or marker files. The Human User decides how runs resume.
+- **A failed run is not a safety stop:** a crash, an exception or `non-finite logits` with all three checks passing is
+  a bug; debug it as usual, and report a `non-finite logits` line with its time and what ran.
+- Warnings are not errors: `workqueue: ... hogged CPU` lines (`restore_userptr_worker`, `svm_range_restore_work`), the
+  engine's `paused the GPU` lines and growing swap use are noted in the report, not a stop (background: the
+  19 November crash case in `.ai/HARDENING.md`).
+- `mixed_split/tools/chunk_sweep.py` runs these checks after each of its runs.
 - **Processes:** start servers and engines only through the tools in `mixed_split/tools/` or a script that calls
   `mixed_split_common.reset_ignored_signals()` first (a background shell job inherits SIGINT ignored). Never `&` or
   `nohup`. Stop them with `stop_cooperatively` (SIGINT and the drain, then SIGTERM); never SIGKILL, never a killing

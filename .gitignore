@@ -95,3 +95,6 @@ node_modules/
 /build-spark/
 /build-vision-spark/
 /.venv-build/
+
+# run outputs of agent turns: the local archive (.ai/WORKFLOW.md 1.6, Section 3)
+/out/

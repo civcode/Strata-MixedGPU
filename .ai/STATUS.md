@@ -1,21 +1,22 @@
 # Status
 
-Turn holder: **Chat AI** (report 0101 reviewed 2026-12-10; no open handoff).
+Turn holder: **Coding Agent, handoff 0102** (prompt-chunk sweep, Tier 2).
 
-- **Milestone:** public preview on vanilla 0.2.15, on `release/mixed-split-preview`. Not published (`.ai/release/preview-1.md`).
-- **One NVIDIA + one AMD (one R9700), tok/s, short suite (reports 0100, 0101):**
-  - serial (`--pipeline-windows 0`, 0099): prompt 1322 / 2813 (20K), suite decode 138.5;
-  - pipelined (0100, setup's current default for one AMD card): prompt ~897 short, suite decode 146.3 (prose -10%);
-  - pipelined + shared prompt loan (0101, opt-in `STRATA_MIXED_SHARED_PREFILL=1`): prompt 1301 / 2819, suite decode
-    126.6. HIP-only: prompt 903 / 2708, suite decode 115.0.
-  - The decode overlap pays only when the speculative windows hit (prose: 12 of 34 stayed on the guess); its tuning is
-    vanilla's speculation code, outside the boundaries. Single short runs vary widely (128.9-150.9).
-- **Two AMD cards:** unchanged throughout 0099-0101.
-- **Penalties:** normal pi requests carry none; the serial-decode notices come from the server's reasoning recovery.
-- **Merged:** the n NVIDIA + m AMD images, `mixed_split/tools/mixed_info.py` (not yet run on the test machine).
-- **Next (decision for the Human User):** compare on real pi sessions with the phase benchmark: serial, pipelined, and
-  pipelined + shared loan on one R9700; the best becomes setup's default for one AMD card. Then the run-through and
-  publication. Priority 2 after the release: n NVIDIA + n AMD (`.ai/design/cuda-side-split.md`).
+- **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
+  merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
+  after-run check).
+- **Last known-good:** tag `mixed-split-0.2.15-preview-1`; the release engines on the test machine (2026-12-17
+  benchmarks, commit `d9a00194`).
+- **2026-12-17 benchmarks (Human User, `tools/strata_bench.py --long`, thinking off, medians):** 2x R9700 32K prompt
+  5,497 tok/s, agent decode 78; NVIDIA + 2x R9700 4,333 / 107; NVIDIA + 1 R9700 with `--pipeline-windows 0`
+  2,825 / 103 (with 2: 1,753); one R9700 3,490 / 96. The second R9700's slot runs at PCIe gen4 x8 (trained down from
+  gen5; no AER errors); the Human User investigates.
+- **Open questions for 0102:** 1+2 reads prompts in 8,192-token chunks (vanilla on the R9700s: up to 32K); 1+1 reads
+  each suite prompt as one 32K chunk, so the cards may not overlap at all.
+- **Setup since the release:** one-AMD default `--pipeline-windows 0` set again when the AMD card count changes;
+  answer 4 (NVIDIA + one AMD card); the benchmark report's layout summary and PCIe links.
+- **Two agents on one slot (`parallel: 1`):** non-finite logits after conversation switches; the restore path is the
+  suspect (`.ai/HARDENING.md`: host-to-GPU restore copies still read pageable memory). Not yet investigated.
 
 ## Backlog: after the first release (Human User, 2026-12-10)
 
