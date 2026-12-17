@@ -103,7 +103,7 @@ list (found 2026-12-14). Its version line names the fork's commit and the Strata
 PRODUCT_VERSION) next to the engine's number, instead of vanilla's "project 0.1.x". The report's MixedGPU section summarises the layout (which card runs which
 layers, each card's expert cache, the hand-off memory, the decode mode) instead of quoting log lines, where the HIP
 process calls its own AMD cards CUDA0, CUDA1. An AMD card's PCIe link is reported as found, with what the slot could
-do when that is more (2026-12-17: the second R9700 of the test machine trained down to gen4 x8). Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
+do when that is more (2026-12-17: the second R9700 of the test machine trained down to gen4 x8). `--longer` (opt-in) adds prompts of about 64K and 128K after every vanilla test, so a run without it is unchanged; the method line lists every prompt size run (vanilla's never matched 32K). Tests: `mixed_split/tests/test_setup_mixed_split.py`; vanilla's `tools/test_setup_*.py` give the same
 results as on vanilla. On an NVIDIA card without a display, setup gives the front stage `--vram-reserve-mib 300` (`--front-arg`;
 report 0105); with a display the host's reserve applies. With one AMD card setup also writes `--prefill auto:8192` in place of a bare `auto` (report 0103); another
 value stays.

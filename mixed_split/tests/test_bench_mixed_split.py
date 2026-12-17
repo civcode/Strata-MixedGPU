@@ -24,6 +24,31 @@ def cfg(extra=()):
             "args": ["--native", "/m.gguf", "--front-exe", "/f/strata", "--front-layers", "15", *extra]}
 
 
+class LongerPrompts(unittest.TestCase):
+    def suite(self, ctx, long=True, longer=()):
+        s = sb.Suite("http://x", "", ctx, 1, False, log=lambda *_: None, want_long=long)
+        s.longer = longer
+        done = []
+        s.warm_up = s.run_chat = s.run_agent = lambda: None
+        s.run_prompt = lambda tokens, label: done.append(label)
+        return s, done
+
+    def test_longer_runs_64k_and_128k_after_the_vanilla_tests(self):
+        s, done = self.suite(262144, longer=(65536, 131072))
+        s.run()
+        self.assertEqual(done, ["4K", "16K", "32K", "64K", "128K"])
+
+    def test_without_longer_the_vanilla_order(self):
+        s, done = self.suite(262144)
+        s.run()
+        self.assertEqual(done, ["4K", "16K", "32K"])
+
+    def test_a_size_beyond_the_context_is_skipped(self):
+        s = sb.Suite("http://x", "", 98304, 1, False, log=lambda *_: None)
+        s.run_prompt(131072, "128K")
+        self.assertIn("128K", s.out["skipped"])
+
+
 class MixedMachine(unittest.TestCase):
     def test_front_card_and_the_configs_amd_cards(self):
         with mock.patch.object(sb, "amd_cards_local", return_value=AMD):

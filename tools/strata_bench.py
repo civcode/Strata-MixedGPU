@@ -417,6 +417,8 @@ class Suite:
             self.run_clients(self.clients)
         if self.want_long:
             self.run_prompt(32768, "32K")
+        for tokens in getattr(self, "longer", ()):     # MIXED_SPLIT (this fork): --longer, after every vanilla test
+            self.run_prompt(tokens, f"{tokens // 1024}K")
         return self.out
 
 
@@ -1093,7 +1095,7 @@ def render_readme(res: dict) -> str:
           f"timed. One warm-up chat and a 1K prompt are discarded first. Every prompt starts with a unique tag, so the conversation "
           f"cache cannot help the fresh-prompt tests.", "",
           f"- short chat: the three questions of `tools/ab_engine.py`, up to {CHAT_MAX_TOKENS} new tokens, {p['runs']} runs",
-          f"- 4K / 16K{' / 32K' if 'prompt' in res['results'] and '32K' in res['results']['prompts'] else ''} prompts: generated word lists sized by a calibration request, "
+          f"- {' / '.join(res['results'].get('prompts') or {}) or '4K / 16K'} prompts: generated word lists sized by a calibration request, "   # MIXED_SPLIT (this fork): every size run (the vanilla test never matched 32K)
           f"{LONG_MAX_TOKENS} new tokens, {p['runs']} fresh prompts each",
           f"- agent session: system prompt and four tools, then {AGENT_TURNS} turns that each add about {AGENT_WORDS} words of a project file "
           f"and continue from the model's own earlier answers (the way agent clients resend a conversation), {AGENT_MAX_TOKENS} new tokens per turn, "
@@ -1193,6 +1195,9 @@ def main(argv=None) -> int:
     ap.add_argument("--runs", type=int, default=3, help="runs per test (default 3)")
     ap.add_argument("--clients", type=int, default=0, metavar="N", help="also send N requests at once")
     ap.add_argument("--long", action="store_true", help="also a prompt of about 32,768 tokens")
+    ap.add_argument("--longer", action="store_true",   # MIXED_SPLIT (this fork)
+                    help="also prompts of about 65,536 and 131,072 tokens, after every other test (implies --long; "
+                         "a size larger than the context is skipped)")
     ap.add_argument("--think", action="store_true", help="leave thinking on (the default suite turns it off)")
     ap.add_argument("--out", help="where to write the results folder (default: bench/results)")
     ap.add_argument("--compare", metavar="DIR", help="a results folder (or its results.json) to put beside this run")
@@ -1258,7 +1263,8 @@ def main(argv=None) -> int:
                 return 1
         t0 = time.time()
         pre = collect_machine(base, key, cfg, a.gpu)
-        suite = Suite(base, key, pre.get("context"), max(1, a.runs), a.think, log=say, want_clients=a.clients, want_long=a.long)
+        suite = Suite(base, key, pre.get("context"), max(1, a.runs), a.think, log=say, want_clients=a.clients, want_long=a.long or a.longer)
+        suite.longer = (65536, 131072) if a.longer else ()   # MIXED_SPLIT (this fork): --longer
         slots = pre.get("parallel_slots") or 1
         if a.clients and a.clients > slots:
             say(f"Note: the server runs {slots} request(s) at a time (--batch), so {a.clients} clients will partly wait their turn.")
@@ -1268,9 +1274,10 @@ def main(argv=None) -> int:
         if not machine.get("gpu"):
             machine["gpu"] = pre.get("gpu")
         res = {"schema": SCHEMA, "tool": "tools/strata_bench.py", "date": datetime.date.today().isoformat(),
-               "params": {"runs": suite.runs, "think": a.think, "clients": a.clients, "long": a.long, "started_server": started,
+               "params": {"runs": suite.runs, "think": a.think, "clients": a.clients, "long": a.long or a.longer, "started_server": started,
+                          **({"longer": True} if a.longer else {}),   # MIXED_SPLIT (this fork)
                           "command": "python tools/strata_bench.py" + "".join(
-                              f" {x}" for x in (f"--clients {a.clients}" if a.clients else "", "--long" if a.long else "",
+                              f" {x}" for x in (f"--clients {a.clients}" if a.clients else "", "--longer" if a.longer else "--long" if a.long else "",
                                                 "--think" if a.think else "", f"--runs {a.runs}" if a.runs != 3 else "") if x)},
                "elapsed_s": time.time() - t0, "machine": machine, "results": out}
         parent = Path(a.out) if a.out else ROOT / "bench" / "results"
