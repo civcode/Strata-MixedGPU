@@ -1,13 +1,10 @@
 # Project rules
 
-Read this file at the start of every turn. The collaboration protocol is `.ai/WORKFLOW.md` (version 1.6).
+Read this file at the start of every turn. The collaboration protocol is `.ai/WORKFLOW.md` (version 1.8).
 
-> **FIRST RULE — `HSA_ENABLE_SDMA=0` in EVERY run.** The only exception is the one the Human User recorded below
-> ("Exception to the first rule"). SDMA has a known bug in the AMD driver. Every
-> process that touches a GPU runs with `HSA_ENABLE_SDMA=0`: servers, engines, the front stage, vision helpers, test
-> binaries and CTest (`mixed_split/tools/ctest_sdma_off.sh`), probes and one-off scripts. Every run config's `"env"`
-> has `"HSA_ENABLE_SDMA": "0"`; setup writes it, `check_launch.py` refuses a config without it, and the tools refuse
-> any other value in the shell. A run without it is invalid: its results are discarded and the report says so.
+> **FIRST RULE — `HSA_ENABLE_SDMA=0` in EVERY run.** SDMA has a known bug in the AMD driver. Every process that
+> touches a GPU runs with it, and every run config's `"env"` has `"HSA_ENABLE_SDMA": "0"`; setup writes it and the tools
+> enforce it. A run without it is invalid: its results are discarded and the report says so.
 
 ## What this project is
 
@@ -22,8 +19,7 @@ cards and the HIP process over its AMD cards; the seam is always from the last C
 
 Tested on the test machine, and every change is judged on both:
 1. **One NVIDIA + one AMD card**: the configuration most people have; serial windows (`--pipeline-windows 0`, vanilla's
-   rule for two stages) by default. It must decode faster than HIP-only on the same AMD card (one R9700 left idle);
-   overlap that pays on one AMD card is backlog work (`.ai/STATUS.md`).
+   rule for two stages) by default.
 2. **One NVIDIA + two AMD cards** (the test machine as it is).
 
 More than one NVIDIA card cannot be tested here with real cards; its code path is exercised with vanilla's same-card
@@ -66,7 +62,7 @@ link of the NVIDIA card, ROCm's `core-X.Y` folder) are test points, not design a
 
 | What | Where |
 | --- | --- |
-| Base | vanilla 0.2.15, `c77572806996349b49995e4f98d41b5294d36a21`. 0.2.16 read prompts 15-20% slower on 2x R9700 (report 0084), so the branch stayed on 0.2.15. The cause is not known: MMQ is not it (report 0107: on 0.2.15 the MMQ build reads prompts at the same speed; the fused int8 kernels run either way). Moving up is the next milestone |
+| Base | vanilla 0.2.15, `c77572806996349b49995e4f98d41b5294d36a21`; moving up is the next milestone |
 | Working branch | `main` (until the preview is published: `release/mixed-split-preview`) |
 | Full development history | the Human User's private repository; not pushed from here |
 | Design and differences | `.ai/SEAM.md`, `.ai/DIVERGENCE.md`, `.ai/HARDENING.md`; RC criteria `.ai/RC.md` |
@@ -80,8 +76,7 @@ The engine is at the top level (`src`, `include`, `CMakeLists.txt`); the mixed s
 - HIP: ROCm at `/opt/rocm/core-10.1`, `-DCMAKE_HIP_ARCHITECTURES=gfx1201 -DSTRATA_PREFILL_MMQ=ON -DSTRATA_MMQ=OFF` (vanilla's; MMQ made no difference, report 0107).
 - CUDA: 13.0 at `/usr/local/cuda-13.0` (`/usr/local/cuda` is 12.0 and cannot build 0.2.15; leave it), driver 580.
 - The checkout's own `.venv`; build with 28 jobs.
-- **One working directory:** `~/workspace/Strata-heterogeneous`. Further clones only where a handoff asks for them,
-  under `out/handoff-NNNN/`; say so in the report.
+- **One working directory:** `~/workspace/Strata-heterogeneous`. Further clones go under `out/handoff-NNNN/`.
 - **Setup runs in an agent clone:** `STRATA_SETTINGS_FILE=<clone>/settings.json`, so setup's remembered settings stay
   in the clone; then `--data-dir ~/workspace/Strata-data` and `--gguf-dir` may be passed (they are remembered there
   only).
@@ -90,27 +85,18 @@ The engine is at the top level (`src`, `include`, `CMakeLists.txt`); the mixed s
 ## The Human User's word
 
 An explicit instruction of the Human User in the agent's session overrides this file and the handoff for that turn
-(Human User, 2026-12-17, after report 0108 stopped twice against a direct instruction). The agent states once, in one
-line, which rule the instruction overrides and what the risk is, then does it without asking again, and quotes the
-instruction in its report. Chat AI then brings lasting changes into this file.
-
-**Exception to the first rule (the Human User, 2026-12-17), handoffs 0111 to 0115 only:** the three
-`mixed_split/tools/park_stress.py --sdma on` rounds of 0111-0114 (in 0113 and 0114: `.ai/runs/park-011N.json`) and
-the three `bench_set.py --sdma-on` benchmarks of 0115 ("First, measure what SDMA=0 actually costs ... => lets do that") run with `HSA_ENABLE_SDMA=1`, to find out whether the current code
-still needs it ("can we recreate the exact circumstances but with our current code and try if it works now without
-export HSA_ENABLE_SDMA=0"; "make it three rounds"). Nothing else changes: every other process keeps
-`HSA_ENABLE_SDMA=0`, and the tools keep refusing another value.
+(`.ai/WORKFLOW.md`, Section 3, "Precedence").
 
 ## Storage locations
 
 | Location | Holds | Agents |
 | --- | --- | --- |
 | The repository | code (harnesses and analysis scripts included), handoffs, reports, `.ai/DATA.md`, short summaries and configs a report refers to; no home paths, host name, boot IDs or other system details | per turn ownership |
-| `out/` in the working directory (git-ignored) | run outputs: results, logs, traces, kernel log excerpts, crash evidence, copies of the Human User's files; `out/handoff-NNNN/` per turn, `out/shared/` for reused inputs | write only to their own handoff folder and `shared/`; delete nothing |
-| Large inputs: `~/models/` and `~/workspace/Strata-data/` (packs, MTP drafter) | model files and Strata's data | read-only, used in place; exception: Strata's own setup and tools may write their small bookkeeping files there (for example the MTP check's `tensors/verified.json`); no model, pack or drafter file is changed, added or deleted |
-| `~/workspace/strata-local-archive/` | the local archive up to 2026-12-17 (older recordings, incident evidence) | read-only |
+| `out/` in the working directory (git-ignored) | run outputs: results, logs, traces, kernel log excerpts, crash evidence, copies of the Human User's files; `out/handoff-NNNN/` per turn, `out/shared/` for reused inputs | delete nothing |
+| Large inputs: `~/models/` and `~/workspace/Strata-data/` (packs, MTP drafter) | model files and Strata's data | used in place; agents do not change or delete files there |
+| `~/workspace/strata-local-archive/` | the local archive up to 2026-12-17 (older recordings, incident evidence) | agents do not change or delete files there |
 
-The data manifest is `.ai/DATA.md`. Nothing a report refers to stays in `/tmp`.
+The data manifest is `.ai/DATA.md`.
 
 ## Hardware the runs use
 
@@ -122,44 +108,21 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
 - Stage: **public preview** of the release candidate (Human User, 2026-12-10). `.ai/RC.md` holds the criteria.
 - Budget: **up to 30 minutes of GPU time per handoff**, runs sequential, never two GPU jobs at once. A handoff may
   state a larger budget; Chat AI tells the Human User when it hands it over.
-- Benchmarks: a replayable workload (the recorded session, or `tools/strata_bench.py`'s generated suite), at least 3
-  runs per variant in alternating order, each from a fresh start; median and spread. Where the Human User asks for one
-  run per configuration (a published benchmark set, or `strata bench run`, which fixes its own repeats), the handoff
-  says so and one run is enough. Never compare a traced run with an
-  untraced one. **The MTP drafter in every benchmark** (CUDA, HIP and mixed; `"drafting": "mtp"` in the run config;
-  the Human User, 2026-12-17): vanilla's Auto picks DFlash2 on a layer split, which changes prompt speed by about 20%
-  (report 0107). Check the drafter the engine reports (`/v1/engine` "drafting").
+- Benchmarks: at least 3 runs per variant in alternating order, each from a fresh start; median and spread. Where the
+  Human User asks for one run per configuration, one run is enough. Never compare a traced run with an untraced one.
+  **The MTP drafter in every benchmark** (`"drafting": "mtp"`; the Human User, 2026-12-17): check the drafter the
+  engine reports.
 
 ## Safety in every turn with GPU runs
 
-- **After each GPU run**, check with `mixed_split/tools/after_run.py` (`begin` before the run, `end` after it; do not
-  write your own check). It checks (`.ai/WORKFLOW.md`, Section 12):
-  - the cards are still there: `nvidia-smi -L` lists the NVIDIA card, `amd-smi list` both AMD cards, and the boot ID
-    is unchanged;
-  - nothing the run started is still running (engines and servers by executable, never the checking shell);
-  - the kernel log has no new error since the run started from the GPU drivers, the PCIe bus or storage:
-    `journalctl -k -p err --since '<run start>'`, lines from `amdgpu`, `amdkfd`, `NVRM`/`Xid`, `pcieport`/AER, `nvme`,
-    or `BUG:`/`Oops`/`general protection`/page faults. Display-engine timeouts (`REG_WAIT timeout` from
-    `optc`/`dcn`/`dce`/`hubp`, a monitor output's timing controller) do not count.
-- If a check **finds a symptom** (`after_run.py end` exit 1), or the machine reset: no further GPU runs in this turn. Stop what is still running cooperatively,
-  save the log excerpt in `out/handoff-NNNN/`, finish the work that needs no GPU, and report `Stopped (safety)`. The
-  stop lasts only for the turn; no stop, lock or marker files. The Human User decides how runs resume.
-- **A check that cannot run is not a symptom** (exit 2: a wrong command, a missing tool): fix the cause and run the
-  check again for the same run; stop only if it still cannot run, and report that as a tool error.
-- **A failed run is not a safety stop:** a crash, an exception or `non-finite logits` with all three checks passing is
-  a bug; debug it as usual, and report a `non-finite logits` line with its time and what ran.
-- Warnings are not errors: `workqueue: ... hogged CPU` lines (`restore_userptr_worker`, `svm_range_restore_work`), the
-  engine's `paused the GPU` lines and growing swap use are noted in the report, not a stop (background: the
-  19 November crash case in `.ai/HARDENING.md`).
-- `mixed_split/tools/chunk_sweep.py` and `bench_set.py` run these checks after each of their runs. **Benchmarks of
-  run configs go through `bench_set.py`**: it puts `HSA_ENABLE_SDMA=0` and the MTP into each config copy itself.
-- **Processes:** start servers and engines only through the tools in `mixed_split/tools/` or a script that calls
-  `mixed_split_common.reset_ignored_signals()` first (a background shell job inherits SIGINT ignored). Never `&` or
-  `nohup`, with two exceptions: `mixed_split/tools/park_rounds.py` and `bench_set.py` are started detached
-  (`setsid nohup ... &`) so that no command timeout can end their runs (report 0112); they install their own SIGINT
-  and SIGTERM handling, reset inherited ignored signals for what they start, and stop their runs cooperatively. Stop processes with `stop_cooperatively`
-  (SIGINT and the drain, then SIGTERM); never SIGKILL, never a killing `subprocess` timeout, and never let an agent's
-  command timeout end a GPU process: a GPU job that may outlast it goes through one of these two. Otherwise run each
-  GPU job in the foreground; afterwards `pgrep -af 'strata|server.py'` shows nothing
-  of it. If something survives SIGINT and SIGTERM, start nothing more and report it.
-- Do not dispatch, enable or add GitHub Actions.
+- **After each GPU run:** `mixed_split/tools/after_run.py` (`begin` before the run, `end` after it). Exit 1 is a symptom:
+  no further GPU runs in this turn, stop what still runs cooperatively, save the log excerpt in `out/handoff-NNNN/`,
+  finish the work that needs no GPU, and report `Stopped (safety)`. Exit 2 means the check itself could not run: fix
+  that and check again. A crash, an exception or `non-finite logits` with a normal check is a bug, not a safety stop.
+- Warnings are not errors: `hogged CPU` lines, the engine's `paused the GPU` lines and swap use are noted in the
+  report.
+- **GPU jobs** start through the tools in `mixed_split/tools/`; benchmarks of run configs through `bench_set.py`, which
+  writes `HSA_ENABLE_SDMA=0` and the MTP into each config copy and runs the after-run check. Jobs that may outlast an
+  agent's command timeout are started detached through `bench_set.py` or `park_rounds.py`.
+- **Never SIGKILL a GPU process.** Stop it with `stop_cooperatively` (SIGINT, then SIGTERM). If it survives both, start
+  nothing more and report it.

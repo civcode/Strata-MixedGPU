@@ -1,6 +1,6 @@
 # AI-Assisted Rapid Prototyping Workflow
 
-**Version:** 1.6  
+**Version:** 1.8  
 **Purpose:** A practical operating protocol for a Human User, a Chat AI, and a local Coding Agent collaborating through a shared GitHub repository.
 
 **Changes in 1.1:** The Coding Agent now runs in one of two performance tiers, chosen per handoff (Section 4, "Coding Agent tiers").
@@ -14,6 +14,10 @@
 **Changes in 1.5:** Three storage locations with fixed roles: the repository for code and findings, the git-ignored `out/` folder for run outputs, and a read-only large-input location for models, datasets, and recordings (rule 13, Section 3). Nothing that is kept lives in `/tmp` or another temporary location. Data manifest for large inputs. No `git clean -x` or `-X` (Section 3). Reports, benchmarks, study code, and the instructions in Section 14 follow the storage rules.
 
 **Changes in 1.6:** Stop signals and record signals are replaced by a check for an abnormal hardware state after each hardware run, based on symptoms the agent can observe (rule 11, Section 12). A safety stop lasts only for the current turn; no stop, lock or marker files. Tooling checks run configurations but keeps no stop state.
+
+**Changes in 1.7:** The Human User's explicit instruction ranks above the project file and the handoff (Sections 3, 4). A blocked turn continues when the Human User gives the missing authorization (Section 4). Writes to the large-input location where the project file allows them (Section 3). Stop conditions in a handoff are checked first (Section 7).
+
+**Changes in 1.8:** Restrictions removed rather than clauses added: core rule 13 (temporary locations; the storage section keeps it), the ban on comparing live sessions (Section 12), the exception for writes to the large-input location (agents now only must not change or delete files there), the list of files a Tier 2 agent may change (Sections 4, 7), the rule on checking stop conditions (Section 7), and the repetitions in the Coding Agent's list (Section 14).
 
 ## 1. Objective
 
@@ -43,7 +47,6 @@ The shared **GitHub repository** is the source of truth for code, implementation
 10. **Use the cheapest tier that can do the work.** Every handoff names exactly one agent tier. Tier 2 is the default. Tier 1 is used only when the handoff states why the work is complex and why it cannot be done as productively by Chat AI.
 11. **Safety before progress.** The project's safety rules apply to every run, without exception. If a hardware run leaves the device, a process or the kernel log in an abnormal state, the agent makes no further hardware runs in that turn and reports, even if the task is unfinished (Section 12).
 12. **Respect the Human User's files and private data.** Agents work on copies of the Human User's own files. Private and bulky material stays out of the repository (Section 3).
-13. **Nothing that is kept lives in a temporary location.** Code goes into the repository, run outputs into `out/`, and large inputs are read in place from the large-input location. `/tmp` and similar locations hold only disposable intermediates (Section 3).
 
 ## 3. Repository Convention
 
@@ -71,7 +74,7 @@ repository/
     ├── handoff-0002/
     └── ...
 
-<large-input location>/              # Outside the project; read-only; path set in PROJECT.md
+<large-input location>/              # Outside the project; path set in PROJECT.md
 ```
 
 ### Project file: `.ai/PROJECT.md`
@@ -86,7 +89,7 @@ One short file holds the rules that apply to **every** turn, so handoffs do not 
 - **Length:** about one page. It states rules, not history or design detail; link to other files for those. An incident that led to a rule is described in a separate file; `PROJECT.md` keeps only the rule and the link.
 - **Readers:** Chat AI and the Coding Agent, in both tiers, read it at the start of every turn before anything else.
 - **Changes:** Chat AI edits it, and only on the Human User's direction or with the Human User's agreement. The Coding Agent does not change it; if a rule there blocks the task, it reports that.
-- **Precedence:** a handoff may narrow these rules for one turn but may not override them. If a handoff and the project file conflict, the agent follows the project file and reports the conflict.
+- **Precedence:** the Human User's explicit instruction, then the project file, then the handoff. A handoff may narrow the project file's rules for one turn but may not override them; if they conflict, the agent follows the project file and reports the conflict. An explicit instruction of the Human User in the agent's session overrides both for that turn: the agent states once, in one line, which rule it overrides and the risk, then acts without asking again, and quotes the instruction in its report. Chat AI brings lasting changes into the project file.
 
 ### Status file: `.ai/STATUS.md`
 
@@ -104,7 +107,7 @@ Every file a turn produces or uses has one of three places. The roles are fixed;
 | --- | --- | --- |
 | **Repository** (committed) | All code, including benchmark harnesses, workload generators, and analysis scripts; handoffs, reports, the data manifest; short summaries and configuration files that a report refers to | Read and write, per turn ownership |
 | **`out/`** (in the working directory, git-ignored) | Run outputs: results, logs, traces, profiles, crash evidence, copies of the Human User's files, reused inputs, and derived data. `out/` is the project's **local archive** | Agents write only to their own handoff folder and to `shared/` |
-| **Large-input location** (outside the project) | Large inputs shared across projects: model files, large datasets, video and sensor recordings | Read-only for agents |
+| **Large-input location** (outside the project) | Large inputs shared across projects: model files, large datasets, video and sensor recordings | Agents do not change or delete files there |
 
 **Temporary locations.** `/tmp` and similar locations hold only disposable intermediates, such as build artifacts. Nothing a report refers to, nothing a later turn may need, and no code lives there.
 
@@ -118,8 +121,8 @@ Every file a turn produces or uses has one of three places. The roles are fixed;
 
 **Large inputs**
 
-- Models, datasets, and recordings too large for the project stay in the large-input location named in `.ai/PROJECT.md`. Where the agent runs in a sandbox, that location is a read-only exception in the sandbox, so the rule is enforced by tooling.
-- Agents read large inputs in place. They never copy them into the repository or `out/` and never write to the large-input location.
+- Models, datasets, and recordings too large for the project stay in the large-input location named in `.ai/PROJECT.md`.
+- Agents read large inputs in place. They never copy them into the repository or `out/` and never change or delete the files there.
 - **Data manifest.** A committed manifest (`.ai/DATA.md` unless `.ai/PROJECT.md` names another path) lists each large input and each reused derived asset: name, path, version or date, size or checksum, and source. Reports name the assets they used by their manifest entry. The Human User places assets in the large-input location; Chat AI records them in the manifest. An agent that creates a reused derived asset in `out/shared/` adds it to the manifest in its turn.
 - **Large derived data** (extracted frames, rectified images, feature caches, quantized models) goes in `out/shared/`, or in the separate writable location `.ai/PROJECT.md` names for it.
 - A missing asset is reported, not downloaded, unless the handoff allows the download and names where it goes.
@@ -156,6 +159,7 @@ Every file a turn produces or uses has one of three places. The roles are fixed;
 
 - Defines goals, constraints, and priorities.
 - Makes decisions that cannot be reasonably inferred or require human judgment.
+- Is the final authority: may decide or override any rule directly in either AI's session (Section 3, "Precedence").
 - Copies Chat AI's short agent prompt into the Coding Agent interface, **started with the model for the tier the prompt names**.
 - Copies the Coding Agent's short completion message back into Chat AI.
 
@@ -191,7 +195,7 @@ Within the handoff's objective and constraints, the Coding Agent should:
 4. Make reasonable corrections and repeat local operations autonomously.
 5. Continue until the **overall** completion criteria are met.
 6. Check that no process it started on the hardware is still running (Section 12).
-7. Write the **matching concise report**, commit and push its changes, and return a short completion message. **The turn ends there:** exactly one report per handoff number, and no further commits after the completion message. Follow-up work, however small, is a new handoff.
+7. Write the **matching concise report**, commit and push its changes, and return a short completion message. **The turn ends there:** exactly one report per handoff number, and no further commits after the completion message. Follow-up work, however small, is a new handoff. **Exception:** after a `Blocked` report, if the Human User gives the missing decision or authorization in the session, the agent continues the same turn and adds to the same report.
 
 It should not ask Chat AI to solve ordinary implementation difficulties mid-turn or return partial progress merely after one failed attempt. It may report **Blocked** or **Partial** only when there is a genuine unresolved obstacle after reasonable effort, or it needs unavailable resources, authorization, or a consequential human decision.
 
@@ -204,7 +208,7 @@ The tier is a property of the **handoff**, not of the project. Chat AI chooses i
 | Model | Frontier | Smaller, cheaper |
 | Kind of work | Architecture and complex development that depends on the local environment | Build, flash, run, test, debug, and benchmark code that is mostly complete |
 | Typical signal | Correctness of each step can only be judged by a local build, run, or device, and there are many such steps | The design and most of the code exist; what remains is making it build and run and measuring it |
-| Design authority | May make design and implementation decisions **inside the boundaries the handoff states** | May fix what is needed to meet the completion criteria **inside the files and interfaces the handoff names** |
+| Design authority | May make design and implementation decisions **inside the boundaries the handoff states** | May fix what is needed to meet the completion criteria, without redesign |
 | Handoff style | Goal, boundaries, constraints, completion criteria | More explicit: what to build, what to run, what result to expect |
 
 **Choosing the tier**
@@ -219,7 +223,7 @@ The tier is a property of the **handoff**, not of the project. Chat AI chooses i
 **Authority and escalation**
 
 - A **Tier 1** agent works within the architecture Chat AI has set. It records any design decision or deviation that matters to later work in its report. A change to the handoff's stated boundaries is a consequential decision: it reports instead of proceeding.
-- A **Tier 2** agent resolves ordinary build failures, integration bugs, configuration mistakes, and small code defects on its own. If meeting the completion criteria would require a design change, an interface change outside the named scope, or substantial new development, it stops that part, completes what it can, and reports **Partial** or **Blocked** with the line `Tier escalation recommended` and the reason. It does not attempt the redesign.
+- A **Tier 2** agent resolves ordinary build failures, integration bugs, configuration mistakes, and small code defects on its own. If meeting the completion criteria would require a design change, an interface change, or substantial new development, it stops that part, completes what it can, and reports **Partial** or **Blocked** with the line `Tier escalation recommended` and the reason. It does not attempt the redesign.
 - On an escalation, Chat AI decides whether to do the work itself or issue a Tier 1 handoff. The agent does not change tier mid-turn.
 
 ## 5. Exclusive Turn Ownership
@@ -332,7 +336,6 @@ State expected results, not a needlessly prescriptive command list.
 ## Constraints
 Important architectural boundaries, interfaces, and user requirements.
 Tier 1: the boundaries within which the agent may make design decisions.
-Tier 2: the files and interfaces the agent may change.
 
 ## Hardware Test Budget (optional)
 Total runtime allowed for tests on the agent's hardware in this turn.
@@ -519,7 +522,6 @@ Tests on the Coding Agent's hardware should be **meaningful but time-efficient**
 
 ### Benchmark claims
 
-- **Use a replayable workload.** Compare variants on the same recorded or synthetic workload, not on separate live sessions; live sessions differ too much to compare. The workload is listed in the data manifest and lives in `out/shared/` or the large-input location; the harness and any generator are committed.
 - **Repeat and alternate.** At least three runs per variant, in alternating order (A B C A B C …), each from a fresh start. Report the median and the spread.
 - **A difference inside the spread is not a finding.** Say "no measurable difference" instead.
 - **Quote the effective configuration.** Programs often rewrite or derive options at startup. Report the configuration the program states it actually uses, and check whether two variants that look different are in fact the same.
@@ -581,24 +583,16 @@ If Chat AI cannot write to the repository, it must say so and provide usable imp
 **If you are Coding Agent:**
 
 - Sync the exact specified revision, read `.ai/PROJECT.md`, then read the exact handoff, including its tier.
-- Own the whole batch autonomously: implement, integrate, test, debug, and retry as needed.
-- Keep hardware tests short and within the budget; report planned checks you did not run.
-- Follow the project's first rule in every run. After each hardware run, check the device, your processes and the kernel log; if any is abnormal, make no further hardware runs, save the log excerpt, and report `Stopped (safety)`. Never create stop, lock or marker files.
-- Never force-kill hardware processes; leave nothing running at the end of the turn.
-- Work in the one working directory, on copies of the Human User's files.
-- Keep nothing in `/tmp` that a report refers to or a later turn may need. Commit all code, including harnesses and scripts. Write run outputs only to `out/handoff-NNNN/` and `out/shared/`; delete nothing in `out/`; never run `git clean -x` or `-X`.
-- Read large inputs in place from the large-input location; never copy them or write there. Name the assets you used by manifest entry, and report missing assets instead of downloading them.
-- For measurements, use a replayable workload, repeat runs, and report the effective configuration and the spread.
-- Do not edit `.ai/PROJECT.md` or `.ai/STATUS.md`.
-- **Tier 1:** make design decisions inside the handoff's boundaries and record them in the report.
-- **Tier 2:** fix what is needed inside the named scope; if the work needs redesign or substantial new development, stop that part and recommend tier escalation.
-- Do not return partial progress for ordinary recoverable issues.
+- Own the whole batch autonomously: implement, integrate, test, debug, and retry as needed. Do not return partial progress for ordinary recoverable issues.
+- **Tier 1:** make design decisions inside the handoff's boundaries and record them in the report. **Tier 2:** if the work needs redesign or substantial new development, stop that part and recommend tier escalation.
+- Commit all code. Run outputs go to `out/handoff-NNNN/`; delete nothing in `out/`.
+- An explicit instruction of the Human User in your session overrides the project file and the handoff: name the rule and the risk in one line, then act, and quote the instruction in the report.
 - Produce a **minimal task-relevant report**, commit and push, and return the brief completion message. One report per handoff; no commits after the completion message.
-- Stop modifying project files when your turn is handed back.
+- The rules in Sections 3 and 12 apply.
 
 **If you are the Human User:**
 
-- Provide direction and decisions.
+- Provide direction and decisions. Your explicit instruction overrides the project file and the handoff, in either AI's session.
 - Start the Coding Agent with the model for the tier named on the first line of the agent prompt.
 - Agree changes to `.ai/PROJECT.md`, including the project stage and the hardware test budget.
 - Decide whether and how hardware runs resume after a safety stop.
@@ -608,7 +602,7 @@ If Chat AI cannot write to the repository, it must say so and provide usable imp
 
 ---
 
-**Fundamental operating model:** Chat AI **implements what it can adequately check** and delegates **substantial coherent batches** selectively, each to the **cheapest agent tier that can do the work**. Coding Agent executes **autonomously to completion** with local resources, within the authority of its tier and a short hardware test budget. **Only one AI modifies the repository at a time**, and an open handoff shows who. `.ai/PROJECT.md` carries the standing rules, `.ai/STATUS.md` the current state, and numbered handoffs and reports the context of each delegation. Code and findings live in the repository, run outputs in `out/`, and large inputs in the read-only large-input location; nothing that is kept lives in a temporary location. Human coordination stays minimal.
+**Fundamental operating model:** Chat AI **implements what it can adequately check** and delegates **substantial coherent batches** selectively, each to the **cheapest agent tier that can do the work**. Coding Agent executes **autonomously to completion** with local resources, within the authority of its tier and a short hardware test budget. **Only one AI modifies the repository at a time**, and an open handoff shows who. `.ai/PROJECT.md` carries the standing rules, `.ai/STATUS.md` the current state, and numbered handoffs and reports the context of each delegation. Code and findings live in the repository, run outputs in `out/`, and large inputs in the large-input location; nothing that is kept lives in a temporary location. Human coordination stays minimal.
 
 
 **Fresh-session efficiency:** Assume every turn, Coding Agent or Chat AI, may begin without previous conversational context. A Coding Agent turn starts from `.ai/PROJECT.md` and the numbered handoff; a Chat AI session starts from `.ai/PROJECT.md` and `.ai/STATUS.md`. The handoff should contain only the information necessary to execute the assigned task. Do not reproduce project history or general architecture already discoverable in the repository. The Coding Agent should inspect only the files and context relevant to its immediate task, retrieving additional information when a concrete need arises. Previous reports and historical handoffs should not be read by default.
