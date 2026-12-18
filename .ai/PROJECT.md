@@ -77,8 +77,9 @@ An explicit instruction of the Human User in the agent's session overrides this 
 line, which rule the instruction overrides and what the risk is, then does it without asking again, and quotes the
 instruction in its report. Chat AI then brings lasting changes into this file.
 
-**Exception to the first rule (the Human User, 2026-12-17), handoffs 0111 to 0114 only:** the three
-`mixed_split/tools/park_stress.py --sdma on` rounds of each (in 0113 and 0114: `.ai/runs/park-011N.json`) run with `HSA_ENABLE_SDMA=1`, to find out whether the current code
+**Exception to the first rule (the Human User, 2026-12-17), handoffs 0111 to 0115 only:** the three
+`mixed_split/tools/park_stress.py --sdma on` rounds of 0111-0114 (in 0113 and 0114: `.ai/runs/park-011N.json`) and
+the three `bench_set.py --sdma-on` benchmarks of 0115 ("First, measure what SDMA=0 actually costs ... => lets do that") run with `HSA_ENABLE_SDMA=1`, to find out whether the current code
 still needs it ("can we recreate the exact circumstances but with our current code and try if it works now without
 export HSA_ENABLE_SDMA=0"; "make it three rounds"). Nothing else changes: every other process keeps
 `HSA_ENABLE_SDMA=0`, and the tools keep refusing another value.

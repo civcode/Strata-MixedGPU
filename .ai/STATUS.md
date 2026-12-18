@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0114 reviewed 2026-12-18; no open handoff).
+Turn holder: **Coding Agent** (handoff 0115 open, 2026-12-18).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,6 +64,8 @@ Turn holder: **Chat AI** (report 0114 reviewed 2026-12-18; no open handoff).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
+- **Handoff 0115:** what SDMA=0 costs: 2x R9700, off against on, three each alternating. If small, the rule stays
+  and the SDMA question is closed.
 - **Report 0114 (the SDMA test, NVIDIA + 2x R9700, 2026-12-17/18 overnight):** five 60-minute rounds, about 2,400
   park/restore switches each at 150-240K tokens; three with SDMA on (about 7,100 restores), two controls. All after-run
   checks normal; no kernel errors, no non-finite logits, no GPU pauses; one `kfd_process_wq_release` CPU-hog warning

@@ -32,9 +32,12 @@ import mixed_split_common as msc  # noqa: E402
 COOPERATIVE_MARK = "never SIGKILL a GPU process"     # in a strata_bench.py whose stop_server is cooperative
 
 
-def prepare(name: str, checkout: Path, src: Path, out: Path) -> Path:
+def prepare(name: str, checkout: Path, src: Path, out: Path, sdma_on: bool = False) -> Path:
     cfg = json.loads(src.read_text(encoding="utf-8-sig"))
-    msc.force_sdma_off(cfg.setdefault("env", {}))
+    if sdma_on:                                         # only with --sdma-on NAME and --override (main checks)
+        cfg.setdefault("env", {})["HSA_ENABLE_SDMA"] = "1"
+    else:
+        msc.force_sdma_off(cfg.setdefault("env", {}))
     cfg["drafting"] = "mtp"
     exe = Path(cfg.get("exe") or "")
     if not (exe if exe.is_absolute() else checkout / exe).exists():
@@ -45,14 +48,19 @@ def prepare(name: str, checkout: Path, src: Path, out: Path) -> Path:
     return dst.resolve()
 
 
-def bench(checkout: Path, cfg: Path, args: list, res: Path) -> int:
+def bench(checkout: Path, cfg: Path, args: list, res: Path, sdma_on: bool = False) -> int:
     py = checkout / ".venv" / "bin" / "python"
     tool = checkout / "tools" / "strata_bench.py"
     if COOPERATIVE_MARK not in tool.read_text(encoding="utf-8"):
         raise SystemExit(f"{tool} still stops its server with SIGKILL: update that checkout to this commit first")
     cmd = [str(py if py.exists() else sys.executable), str(tool), "--config", str(cfg), *args, "--out", str(res)]
     msc.reset_ignored_signals()
-    p = subprocess.Popen(cmd, cwd=checkout, env=msc.force_sdma_off(dict(os.environ)))
+    env = dict(os.environ)
+    if sdma_on:
+        env["HSA_ENABLE_SDMA"] = "1"
+    else:
+        msc.force_sdma_off(env)
+    p = subprocess.Popen(cmd, cwd=checkout, env=env)
     try:
         return p.wait()                                  # no timeout: a killing timeout is not allowed
     except KeyboardInterrupt:
@@ -77,14 +85,23 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--bench", default="--runs 5 --long 64k,128k", help="strata_bench.py's options (default: %(default)s)")
     ap.add_argument("--dry-run", action="store_true", help="write the configs and print the plan; no runs")
+    ap.add_argument("--sdma-on", default="", metavar="NAMES",
+                    help="comma-separated runs with HSA_ENABLE_SDMA=1, against the first rule: only with --override")
+    ap.add_argument("--override", help="--sdma-on: the Human User's instruction, quoted (written to OUT/override.txt)")
     ap.add_argument("runs", nargs="+", metavar="NAME=CHECKOUT:CONFIG")
     a = ap.parse_args()
     args = shlex.split(a.bench)
+    on = {x for x in a.sdma_on.split(",") if x}
+    if on:
+        if not (a.override or "").strip():
+            raise SystemExit("--sdma-on needs --override: the Human User's explicit instruction, quoted")
+        a.out.mkdir(parents=True, exist_ok=True)
+        (a.out / "override.txt").write_text(a.override.strip() + "\n", encoding="utf-8")
     plan = []
     for spec in a.runs:
         name, rest = spec.split("=", 1)
         checkout, src = rest.split(":", 1)
-        plan.append((name, Path(checkout).resolve(), prepare(name, Path(checkout).resolve(), Path(src), a.out)))
+        plan.append((name, Path(checkout).resolve(), prepare(name, Path(checkout).resolve(), Path(src), a.out, name in on)))
     for name, checkout, cfg in plan:
         print(f"{name}: {cfg} from {checkout}")
     if a.dry_run:
@@ -98,7 +115,7 @@ def main() -> int:
             return 2
         res = (a.out / "results" / name).resolve()
         t0 = time.time()
-        rc = bench(checkout, cfg, args, res)
+        rc = bench(checkout, cfg, args, res, name in on)
         mins = (time.time() - t0) / 60
         try:
             found, kern = check_end(state)

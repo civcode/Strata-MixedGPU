@@ -64,6 +64,23 @@ class Prepare(unittest.TestCase):
             self.assertEqual(cfg["drafting"], "mtp")
             self.assertEqual(json.loads(src.read_text())["drafting"], "auto")      # the source is not touched
 
+    def test_sdma_on_only_where_asked(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            src = d / "c.json"
+            src.write_text(json.dumps({"exe": "/bin/sh", "args": []}))
+            on = json.loads(bs.prepare("on-1", d, src, d / "out", True).read_text())
+            off = json.loads(bs.prepare("off-1", d, src, d / "out").read_text())
+            self.assertEqual(on["env"]["HSA_ENABLE_SDMA"], "1")
+            self.assertEqual(off["env"]["HSA_ENABLE_SDMA"], "0")
+
+    def test_sdma_on_needs_the_override(self):
+        with tempfile.TemporaryDirectory() as d:
+            argv = ["bench_set.py", "--out", d, "--dry-run", "--sdma-on", "x", "x=/tmp:/nonexistent.json"]
+            with mock.patch.object(sys, "argv", argv), self.assertRaises(SystemExit) as e:
+                bs.main()
+            self.assertIn("--override", str(e.exception))
+
     def test_another_sdma_value_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
