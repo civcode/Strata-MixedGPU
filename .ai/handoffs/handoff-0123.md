@@ -21,7 +21,8 @@ report shows how far apart they are.
     generated; the newest finished request's id) and at the end saves the request history (prompt and decode times,
     drafts offered and accepted). `report` gives per run and phase the tok/s while writing (intervals with new tokens,
     as the Human User's own telemetry script counts), the tok/s including stalls, the stalled seconds, and the
-    median and spread of the segments' rates; and "runs apart" (max / min - 1) per phase.
+    median and spread of the segments' rates; "runs apart" (max / min - 1) per phase; and prompt tok/s by size of
+    the read (`--html`: bar charts per size, at most three runs).
   - `bench_set.py --tool pi`: starts the server from the config, copies the template folder as a fresh project folder,
     copies pi's agent folder (`~/.pi/agent`: models.json, settings.json, auth.json; no sessions) with the local
     baseUrl pointed at the benchmark server's port 8099 (`PI_CODING_AGENT_DIR`), runs
@@ -52,7 +53,7 @@ report shows how far apart they are.
    `pi.jsonl` shows pi working (tool calls, files written in `work/`). If pi did not reach the server or did nothing,
    stop the set cooperatively (SIGINT to `bench_set.py`) and report why.
 4. `python3 mixed_split/tools/phase_probe.py report run-1=out/handoff-0123/results/run-1/phases.jsonl
-   run-2=... run-3=... --markdown out/handoff-0123/phases.md`.
+   run-2=... run-3=... --markdown out/handoff-0123/phases.md --html out/handoff-0123/reading.html`.
 
 ## Constraints
 - The Human User's `~/.pi/agent` and template folder are read-only (the tool copies them). Nothing pi builds leaves
@@ -69,6 +70,9 @@ report shows how far apart they are.
 ## Reporting
 - `phases.md`'s tables, and in plain words per phase: how far apart the three runs are, and how wide the spread within
   each run is.
+- Prompt reading (the Human User: throughput matters for very long prompts): the table of prompt tok/s by new tokens
+  read (<1K ... 128K+; requests, median, range) per run, and `reading.html` (bar charts) in the evidence. Say how many
+  requests read 16K or more new tokens: a 15-minute session may have few.
 - Per run: how far pi got in 15 minutes (requests, files written, whether it built), the largest prompt, drafts
   accepted / offered, stalled seconds and the longest stall.
 - pi's version and its model and thinking settings as used (from the copied `settings.json`).

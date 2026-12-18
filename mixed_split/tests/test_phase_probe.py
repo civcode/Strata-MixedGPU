@@ -104,3 +104,16 @@ class Pi(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Reading(unittest.TestCase):
+    def test_bins_and_html(self):
+        hist = [{'prompt_read': 500, 'prompt_ms': 1000}, {'prompt_read': 20000, 'prompt_ms': 5000},
+                {'prompt_read': 30000, 'prompt_ms': 6000}, {'prompt_read': 200000, 'prompt_ms': 50000}]
+        b = phase_probe.reading_bins(hist)
+        self.assertEqual(b[0][:3], ['<1K', 1, 500.0])
+        self.assertEqual(b[3][:3], ['16-64K', 2, 4500.0])
+        self.assertEqual(b[5][:3], ['128K+', 1, 4000.0])
+        page = phase_probe.reading_html({'r1': hist})
+        self.assertIn('"median": 4500.0', page)
+        self.assertNotIn('__DATA__', page)
