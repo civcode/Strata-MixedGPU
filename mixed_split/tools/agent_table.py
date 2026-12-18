@@ -45,6 +45,43 @@ def vram(s):
     return v
 
 
+def request_time(x, tokens):
+    """One request's time with `tokens` generated: its time to first token plus `tokens` at its own decode rate (the
+    measured wall time where the request has no decode rate, e.g. an error or a one-token reply)."""
+    if x.get('error') or x.get('ttft_s') is None:
+        return x.get('wall_s') or 0
+    if not x.get('decode_tok_s'):
+        return x.get('wall_s') or x['ttft_s']
+    return x['ttft_s'] + max(tokens - 1, 0) / x['decode_tok_s']
+
+
+def normalized(runs):
+    """Session time for the same work (report 0121): identical requests, but greedy replies differ between engines
+    (other kernels, other rounding), so one run may generate more tokens than another and its wall time says less
+    about the hardware.  Here every run is charged, request by request, the mean generated length over the runs at its
+    own time to first token and decode rate.  Only for identical request sequences."""
+    common = min(len(r['rows']) for r in runs)
+    if any([x['sha256'] for x in r['rows'][:common]] != [x['sha256'] for x in runs[0]['rows'][:common]] for r in runs[1:]):
+        return '### Session time for the same work\n\nnot computed: the request sequences differ'
+    gen = [[x.get('completion_tokens') or 0 for x in r['rows'][:common]] for r in runs]
+    mean = [statistics.mean(col) for col in zip(*gen)]
+    same = sum(len(set(col)) == 1 for col in zip(*gen))
+    lines = [['requests compared', *[common] * len(runs)],
+             ['generated tokens (own)', *[sum(g) for g in gen]],
+             ['requests with the same length', *[same] * len(runs)],
+             ['measured time (s)', *[round(sum(x.get('wall_s') or 0 for x in r['rows'][:common]), 1) for r in runs]],
+             ['time to first token, sum (s)', *[round(sum(x.get('ttft_s') or 0 for x in r['rows'][:common]), 1)
+                                                for r in runs]],
+             ['time for the same work (s)', *[round(sum(request_time(x, t) for x, t in zip(r['rows'], mean)), 1)
+                                              for r in runs]]]
+    base = lines[-1][1]
+    if base:
+        lines.append([f'against {runs[0]["name"]}', *[f'{100 * (base / v - 1):+.1f}%' if v else None
+                                                      for v in lines[-1][1:]]])
+    return ('### Session time for the same work\n\n' + table(['', *[r['name'] for r in runs]], lines)
+            + '\n\nEach request charged the mean generated length of all runs at its own decode rate; + is faster.')
+
+
 def summary(runs, bucket):
     parts = []
     # totals
@@ -61,6 +98,8 @@ def summary(runs, bucket):
         first_diff = next((i for i in range(common) if len({r['rows'][i]['sha256'] for r in runs}) > 1), None)
         parts.append(f'Request sequences identical: **{"yes" if same else "no"}**'
                      + ('' if same else f' (first difference at request {first_diff + 1 if first_diff is not None else common + 1})'))
+    if len(runs) > 1:
+        parts.append(normalized(runs))
     # by bucket
     top = max((x['prompt_tokens'] or 0) for r in runs for x in r['rows'])
     lines = []

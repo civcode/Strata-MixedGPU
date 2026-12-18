@@ -179,6 +179,32 @@ def server_of(root: Path) -> tuple:
     raise SystemExit(f"{root}: no serve/server.py or terminal/serve/server.py")
 
 
+def save_engine(url: str, path: Path) -> None:
+    """The engine's own account of itself (/metrics "engine": drafting, context, arena, ...), so a report can verify
+    the drafter of a run whose client does not record it (report 0121: the session driver)."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url + "/metrics", timeout=30) as r:
+            eng = (json.loads(r.read() or b"{}") or {}).get("engine") or {}
+        path.write_text(json.dumps(eng, indent=1, sort_keys=True, default=str) + "\n")
+    except Exception as e:                              # noqa: BLE001 - a record, not a reason to stop the run
+        path.write_text(json.dumps({"error": str(e)}) + "\n")
+
+
+def join_value_options(argv: list, names=("--bench",)) -> list:
+    """`--bench "--scaled"` as `--bench=--scaled`: argparse takes a value that starts with "--" for an option of its
+    own and refuses the line (report 0121)."""
+    out, i = [], 0
+    while i < len(argv):
+        if argv[i] in names and i + 1 < len(argv):
+            out.append(f"{argv[i]}={argv[i + 1]}")
+            i += 2
+        else:
+            out.append(argv[i])
+            i += 1
+    return out
+
+
 def served(name: str, cfg: Path, res: Path, sdma_on: bool, client: list, root: Path = ROOT) -> int:
     """Start the server of checkout `root` from the config, run `client` (with {url} filled in) against it, stop the
     server cooperatively."""
@@ -194,6 +220,7 @@ def served(name: str, cfg: Path, res: Path, sdma_on: bool, client: list, root: P
             print(f"{name}: the server did not become ready", file=sys.stderr)
             return 2
         url = f"http://127.0.0.1:{PORT}"
+        save_engine(url, res / "engine.json")
         return wait(subprocess.Popen([x.replace("{url}", url) for x in client], cwd=ROOT, env=env))
     finally:
         if msc.stop_cooperatively(srv) is None and srv.poll() is None:
@@ -277,7 +304,7 @@ def main() -> int:
                     help="comma-separated runs with HSA_ENABLE_SDMA=1, against the first rule: only with --override")
     ap.add_argument("--override", help="--sdma-on: the Human User's instruction, quoted (written to OUT/override.txt)")
     ap.add_argument("runs", nargs="+", metavar="NAME=CHECKOUT:CONFIG")
-    a = ap.parse_args()
+    a = ap.parse_args(join_value_options(sys.argv[1:]))
     import signal
     signal.signal(signal.SIGINT, signal.default_int_handler)   # also when started detached (`&` ignores SIGINT)
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))

@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0121 open, 2026-12-18).
+Turn holder: **Coding Agent** (handoff 0122 open, 2026-12-18; the Human User sets `vm.compaction_proactiveness=0` first).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,10 +64,19 @@ Turn holder: **Coding Agent** (handoff 0121 open, 2026-12-18).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
-- **Handoff 0121:** a 30-minute trial of the agent-session benchmark (`bench_set.py --tool session`): R9700 alone and
-  1+1, `--scaled`, then one 1+1 run capped at 40 requests at full context. Next: 0122 (vanilla v0.2.34 against
-  0.2.15), then a test of `vm.compaction_proactiveness=0` against the pauses (the Human User sets it), then the
-  overnight agent sessions.
+- **Handoff 0122:** background compaction off (`vm.compaction_proactiveness=0`, set by the Human User) against the
+  pauses: 1+2, 2x R9700 and 1+1, twice each, quick check with the probe, compared with report 0120. Next: 0123
+  (vanilla v0.2.34 against 0.2.15), then the overnight agent sessions.
+- **Report 0121 (agent-session trial, one start each):** the runner works end to end (server, session, cooperative stop,
+  after-run check). `--scaled` (52 requests, one compaction): R9700 110.6 s, 1+1 104.9 s; median prompt 1,270 / 1,368
+  tok/s, decode 99.3 / 106.9. Identical requests, but greedy replies differed in length on 45 of 52 requests, so wall
+  time is no fair comparison: `agent_table.py` now adds "session time for the same work" (each request charged the
+  mean generated length at its own decode rate). 1+1 capped at 40 requests at full context: last prompt 66,571
+  tokens, 138.9 s, no compaction reached, so the length of a full cycle is still unknown. 1+1 paused 8.1 s and
+  13.8 s during requests (the arena; see report 0120). Fixed since: `bench_set.py` saves the engine's `/metrics`
+  record (`engine.json`, the drafter) and accepts `--bench "--scaled"`.
+- **Overnight plan:** each config one full cycle (`--compactions 1`), bounded by the driver's 90-minute cycle guard,
+  so four configs fit a night whatever a cycle's length; order alternated.
 - **Report 0120 (GPU pauses, no fix yet):** page migration moved in 88% of the sampled seconds with a KFD eviction
   increase and in 2% of the others (`pgmigrate_*`; compaction scans 56% / 1%; swap-out 25% / 0.6%); THP counters never
   moved, and THP off per process did not help (145 s and 158 s of counted pause). Totals over all processes: 1+2 with
