@@ -114,6 +114,14 @@ class Reading(unittest.TestCase):
         self.assertEqual(b[0][:3], ['<1K', 1, 500.0])
         self.assertEqual(b[3][:3], ['16-64K', 2, 4500.0])
         self.assertEqual(b[5][:3], ['128K+', 1, 4000.0])
-        page = phase_probe.reading_html({'r1': hist})
-        self.assertIn('"median": 4500.0', page)
-        self.assertNotIn('__DATA__', page)
+
+    def test_live_reads(self):
+        def rd(t, pos, el, mean=None, done='a'):
+            return dict(t=t, state='reading', prompt_read=pos, prompt_total=50000, elapsed_s=el, prefill_mean=mean,
+                        last_done=done)
+        polls = [rd(0, 8000, 0.1), rd(1, 8000, 1.1), rd(2, 24384, 2.1, 4000.0), rd(3, 40768, 3.1, 4100.0),
+                 dict(t=4, state='generating', phase='thinking', generated=1, elapsed_s=4.1, last_done='a'),
+                 rd(5, 0, 0.2, done='b')]
+        self.assertEqual(phase_probe.live_reads(polls)[0], (50000, 32768, 3, 4100.0))
+        b = phase_probe.live_bins(polls)
+        self.assertEqual(b[3], ['16-64K', 1, 10922.7, 4100.0])

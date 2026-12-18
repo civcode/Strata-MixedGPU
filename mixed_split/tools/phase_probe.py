@@ -2,7 +2,7 @@
 """Decode speed per phase of a real agent session, from the Strata server's own telemetry.
 
     phase_probe.py sample --url http://127.0.0.1:8099 --out PHASES.jsonl [--interval 0.5]
-    phase_probe.py report RUN=PHASES.jsonl [RUN=PHASES.jsonl ...] [--markdown OUT.md] [--html OUT.html] [--min-s 2]
+    phase_probe.py report RUN=PHASES.jsonl [RUN=PHASES.jsonl ...] [--markdown OUT.md] [--min-s 2]
 
 `sample` polls GET /metrics: its "live" block says what the server is doing right now (reading, or generating in a
 phase: "thinking", "answering", "writing a tool call: NAME") and how many tokens the running request has generated.
@@ -17,7 +17,9 @@ own tok/s. Segments shorter than --min-s seconds are left out of the spread (too
 thinking, tool call (the arguments of any tool call, i.e. the code a write or edit carries), answer.
 
 Reading: per request the new tokens read (not reused from the cache) over the engine's own prompt time, by size of the
-read (<1K ... 128K+): requests, median, range; `--html` draws it as bar charts.
+read (<1K ... 128K+): requests, median, range. The same reading, sampled live: while /metrics says "reading", its
+"prompt_read" (the position reached, chunk by chunk) and "prefill_tok_s_mean" (the engine's running mean); per request
+the tokens read between the first and last poll over that time, for reads long enough to show two positions.
 
 The rates are those the server's Monitor shows, sampled; the request history gives the reading side (prompt tok/s from
 the engine's own prompt time). For the question of report 0121's follow-up: how close are three runs of the same
@@ -61,6 +63,8 @@ class Sampler(threading.Thread):
                     f.write(json.dumps({"t": round(t, 3), "state": live.get("state"), "phase": live.get("phase"),
                                         "generated": live.get("generated"), "elapsed_s": live.get("elapsed_s"),
                                         "prompt_tokens": live.get("prompt_tokens"),
+                                        "prompt_read": live.get("prompt_read"), "prompt_total": live.get("prompt_total"),
+                                        "prefill_mean": live.get("prefill_tok_s_mean"),
                                         "last_done": reqs[0].get("id") if reqs else None}) + "\n")
                     f.flush()
                 except Exception as e:                  # noqa: BLE001 - a missed poll, not a reason to stop
@@ -165,6 +169,48 @@ def reading_rows(hist):
             for r in hist if r.get("prompt_read") and r.get("prompt_ms")]
 
 
+def live_reads(polls):
+    """Per request read live: (prompt_total, tokens between the first and last position seen, seconds between them,
+    the engine's running mean at the last poll). A request is consecutive "reading" polls with the same newest
+    finished request and elapsed_s not falling."""
+    out, cur, prev = [], None, None
+    for p in polls:
+        reading = p.get("state") == "reading" and p.get("prompt_read") is not None
+        same = (prev is not None and cur is not None and reading
+                and p.get("last_done") == prev.get("last_done")
+                and (p.get("elapsed_s") or 0) >= (prev.get("elapsed_s") or 0))
+        if reading and not same:
+            if cur:
+                out.append(cur)
+            cur = dict(total=p.get("prompt_total") or 0, t0=p["t"], r0=p["prompt_read"], t1=p["t"], r1=p["prompt_read"],
+                       mean=p.get("prefill_mean"))
+        elif reading:
+            if p["prompt_read"] != cur["r1"]:
+                cur.update(t1=p["t"], r1=p["prompt_read"])
+            cur["mean"] = p.get("prefill_mean") or cur["mean"]
+        elif cur and not reading:
+            out.append(cur)
+            cur = None
+        prev = p
+    if cur:
+        out.append(cur)
+    return [(c["total"], c["r1"] - c["r0"], round(c["t1"] - c["t0"], 2), c["mean"]) for c in out]
+
+
+def live_bins(polls):
+    """Per bin of tokens read between two seen positions: [label, requests, median tok/s of those reads, median of the
+    engine's running mean]."""
+    rows = live_reads(polls)
+    out = []
+    for lo, hi, label in READ_BINS:
+        sel = [x for x in rows if lo <= x[1] < hi and x[2] > 0 and x[1] > 0]
+        rates = [x[1] / x[2] for x in sel]
+        means = [x[3] for x in sel if x[3]]
+        out.append([label, len(sel), round(statistics.median(rates), 1) if rates else None,
+                    round(statistics.median(means), 1) if means else None])
+    return out
+
+
 def reading_bins(hist):
     """Per bin of new tokens read: [label, requests, median tok/s, lowest, highest]."""
     rows = reading_rows(hist)
@@ -174,78 +220,6 @@ def reading_bins(hist):
         out.append([label, len(rates), round(statistics.median(rates), 1) if rates else None,
                     round(rates[0], 1) if rates else None, round(rates[-1], 1) if rates else None])
     return out
-
-
-HTML = """<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Prompt reading speed</title>
-<style>
-:root{--surface:#ffffff;--ink:#191919;--ink2:#666666;--grid:#e6e6e6;--s1:#257de0;--s2:#f47230;--s3:#00b894}
-@media (prefers-color-scheme:dark){:root{--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#383838;
---s1:#338ced;--s2:#e76624;--s3:#00a888}}
-body{background:var(--surface);color:var(--ink);font:14px/1.4 system-ui,sans-serif;margin:24px;max-width:960px}
-h1{font-size:18px;margin:0 0 4px}h2{font-size:15px;margin:28px 0 4px}p{color:var(--ink2);margin:0 0 8px}
-.legend{display:flex;gap:16px;margin:8px 0;color:var(--ink2)}.legend i{display:inline-block;width:10px;height:10px;
-border-radius:2px;margin-right:6px;vertical-align:-1px}
-svg text{fill:var(--ink2);font-size:12px}.tip{position:fixed;pointer-events:none;background:var(--surface);
-color:var(--ink);border:1px solid var(--grid);border-radius:6px;padding:6px 8px;font-size:12px;display:none;
-box-shadow:0 2px 8px rgba(0,0,0,.15)}
-table{border-collapse:collapse;margin-top:8px;font-size:13px}td,th{padding:3px 10px;text-align:right;
-border-bottom:1px solid var(--grid)}th:first-child,td:first-child{text-align:left}
-</style></head><body>
-<h1>Prompt reading speed by size of the read</h1>
-<p>Each request's new tokens read (the part of the prompt not reused from the cache) and the engine's own prompt time.
-Bars: median prompt tok/s per size; hover for the number of requests and the range.</p>
-<div class="legend" id="legend"></div>
-<svg id="speed" width="960" height="320"></svg>
-<h2>Requests per size of the read</h2>
-<svg id="count" width="960" height="220"></svg>
-<h2>Table</h2><div id="table"></div>
-<div class="tip" id="tip"></div>
-<script>
-const DATA = __DATA__;
-const COLORS = ['var(--s1)','var(--s2)','var(--s3)'];
-const NS = 'http://www.w3.org/2000/svg', tip = document.getElementById('tip');
-function el(t, a, p){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e;}
-function nice(v){const e=Math.pow(10,Math.floor(Math.log10(v||1)));for(const m of [1,2,2.5,5,10])if(m*e>=v)return m*e;}
-function chart(id, key, fmt){
-  const svg=document.getElementById(id), W=+svg.getAttribute('width'), H=+svg.getAttribute('height');
-  const L=56,R=8,T=8,B=28, bins=DATA.bins, runs=DATA.runs;
-  let max=0; runs.forEach(r=>r.bins.forEach(b=>{if(b[key]!=null)max=Math.max(max,b[key]);}));
-  max=nice(max*1.05)||1;
-  const y=v=>T+(H-T-B)*(1-v/max), gw=(W-L-R)/bins.length, bw=Math.min(28,(gw-12)/runs.length-2);
-  for(let i=0;i<=4;i++){const v=max*i/4;el('line',{x1:L,x2:W-R,y1:y(v),y2:y(v),stroke:'var(--grid)'},svg);
-    el('text',{x:L-6,y:y(v)+4,'text-anchor':'end'},svg).textContent=fmt(v);}
-  bins.forEach((label,i)=>{
-    const x0=L+i*gw+(gw-runs.length*(bw+2))/2;
-    el('text',{x:L+i*gw+gw/2,y:H-8,'text-anchor':'middle'},svg).textContent=label;
-    runs.forEach((r,j)=>{const b=r.bins[i], v=b[key]; if(v==null||v===0)return;
-      const x=x0+j*(bw+2), h=y(0)-y(v), rr=Math.min(4,h/2,bw/2);
-      const d=`M${x},${y(0)}V${y(v)+rr}Q${x},${y(v)} ${x+rr},${y(v)}H${x+bw-rr}Q${x+bw},${y(v)} ${x+bw},${y(v)+rr}V${y(0)}Z`;
-      el('path',{d,fill:COLORS[j]},svg);
-      const hit=el('rect',{x:x-1,y:T,width:bw+2,height:H-T-B,fill:'transparent'},svg);
-      hit.addEventListener('mousemove',ev=>{tip.style.display='block';tip.style.left=(ev.clientX+12)+'px';
-        tip.style.top=(ev.clientY+12)+'px';tip.innerHTML=`<b>${r.name}</b>, ${label} new tokens<br>`+
-        `${b.n} requests<br>median ${b.median??'-'} tok/s<br>range ${b.lo??'-'} - ${b.hi??'-'} tok/s`;});
-      hit.addEventListener('mouseleave',()=>tip.style.display='none');});});
-}
-document.getElementById('legend').innerHTML=DATA.runs.map((r,j)=>`<span><i style="background:${COLORS[j]}"></i>${r.name}</span>`).join('');
-chart('speed','median',v=>Math.round(v).toLocaleString());
-chart('count','n',v=>Math.round(v));
-let t='<table><tr><th>new tokens</th>'+DATA.runs.map(r=>`<th>${r.name} n</th><th>median tok/s</th><th>range</th>`).join('')+'</tr>';
-DATA.bins.forEach((l,i)=>{t+=`<tr><td>${l}</td>`+DATA.runs.map(r=>{const b=r.bins[i];
-  return `<td>${b.n}</td><td>${b.median??''}</td><td>${b.lo!=null?b.lo+' - '+b.hi:''}</td>`;}).join('')+'</tr>';});
-document.getElementById('table').innerHTML=t+'</table>';
-</script></body></html>
-"""
-
-
-def reading_html(runs_hist):
-    """A page with the median prompt tok/s per size of the read (grouped bars, one colour per run, at most three)
-    and the number of requests per size, with hover details and a table."""
-    data = {"bins": [b[2] for b in READ_BINS],
-            "runs": [{"name": name, "bins": [dict(n=b[1], median=b[2], lo=b[3], hi=b[4]) for b in reading_bins(h)]}
-                     for name, h in list(runs_hist.items())[:3]]}
-    return HTML.replace("__DATA__", json.dumps(data))
 
 
 def table(head, rows):
@@ -284,6 +258,12 @@ def report(runs, min_s):
     for i, (_, _, label) in enumerate(READ_BINS):
         rows.append([label] + [v for n in names for v in (bins[n][i][1], bins[n][i][2],
                                                          f"{bins[n][i][3]} - {bins[n][i][4]}" if bins[n][i][1] else None)])
+    lb = {n: live_bins(runs[n][0]) for n in names}
+    lrows = [[label] + [v for n in names for v in lb[n][i][1:]] for i, (_, _, label) in enumerate(READ_BINS)]
+    parts.append("### prompt tok/s sampled live from /metrics (tokens read between the first and last position seen)\n\n"
+                 + table(["tokens between positions", *[f"{n} {c}" for n in names
+                                                         for c in ("n", "median tok/s", "engine's running mean")]],
+                         lrows))
     parts.append("### prompt tok/s by new tokens read (engine's prompt time)\n\n"
                  + table(["new tokens", *[f"{n} {c}" for n in names for c in ("n", "median tok/s", "range")]], rows))
     return "\n\n".join(parts) + "\n"
@@ -300,7 +280,6 @@ def main():
     r.add_argument("runs", nargs="+", metavar="NAME=PHASES.jsonl")
     r.add_argument("--markdown")
     r.add_argument("--min-s", type=float, default=2.0)
-    r.add_argument("--html", help="a page with prompt tok/s by size of the read as bar charts (at most three runs)")
     a = ap.parse_args()
     if a.cmd == "sample":
         smp = Sampler(a.url, a.out, a.interval)
@@ -318,8 +297,6 @@ def main():
     text = report(runs, a.min_s)
     if a.markdown:
         open(a.markdown, "w", encoding="utf-8").write(text)
-    if a.html:
-        open(a.html, "w", encoding="utf-8").write(reading_html({n: h for n, (_, h) in runs.items()}))
     print(text)
     return 0
 
