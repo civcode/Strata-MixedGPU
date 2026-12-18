@@ -106,7 +106,9 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
 - Budget: **up to 30 minutes of GPU time per handoff**, runs sequential, never two GPU jobs at once. A handoff may
   state a larger budget; Chat AI tells the Human User when it hands it over.
 - Benchmarks: a replayable workload (the recorded session, or `tools/strata_bench.py`'s generated suite), at least 3
-  runs per variant in alternating order, each from a fresh start; median and spread. Never compare a traced run with an
+  runs per variant in alternating order, each from a fresh start; median and spread. Where the Human User asks for one
+  run per configuration (a published benchmark set, or `strata bench run`, which fixes its own repeats), the handoff
+  says so and one run is enough. Never compare a traced run with an
   untraced one. **The MTP drafter in every benchmark** (CUDA, HIP and mixed; `"drafting": "mtp"` in the run config;
   the Human User, 2026-12-17): vanilla's Auto picks DFlash2 on a layer split, which changes prompt speed by about 20%
   (report 0107). Check the drafter the engine reports (`/v1/engine` "drafting").
