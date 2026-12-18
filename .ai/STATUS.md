@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0123 open, 2026-12-18).
+Turn holder: **Chat AI** (2026-12-18).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,11 +64,17 @@ Turn holder: **Coding Agent** (handoff 0123 open, 2026-12-18).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
-- **Handoff 0123:** three 15-minute runs of the Human User's benchmark task (`.ai/runs/pi-sysgpu/`: prompt and
-  `architecture.md`) in the pi coding agent on the R9700 alone
-  (`bench_set.py --tool pi`, `phase_probe.py`): how close are runs of one real session, per phase (thinking, tool
-  calls, answers), and prompt speed from `/metrics` (live and per request). Next: 0124 (vanilla v0.2.34 against
-  0.2.15), then the front stage's arena registration fix (below), then the overnight agent sessions.
+- **Report 0123 (three 15-minute pi sessions of the sysgpu task, R9700 alone):** decode per phase is repeatable:
+  thinking 89.6 / 88.9 / 89.6 tok/s (0.8% apart), tool calls 120.1 / 123.2 / 120.7 (2.6% apart); within a run the
+  segments' middle half spans about ±6%. MTP accepted 74-76% of drafts. No stalls in generating phases. Reading: no
+  request read 16K or more new tokens (largest 11.6K; prompts reached 123-133K, the rest from the cache); most
+  requests read under 1K new tokens at about 175 tok/s. So a live pi session per configuration is a usable agent
+  benchmark for decode; it says little about long prompts (the quick bench's `--long` covers those). pi was started
+  with `--provider strata --model qwen3.8-flash-next-iq3_xxs --no-extensions --no-session` (the copied settings
+  name a cloud model). Next: the same task on 1+1 (and the other configurations) against the R9700; 0124 (vanilla
+  v0.2.34); the front stage's arena registration fix.
+- **Workflow 1.8 and a shorter `PROJECT.md`** (the Human User, 2026-12-18): restrictions removed rather than clauses
+  added.
 - **Report 0122 (pauses, targeted, no system setting):** the CUDA front pinning at most 1 GiB of the shared arena
   instead of all of it: counted KFD pause 130.9 / 90.1 / 72.8 s (whole arena pinned) against 7.9 / 6.0 / 27.4 s
   (capped), three alternating pairs, 1+1 at 32 GB; longest logged pause 15.1 s against 1.5 s. Prompt and decode
