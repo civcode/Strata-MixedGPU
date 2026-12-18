@@ -64,7 +64,8 @@ Turn holder: **Coding Agent** (handoff 0123 open, 2026-12-18).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
-- **Handoff 0123:** three 15-minute runs of the Human User's FTXUI prompt in the pi coding agent on the R9700 alone
+- **Handoff 0123:** three 15-minute runs of the Human User's benchmark task (`.ai/runs/pi-sysgpu/`: prompt and
+  `architecture.md`) in the pi coding agent on the R9700 alone
   (`bench_set.py --tool pi`, `phase_probe.py`): how close are runs of one real session, per phase (thinking, tool
   calls, answers), and prompt speed from `/metrics` (live and per request). Next: 0124 (vanilla v0.2.34 against
   0.2.15), then the front stage's arena registration fix (below), then the overnight agent sessions.
