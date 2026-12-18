@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0118 open, 2026-12-18).
+Turn holder: **Chat AI** (report 0118 reviewed 2026-12-18; no open handoff).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,10 +64,19 @@ Turn holder: **Coding Agent** (handoff 0118 open, 2026-12-18).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
-- **Report 0117:** stopped in its first run, no results (the interrupted run's check state was not kept; fixed).
-- **Handoff 0118 (0117 again):** why 1+1 lost at 16 GB: MixedGPU has no expert arena in RAM (setup's `--mmap-experts`,
-  `arena_mib 0` against 40,925 for the R9700 alone) and 8K instead of 16K chunks. Tests `--shared-expert-arena` in
-  a memfd (as vanilla's replicas), `--prefill auto`, and vanilla's own split at 16 GB (serial and pipelined) as the control.
+- **Report 0118 (one start each; quick check, MTP):**
+  - **The shared expert arena (memfd) fixes 1+1 at 16 GB:** against `--mmap-experts` +17 to +45% prompt. With
+    `--prefill auto` too, 1+1 against the R9700 alone at 16 GB: +15 / -5 / +15 / +14 / +12.5% (4K-128K), decode no
+    measurable difference. At 32 GB (arena, `auto:8192`): +18 / +12 / +10 / +15 / +13%. 32 GB with `auto` not run.
+  - **Vanilla's control at 16 GB:** two R9700s serial +23 to +45% over one, pipelined +7 to +41%: serial windows are
+    as fast or faster; agent decode serial 88 against pipelined 82. Decode-window overlap is not where the two-card
+    gain comes from here; memory (twice the expert slots, 32K resident K/V) and prompt-chunk pipelining are.
+  - Setup today: MixedGPU gets `--mmap-experts` and, with one AMD card, `auto:8192`: both lose. Next on the main line:
+    the server makes the shared memfd arena for a mixed config (as vanilla's `serve/replicas.py`), and `--prefill
+    auto` for one AMD card; then 1+1 at 32 GB with `auto`, and front-layer tuning.
+  - Stalls: the 16 GB R9700-alone run had a 27 s driver pause and an engine self-abort (60 s no-progress watchdog
+    while parking; exit -6); `restore_userptr_worker` and other CPU-hog warnings. One 1+2 engine could not register
+    the whole shared arena (48 slices pinned instead).
 - **Report 0116 (one start per configuration):**
   - **16 GB simulation** (`--vram-reserve-mib 17000` on the AMD host; the server cut the resident K/V to 4,096):
     NVIDIA + R9700 is 17-27% *slower* at prompts than the R9700 alone (ranges apart), decode no measurable
@@ -104,6 +113,8 @@ Turn holder: **Coding Agent** (handoff 0118 open, 2026-12-18).
   answer 4 (NVIDIA + one AMD card); the benchmark report's layout summary and PCIe links.
 - **Two agents on one slot (`parallel: 1`):** non-finite logits after conversation switches; the restore path is the
   suspect (`.ai/HARDENING.md`: host-to-GPU restore copies still read pageable memory). Not yet investigated.
+
+## The second route (any order, any mix): see `.ai/PROJECT.md`. Waits for the main line's 1+1 results.
 
 ## Backlog: after the first release (Human User, 2026-12-10)
 

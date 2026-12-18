@@ -45,6 +45,19 @@ link of the NVIDIA card, ROCm's `core-X.Y` folder) are test points, not design a
    with its own libraries (`check_launch.py`).
 7. Numerical differences between CUDA and HIP are low priority.
 
+## The second route: any order, any mix (Human User, 2026-12-18)
+
+- **Goal:** every process a full stage of the loop, whatever the vendor (front stage on CUDA or HIP, any order), so
+  one NVIDIA + one AMD card can overlap like vanilla's two-card split (`.ai/design/overlap-1plus1.md`: c3 plus option A
+  in general form).
+- **A parallel route,** on its own branch with its own design document; it does not take over the project. The main
+  line (the setup fixes, the preview, the published benchmarks) keeps priority. No fixed budget while a path to the
+  gain is in sight; a stage that shows the path does not lead there ends that path.
+- **The condition for changing vanilla's scheduler or drafter placement on the main line:** one NVIDIA + one AMD
+  card at least **20% faster** than the AMD card alone, in prompt speed or decode, ranges apart, at 16 and 32 GB, with
+  the quick bench and the agent session. Borderline results (about 15-20%) are decided with the Human User. Below that,
+  the route's changes stay on its branch.
+
 ## Repository
 
 | What | Where |
