@@ -68,6 +68,8 @@ Two benchmark sets, all with the MTP drafter (the Human User, 2026-12-18):
 ## Constraints
 - Ordinary fixes to `mixed_split/tools/bench_set.py` and the marked `MIXED_SPLIT` hooks in `strata_cli/` only.
   Outputs in `out/handoff-0116/`. One GPU job at a time.
+- One run per configuration and set, as the Human User asked (the standard protocol fixes its own repeats);
+  `.ai/PROJECT.md`'s three alternating starts per variant do not apply to this handoff.
 
 ## Hardware Test Budget
 150 minutes (two quick checks of 8-15 minutes; seven standard runs of 10-15 minutes including loading and hashing).
