@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (2026-12-18; handoff 0124 written but not started: it waits, the Human User decides whether it runs).
+Turn holder: **Coding Agent** (handoff 0128 open, 2026-12-18).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,6 +64,10 @@ Turn holder: **Chat AI** (2026-12-18; handoff 0124 written but not started: it w
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
+- **Handoff 0128 (the night run):** seven configurations (4070 alone, R9700, 2x R9700, 1+1, 1+2, 1+1 at a simulated
+  16 GB, the Human User's maxperf), three 15-minute pi sessions each, alternating; one engine build (0127's) for
+  all; options aligned except where the cards differ; maxperf with `--mmap-experts` kept (the Human User: the model
+  fits in VRAM), three no-effect env options removed, `--expert-profile` from `Strata-data`.
 - **Report 0127 (arena fix built: each process registers only its own layers, 15 / 33 ranges):** counted KFD pause,
   1+1, old engines against new: 32 GB 5.2 / 21.1 s and 56.1 / 28.1 s, simulated 16 GB 95.7 / 18.9 s; the largest
   single jump 3.3 / 4.0, 10.5 / 2.8 and 31.3 / 2.0 s. With report 0122 (whole arena 131 / 90 / 73 s, jumps up to
@@ -84,7 +88,7 @@ Turn holder: **Chat AI** (2026-12-18; handoff 0124 written but not started: it w
   covers 50,150 tokens against 106,299, so decode is not fully comparable; 0.2.34 had no hipBLASLt tuning table for
   this ROCm. Setup chose the same chunks, split, arena and `--spec 4 --spec-min-p 0.5` for both. Open: whether to
   rebase (the Human User decides).
-- **Handoff 0124 (written by Chat AI without the Human User asking; waits, not started):** the Human User's daily config (`iq3_xxs-mixed.example.json`, 1+2) wrote thinking 113 and tool
+- **Handoff 0124 (cancelled by the Human User before it started; 0128 covers it):** the Human User's daily config (`iq3_xxs-mixed.example.json`, 1+2) wrote thinking 113 and tool
   calls 167 tok/s in his own session (2026-11-25), about 30% above report 0123's R9700 alone. Likely cause: its
   speculation options (`--spec 5 --mtp-max-t 2 --spec-min-p 0.5 --mtp-window 16384`), which setup's configs lack.
   Two pi sessions each of: his config, setup's 1+2, the R9700 and 1+1 with those options.
