@@ -64,3 +64,11 @@ kernel fault), and none in the Human User's two weeks of heavy use up to 2026-12
 The other commits of the 17 November hardening (GPU ownership through shutdown, Phase 10E, Phase 11B) stay withdrawn.
 The 17 November crash was attributed to a launch config that mixed components from different builds. That line, with
 its port table and reports 0067 to 0069, is on branch `archive/hardened-0069` (`b099f46f`).
+
+
+## What `HSA_ENABLE_SDMA=0` costs (2026-12-18)
+
+On 2x R9700 (HIP-only, IQ3_XXS, MTP, 262K, `--kv-resident 32768`), three alternating fresh starts each: prompt
+speed 0.5-1.4% lower than with SDMA on, decode no measurable difference (report 0115). Report 0114 ran about 7,100
+park/restore cycles with SDMA on at 150-240K tokens without a symptom, but with at most 1 GiB swapped, far from the
+crash's ~8 GiB. With a cost this small, the rule stays.
