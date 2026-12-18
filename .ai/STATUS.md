@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (2026-12-18; handoff 0124 written but not started: it waits, the Human User decides whether it runs).
+Turn holder: **Coding Agent** (handoff 0127 open, 2026-12-18; handoff 0124 written but not started: it waits, the Human User decides whether it runs).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,6 +64,9 @@ Turn holder: **Chat AI** (2026-12-18; handoff 0124 written but not started: it w
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
+- **Handoff 0127:** the arena fix (commit `994842ce1`, unbuilt): with the shared arena each process registers only
+  its own layers (front 0-14, host 15-47). Build, then 1+1 old against new with the pause probe, two pairs at 32 GB
+  and one at a simulated 16 GB.
 - **Report 0126 (pi agent test, 2x R9700, one session each):** 0.2.15 thinking 82.6 / tool calls 135.9 tok/s,
   v0.2.34 90.9 / 136.2 (+10.0% / +0.2%); different trajectories and draft heads (106,299 against 50,150 tokens), so
   not a controlled release-only effect. MTP accepted 70.9% / 64.3%. Both engines: `spec 6`, `mtp_max 4`. With report
