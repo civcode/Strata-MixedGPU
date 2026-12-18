@@ -167,6 +167,32 @@ def ready(proc, timeout: float = 1800) -> bool:
     return False
 
 
+def served(name: str, cfg: Path, res: Path, sdma_on: bool, client: list) -> int:
+    """Start the server from the config, run `client` (with {url} filled in) against it, stop the server cooperatively."""
+    env = run_env(sdma_on)
+    msc.reset_ignored_signals()
+    res.mkdir(parents=True, exist_ok=True)
+    log = open(res.parent / f"{name}-server.log", "w", encoding="utf-8", errors="replace")
+    srv = subprocess.Popen([python(), str(ROOT / "serve" / "server.py"), "--engine", "strata", "--config", str(cfg),
+                            "--port", str(PORT)], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, env=env)
+    try:
+        if not ready(srv):
+            print(f"{name}: the server did not become ready", file=sys.stderr)
+            return 2
+        url = f"http://127.0.0.1:{PORT}"
+        return wait(subprocess.Popen([x.replace("{url}", url) for x in client], cwd=ROOT, env=env))
+    finally:
+        if msc.stop_cooperatively(srv) is None and srv.poll() is None:
+            print(f"{name}: the server (pid {srv.pid}) did not stop; start nothing more", file=sys.stderr)
+
+
+def session(name: str, cfg: Path, args: list, res: Path, sdma_on: bool = False) -> int:
+    """The synthetic agent session (mixed_split/tools/agent_session.py run, .ai/RC.md): byte-identical requests for every
+    config, the context growing to 248K with pruning and compactions; `args` are its options (e.g. --compactions 1)."""
+    return served(name, cfg, res, sdma_on, [python(), str(ROOT / "mixed_split" / "tools" / "agent_session.py"), "run",
+                                            str(res / "session"), "--url", "{url}", *args])
+
+
 def standard(name: str, cfg: Path, args: list, res: Path, sdma_on: bool = False) -> int:
     """`strata bench run` (docs/BENCHMARK_PROTOCOL.md) against a server this tool starts from the config and stops
     cooperatively; `--config` gives the report the config's cards and options."""
@@ -206,8 +232,9 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--bench", default="--runs 5 --long 64k,128k",
                     help="options of the benchmark tool (default for the quick check: %(default)s)")
-    ap.add_argument("--tool", choices=["quick", "standard"], default="quick",
-                    help="quick: tools/strata_bench.py; standard: strata bench run (docs/BENCHMARK_PROTOCOL.md)")
+    ap.add_argument("--tool", choices=["quick", "standard", "session"], default="quick",
+                    help="quick: tools/strata_bench.py; standard: strata bench run (docs/BENCHMARK_PROTOCOL.md); "
+                         "session: the synthetic agent session (mixed_split/tools/agent_session.py run)")
     ap.add_argument("--add", action="append", default=[], metavar="NAME:FLAG",
                     help="add a host option without a value to one run's config copy, e.g. 'x:--mmap-experts'")
     ap.add_argument("--probe", action="store_true",
@@ -287,7 +314,8 @@ def main() -> int:
         t0 = time.time()
         interrupted = None
         try:
-            rc = (standard(name, cfg, args, res, name in on) if a.tool == "standard" else bench(cfg, args, res, name in on))
+            rc = (standard(name, cfg, args, res, name in on) if a.tool == "standard" else
+                  session(name, cfg, args, res, name in on) if a.tool == "session" else bench(cfg, args, res, name in on))
         except Interrupted as e:
             rc, interrupted = 130, str(e)
         finally:
