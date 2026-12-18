@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0122 open, 2026-12-18).
+Turn holder: **Coding Agent** (handoff 0123 open, 2026-12-18).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,11 +64,19 @@ Turn holder: **Coding Agent** (handoff 0122 open, 2026-12-18).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
-- **Handoff 0122:** a targeted test of the pauses, no system setting changed (the Human User does not want
-  system-wide settings): the hypothesis is that compaction keeps trying to move arena pages the NVIDIA driver has
-  pinned, which fires the AMD driver's notifier each time (`pgmigrate_fail`). 1+1 three times as is and three times
-  with the CUDA front's pin capped at 1 GiB (`bench_set.py --front-env`); plus report 0120's probe data split by
-  failed and successful migrations. Next: 0123 (vanilla v0.2.34 against 0.2.15), then the overnight agent sessions.
+- **Handoff 0123:** three 15-minute runs of the Human User's FTXUI prompt in the pi coding agent on the R9700 alone
+  (`bench_set.py --tool pi`, `phase_probe.py`): how close are runs of one real session, per phase (thinking, tool
+  calls, answers), and prompt speed from `/metrics` (live and per request). Next: 0124 (vanilla v0.2.34 against
+  0.2.15), then the front stage's arena registration fix (below), then the overnight agent sessions.
+- **Report 0122 (pauses, targeted, no system setting):** the CUDA front pinning at most 1 GiB of the shared arena
+  instead of all of it: counted KFD pause 130.9 / 90.1 / 72.8 s (whole arena pinned) against 7.9 / 6.0 / 27.4 s
+  (capped), three alternating pairs, 1+1 at 32 GB; longest logged pause 15.1 s against 1.5 s. Prompt and decode
+  medians the same within noise in every pair (4K-128K), so the front does not need the whole arena pinned at 32 GB.
+  With the whole arena pinned by the front, the host's own whole-arena registration failed twice (48 slices). Failed
+  migrations were also in 17 of 22 HIP-only pause intervals of report 0120 (Chat AI's guess that HIP-only pauses
+  only on successful moves was wrong). Pauses remain at about HIP-only's level. **Fix candidate:** the front registers
+  only its own layers' part of the arena (engine, `STRATA_MIXED_SPLIT`); to be measured at 16 and 32 GB, speed and
+  pauses.
 - **Report 0121 (agent-session trial, one start each):** the runner works end to end (server, session, cooperative stop,
   after-run check). `--scaled` (52 requests, one compaction): R9700 110.6 s, 1+1 104.9 s; median prompt 1,270 / 1,368
   tok/s, decode 99.3 / 106.9. Identical requests, but greedy replies differed in length on 45 of 52 requests, so wall
