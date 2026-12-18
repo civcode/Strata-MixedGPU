@@ -5512,8 +5512,9 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     carried over), in vanilla's own keys: the front stage's options in "args", none of the options the engine refuses
     beside them, --mmap-experts unless the experts are shared another way, --pipeline-windows unless the person set it (2 with
     two or more AMD cards, 0 with one: vanilla's own rule, two stages overlap only with the drafter on the first card, and
-    with one AMD card the drafter shares the last card with its window), "parallel": 1, and "HSA_ENABLE_SDMA": "0" in
-    "env" (SDMA has a known fault in the AMD driver).  This run's choice wins; a run that did not ask keeps the front
+    with one AMD card the drafter shares the last card with its window), "parallel": 1, "HSA_ENABLE_SDMA": "0" in
+    "env" (SDMA has a known fault in the AMD driver), and with two or more AMD cards pipelined "STRATA_MTP_STAGE0": "0"
+    (the drafter on the last card, report 0095).  This run's choice wins; a run that did not ask keeps the front
     stage of the config it rewrites (`old`); a run that chose one make of card removes it."""
     front = None
     if cfg.get("backend") == "hip" and MIXED_CHOICE is True:
@@ -5536,6 +5537,8 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
             cfg["args"] = mixed_strip(cfg.get("args") or [])
             if isinstance(cfg.get("env"), dict) and cfg["env"].get("HSA_ENABLE_SDMA") == "0":
                 cfg["env"].pop("HSA_ENABLE_SDMA")
+                if cfg["env"].get("STRATA_MTP_STAGE0") == "0":      # MixedGPU's drafter placement (below): not vanilla's
+                    cfg["env"].pop("STRATA_MTP_STAGE0")
                 if not cfg["env"]:
                     cfg.pop("env")
             ok("MixedGPU: off for this model")
@@ -5580,6 +5583,11 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         out += ["--front-arg", str(x)]
     cfg["args"] = out
     cfg["env"] = {**(cfg.get("env") if isinstance(cfg.get("env"), dict) else {}), "HSA_ENABLE_SDMA": "0"}
+    if n_amd > 1 and out[out.index("--pipeline-windows") + 1] != "0" and "STRATA_MTP_STAGE0" not in cfg["env"]:
+        # two or more AMD cards, pipelined: the drafter on the last card.  Vanilla puts it on the first stage's card when
+        # pipelining on gfx12 (0.1.44), but with a front stage that card is part of the longest path (front + HIP0), and
+        # the draft chain beside its window cost 117.2 against 131.7 tok/s (report 0095).  A value the person set stays
+        cfg["env"]["STRATA_MTP_STAGE0"] = "0"
     if (cfg.get("parallel") or 1) > 1:
         warn("MixedGPU: one request at a time (parallel requests are not supported with it yet)")
     cfg["parallel"] = 1

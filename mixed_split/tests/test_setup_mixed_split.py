@@ -102,7 +102,7 @@ class Config(Base):
         self.assertEqual(a[-4:], ["--front-exe", str(setup.FRONT_DIR / setup.EXE), "--front-layers", "15"])
         self.assertNotIn("--mmap-experts", a)                          # the server shares one arena (report 0118)
         self.assertEqual(a[a.index("--pipeline-windows") + 1], "2")    # pipelined windows, as tested
-        self.assertEqual(cfg["env"], {"HSA_ENABLE_SDMA": "0"})
+        self.assertEqual(cfg["env"], {"HSA_ENABLE_SDMA": "0", "STRATA_MTP_STAGE0": "0"})   # drafter on the last card
         for refused in ("--split-skip-if-fits", "--batch"):
             self.assertNotIn(refused, a)
         self.assertIn("--pipeline-windows", a)                         # the person's options stay
@@ -230,6 +230,21 @@ class Config(Base):
         setup.mixed_split_config(same, old={**production_cfg(), "gpu": [0, 1]})   # same cards: the person's value stays
         self.assertEqual(setup.flag_value(same["args"], "--pipeline-windows"), "0")
 
+    def test_drafter_on_the_last_card_only_with_two_amd_cards_pipelined(self):
+        self.pick()
+        cfg = production_cfg()
+        cfg["env"] = {"STRATA_MTP_STAGE0": "1"}                        # the person's own value stays
+        setup.mixed_split_config(cfg)
+        self.assertEqual(cfg["env"]["STRATA_MTP_STAGE0"], "1")
+        serial = production_cfg()
+        serial["args"][serial["args"].index("--pipeline-windows") + 1] = "0"
+        setup.mixed_split_config(serial)
+        self.assertNotIn("STRATA_MTP_STAGE0", serial["env"])
+        self.pick(gpus="0")
+        one = {**production_cfg(), "gpu": 0}
+        setup.mixed_split_config(one)
+        self.assertNotIn("STRATA_MTP_STAGE0", one["env"])
+
     def test_vanilla_config_untouched(self):
         setup.MIXED_CHOICE = None
         cfg = production_cfg()
@@ -272,7 +287,7 @@ class Config(Base):
             again = json.loads(path.read_text())
             self.assertEqual(again["args"].count("--front-exe"), 1)
             self.assertNotIn("mixed_split", again)
-            self.assertEqual(again["env"], {"HSA_ENABLE_SDMA": "0"})
+            self.assertEqual(again["env"], {"HSA_ENABLE_SDMA": "0", "STRATA_MTP_STAGE0": "0"})
             self.assertEqual(setup.mixed_split_files(again), [str(setup.FRONT_DIR / setup.EXE)])
             with mock.patch.object(setup, "home", return_value=Path(d)):
                 self.assertTrue(setup.mixed_split_installed())
