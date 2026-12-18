@@ -167,14 +167,28 @@ def ready(proc, timeout: float = 1800) -> bool:
     return False
 
 
-def served(name: str, cfg: Path, res: Path, sdma_on: bool, client: list) -> int:
-    """Start the server from the config, run `client` (with {url} filled in) against it, stop the server cooperatively."""
+def server_of(root: Path) -> tuple:
+    """(python, server.py) of a checkout: 0.2.15's serve/server.py or a later release's terminal/serve/server.py, with
+    that checkout's own .venv where it has one."""
+    for rel in ("serve/server.py", "terminal/serve/server.py"):
+        if (root / rel).exists():
+            for venv in (root / ".venv", root / "terminal" / ".venv"):
+                if (venv / "bin" / "python").exists():
+                    return str(venv / "bin" / "python"), root / rel
+            return python(), root / rel
+    raise SystemExit(f"{root}: no serve/server.py or terminal/serve/server.py")
+
+
+def served(name: str, cfg: Path, res: Path, sdma_on: bool, client: list, root: Path = ROOT) -> int:
+    """Start the server of checkout `root` from the config, run `client` (with {url} filled in) against it, stop the
+    server cooperatively."""
     env = run_env(sdma_on)
     msc.reset_ignored_signals()
     res.mkdir(parents=True, exist_ok=True)
     log = open(res.parent / f"{name}-server.log", "w", encoding="utf-8", errors="replace")
-    srv = subprocess.Popen([python(), str(ROOT / "serve" / "server.py"), "--engine", "strata", "--config", str(cfg),
-                            "--port", str(PORT)], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, env=env)
+    py, server = server_of(root)
+    srv = subprocess.Popen([py, str(server), "--engine", "strata", "--config", str(cfg),
+                            "--port", str(PORT)], cwd=server.parent.parent, stdout=log, stderr=subprocess.STDOUT, env=env)
     try:
         if not ready(srv):
             print(f"{name}: the server did not become ready", file=sys.stderr)
@@ -184,6 +198,13 @@ def served(name: str, cfg: Path, res: Path, sdma_on: bool, client: list) -> int:
     finally:
         if msc.stop_cooperatively(srv) is None and srv.poll() is None:
             print(f"{name}: the server (pid {srv.pid}) did not stop; start nothing more", file=sys.stderr)
+
+
+def quick_served(name: str, cfg: Path, args: list, res: Path, sdma_on: bool, root: Path) -> int:
+    """The quick check from this checkout's tools/strata_bench.py (--url) against the server of `root`: a release whose
+    own bench stops its server with SIGKILL (vanilla after 90 s) is measured with this one, the same client for both."""
+    return served(name, cfg, res, sdma_on, [python(), str(ROOT / "tools" / "strata_bench.py"), "--url", "{url}",
+                                            "--config", str(cfg), *args, "--out", str(res)], root)
 
 
 def session(name: str, cfg: Path, args: list, res: Path, sdma_on: bool = False) -> int:
@@ -235,6 +256,10 @@ def main() -> int:
     ap.add_argument("--tool", choices=["quick", "standard", "session"], default="quick",
                     help="quick: tools/strata_bench.py; standard: strata bench run (docs/BENCHMARK_PROTOCOL.md); "
                          "session: the synthetic agent session (mixed_split/tools/agent_session.py run)")
+    ap.add_argument("--serve-from-checkout", action="store_true",
+                    help="quick check only: start each run's server from its own CHECKOUT (serve/server.py or "
+                         "terminal/serve/server.py) and measure it with this checkout's tools/strata_bench.py --url; "
+                         "for comparing releases")
     ap.add_argument("--add", action="append", default=[], metavar="NAME:FLAG",
                     help="add a host option without a value to one run's config copy, e.g. 'x:--mmap-experts'")
     ap.add_argument("--probe", action="store_true",
@@ -315,7 +340,9 @@ def main() -> int:
         interrupted = None
         try:
             rc = (standard(name, cfg, args, res, name in on) if a.tool == "standard" else
-                  session(name, cfg, args, res, name in on) if a.tool == "session" else bench(cfg, args, res, name in on))
+                  session(name, cfg, args, res, name in on) if a.tool == "session" else
+                  quick_served(name, cfg, args, res, name in on, checkout) if a.serve_from_checkout else
+                  bench(cfg, args, res, name in on))
         except Interrupted as e:
             rc, interrupted = 130, str(e)
         finally:
