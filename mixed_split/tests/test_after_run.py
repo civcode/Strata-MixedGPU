@@ -106,6 +106,25 @@ class Prepare(unittest.TestCase):
             c.write_text(json.dumps({"args": ["--kv", "int8"]}))
             self.assertIsNone(bs.memfd_arena(c))
 
+    def test_an_interrupted_run_is_still_checked(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            cfg = d / "c.json"
+            cfg.write_text(json.dumps({"exe": "/bin/sh", "args": []}))
+            st = {"since": "x", "nvidia": 1, "amd": 2, "boot_id": "b"}
+
+            def boom(*a, **k):
+                raise bs.Interrupted("interrupted; the benchmark ended")
+            argv = ["bench_set.py", "--out", str(d / "o"), f"a={d}:{cfg}", f"b={d}:{cfg}"]
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(bs, "bench", boom), \
+                 mock.patch.object(bs.after_run, "begin", return_value=st), \
+                 mock.patch.object(bs.after_run, "end", return_value=([], [])) as end:
+                rc = bs.main()
+            self.assertEqual(rc, 130)
+            self.assertEqual(end.call_count, 1)                       # checked, and b never started
+            self.assertTrue((d / "o" / "state-a.json").exists())
+            self.assertTrue((d / "o" / "finished").exists())
+
     def test_another_sdma_value_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)

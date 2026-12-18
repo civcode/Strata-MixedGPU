@@ -115,12 +115,16 @@ def run_env(sdma_on: bool) -> dict:
     return env
 
 
+class Interrupted(Exception):
+    """SIGINT or SIGTERM during a run: the benchmark was stopped cooperatively; main() still checks the run."""
+
+
 def wait(p) -> int:
     try:
         return p.wait()                                  # no timeout: a killing timeout is not allowed
     except KeyboardInterrupt:
         rc = msc.stop_cooperatively(p)
-        raise SystemExit(f"interrupted; the benchmark {'ended' if rc is not None else 'is still running: start nothing'}")
+        raise Interrupted(f"interrupted; the benchmark {'ended' if rc is not None else 'is still running: start nothing'}")
 
 
 def bench(cfg: Path, args: list, res: Path, sdma_on: bool = False) -> int:
@@ -245,11 +249,17 @@ def main() -> int:
         except after_run.CheckError as e:
             print(f"{name}: the check before the run could not run: {e}; stopping (a tool error, not a symptom)")
             return 2
+        # kept on disk, so an interrupted run's check can be finished even if this process is gone:
+        #   python3 mixed_split/tools/after_run.py end --state OUT/state-NAME.json (report 0117)
+        (a.out / f"state-{name}.json").write_text(json.dumps(state), encoding="utf-8")
         res = (a.out / "results" / name).resolve()
         fd = memfd_arena(cfg)                            # freed after the run: a private arena of the next run needs the RAM
         t0 = time.time()
+        interrupted = None
         try:
             rc = (standard(name, cfg, args, res, name in on) if a.tool == "standard" else bench(cfg, args, res, name in on))
+        except Interrupted as e:
+            rc, interrupted = 130, str(e)
         finally:
             if fd is not None:
                 os.close(fd)
@@ -266,11 +276,17 @@ def main() -> int:
         if found:
             print("ABNORMAL: no further GPU runs this turn")
             break
+        if interrupted:
+            print(f"{name}: {interrupted}; the after-run check ran; no further runs")
+            rows[-1] = (name, rc, mins, rows[-1][3] + " (run interrupted)")
+            break
     md = write_summary()
     (a.out / "finished").write_text(time.strftime("%Y-%m-%d %H:%M:%S") + "\n", encoding="utf-8")
     print("\n".join(md))
     if rows and rows[-1][3].startswith("check could not run"):
         return 2
+    if rows and rows[-1][3] == "normal (run interrupted)":
+        return 130                                       # stopped on request, checked, no symptom
     return 1 if rows and rows[-1][3] != "normal" else 0
 
 

@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0117 open, 2026-12-18).
+Turn holder: **Coding Agent** (handoff 0118 open, 2026-12-18).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,7 +64,8 @@ Turn holder: **Coding Agent** (handoff 0117 open, 2026-12-18).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
-- **Handoff 0117:** why 1+1 lost at 16 GB: MixedGPU has no expert arena in RAM (setup's `--mmap-experts`,
+- **Report 0117:** stopped in its first run, no results (the interrupted run's check state was not kept; fixed).
+- **Handoff 0118 (0117 again):** why 1+1 lost at 16 GB: MixedGPU has no expert arena in RAM (setup's `--mmap-experts`,
   `arena_mib 0` against 40,925 for the R9700 alone) and 8K instead of 16K chunks. Tests `--shared-expert-arena` in
   a memfd (as vanilla's replicas), `--prefill auto`, and vanilla's own split at 16 GB (serial and pipelined) as the control.
 - **Report 0116 (one start per configuration):**
