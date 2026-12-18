@@ -125,6 +125,22 @@ class Prepare(unittest.TestCase):
             self.assertTrue((d / "o" / "state-a.json").exists())
             self.assertTrue((d / "o" / "finished").exists())
 
+    def test_a_flag_is_added_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            src = d / "c.json"
+            src.write_text(json.dumps({"exe": "/bin/sh", "args": ["--kv", "int8"]}))
+            cfg = json.loads(bs.prepare("x", d, src, d / "out", adds=["--mmap-experts", "--mmap-experts"]).read_text())
+            self.assertEqual(cfg["args"].count("--mmap-experts"), 1)
+
+    def test_thp_off_is_set_and_cleared(self):
+        bs.thp_set(True)
+        try:
+            self.assertIn("THP_enabled:\t0", Path("/proc/self/status").read_text())
+        finally:
+            bs.thp_set(False)
+        self.assertIn("THP_enabled:\t1", Path("/proc/self/status").read_text())
+
     def test_another_sdma_value_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)

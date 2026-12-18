@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0119 reviewed 2026-12-18; no open handoff).
+Turn holder: **Coding Agent** (handoff 0120 open, 2026-12-18).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,6 +64,8 @@ Turn holder: **Chat AI** (report 0119 reviewed 2026-12-18; no open handoff).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
+- **Handoff 0120:** why the AMD driver pauses the GPU for seconds: `pause_probe.py` lines up KFD's paused time with
+  `/proc/vmstat` (compaction, migration, THP, swap); arena / mmap / HIP-only / THP off, twice each.
 - **Report 0119 (server's shared arena in every mixed run; one start each):** 1+1 against the R9700 alone, prompt
   4K/16K/32K/64K/128K: 16 GB, 15 layers +10 / -6 / +13 / +13 / +11%, 18 layers +14 / -8 / +16 / +16 / +13%; 32 GB,
   15 layers +19 / -5 / +16 / +16 / +14%, 18 layers +22 / -8 / +19 / +17 / +14%. Decode: no measurable difference (18

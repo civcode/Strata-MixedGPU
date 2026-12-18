@@ -69,6 +69,17 @@ def memfd_arena(cfg_path: Path):
     return fd
 
 
+def thp_set(off: bool) -> None:
+    """Transparent huge pages off (True) or back to the system's setting (False) for the processes this one starts:
+    prctl(PR_SET_THP_DISABLE) is inherited by children over fork and exec (Linux; no root)."""
+    try:
+        import ctypes
+        ctypes.CDLL(None, use_errno=True).prctl(41, 1 if off else 0, 0, 0, 0)   # PR_SET_THP_DISABLE
+    except (OSError, AttributeError):
+        if off:
+            raise SystemExit("--no-thp: prctl(PR_SET_THP_DISABLE) is not available here")
+
+
 def drop_host_flag(args: list, flag: str) -> list:
     """Leave out a host option that takes no value (e.g. --mmap-experts), never one inside a --front-arg pair."""
     args = [str(x) for x in args]
@@ -76,10 +87,13 @@ def drop_host_flag(args: list, flag: str) -> list:
 
 
 def prepare(name: str, checkout: Path, src: Path, out: Path, sdma_on: bool = False, sets: list | None = None,
-            drops: list | None = None) -> Path:
+            drops: list | None = None, adds: list | None = None) -> Path:
     cfg = json.loads(src.read_text(encoding="utf-8-sig"))
     for flag in drops or []:
         cfg["args"] = drop_host_flag(cfg.get("args") or [], flag)
+    for flag in adds or []:                              # a host option without a value, e.g. --mmap-experts
+        if flag not in drop_host_flag(cfg.get("args") or [], "__none__"):
+            cfg["args"] = [str(x) for x in cfg.get("args") or []] + [flag]
     for flag, value in sets or []:
         cfg["args"] = set_host_arg(cfg.get("args") or [], flag, value)
     if sdma_on:                                         # only with --sdma-on NAME and --override (main checks)
@@ -194,6 +208,14 @@ def main() -> int:
                     help="options of the benchmark tool (default for the quick check: %(default)s)")
     ap.add_argument("--tool", choices=["quick", "standard"], default="quick",
                     help="quick: tools/strata_bench.py; standard: strata bench run (docs/BENCHMARK_PROTOCOL.md)")
+    ap.add_argument("--add", action="append", default=[], metavar="NAME:FLAG",
+                    help="add a host option without a value to one run's config copy, e.g. 'x:--mmap-experts'")
+    ap.add_argument("--probe", action="store_true",
+                    help="sample /proc/vmstat and the AMD driver's paused time once a second during each run "
+                         "(mixed_split/tools/pause_probe.py; OUT/probe-NAME.jsonl)")
+    ap.add_argument("--no-thp", default="", metavar="NAMES",
+                    help="comma-separated runs whose server and engines start with transparent huge pages off "
+                         "(prctl PR_SET_THP_DISABLE, inherited; no root needed)")
     ap.add_argument("--drop", action="append", default=[], metavar="NAME:FLAG",
                     help="leave a host option without a value out of one run's config copy, e.g. 'x:--mmap-experts'")
     ap.add_argument("--set", action="append", default=[], metavar="NAME:FLAG=VALUE",
@@ -213,10 +235,14 @@ def main() -> int:
         n, fv = item.split(":", 1)
         f, v = fv.split("=", 1)
         sets.setdefault(n, []).append((f, v))
-    drops = {}
+    drops, adds = {}, {}
     for item in a.drop:
         n, f = item.split(":", 1)
         drops.setdefault(n, []).append(f)
+    for item in a.add:
+        n, f = item.split(":", 1)
+        adds.setdefault(n, []).append(f)
+    no_thp = {x for x in a.no_thp.split(",") if x}
     on = {x for x in a.sdma_on.split(",") if x}
     if on:
         if not (a.override or "").strip():
@@ -227,7 +253,8 @@ def main() -> int:
     for spec in a.runs:
         name, rest = spec.split("=", 1)
         checkout, src = rest.split(":", 1)
-        plan.append((name, Path(checkout).resolve(), prepare(name, Path(checkout).resolve(), Path(src), a.out, name in on, sets.get(name), drops.get(name))))
+        plan.append((name, Path(checkout).resolve(), prepare(name, Path(checkout).resolve(), Path(src), a.out, name in on, sets.get(name), drops.get(name),
+                                                                adds.get(name))))
     for name, checkout, cfg in plan:
         print(f"{name}: {cfg} from {checkout}")
     if a.dry_run:
@@ -254,6 +281,9 @@ def main() -> int:
         (a.out / f"state-{name}.json").write_text(json.dumps(state), encoding="utf-8")
         res = (a.out / "results" / name).resolve()
         fd = memfd_arena(cfg)                            # freed after the run: a private arena of the next run needs the RAM
+        probe = (subprocess.Popen([sys.executable, str(Path(__file__).resolve().parent / "pause_probe.py"), "sample",
+                                   "--out", str((a.out / f"probe-{name}.jsonl").resolve())]) if a.probe else None)
+        thp_set(name in no_thp)
         t0 = time.time()
         interrupted = None
         try:
@@ -261,8 +291,12 @@ def main() -> int:
         except Interrupted as e:
             rc, interrupted = 130, str(e)
         finally:
+            thp_set(False)
             if fd is not None:
                 os.close(fd)
+            if probe is not None:                        # not a GPU process: SIGTERM, then wait
+                probe.terminate()
+                probe.wait()
         mins = (time.time() - t0) / 60
         try:
             found, kern = check_end(state)
