@@ -60,12 +60,14 @@ class Sampler(threading.Thread):
                 try:
                     m = get(self.url + "/metrics")
                     live, reqs = m.get("live") or {}, m.get("requests") or []
+                    # the whole "live" block as the server gave it (raw, for any later analysis), plus the fields
+                    # the report reads under fixed names
                     f.write(json.dumps({"t": round(t, 3), "state": live.get("state"), "phase": live.get("phase"),
                                         "generated": live.get("generated"), "elapsed_s": live.get("elapsed_s"),
                                         "prompt_tokens": live.get("prompt_tokens"),
                                         "prompt_read": live.get("prompt_read"), "prompt_total": live.get("prompt_total"),
                                         "prefill_mean": live.get("prefill_tok_s_mean"),
-                                        "last_done": reqs[0].get("id") if reqs else None}) + "\n")
+                                        "last_done": reqs[0].get("id") if reqs else None, "live": live}) + "\n")
                     f.flush()
                 except Exception as e:                  # noqa: BLE001 - a missed poll, not a reason to stop
                     f.write(json.dumps({"t": round(t, 3), "error": str(e)[:200]}) + "\n")
