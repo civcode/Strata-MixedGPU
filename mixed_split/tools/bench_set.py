@@ -65,6 +65,10 @@ def prepare(name: str, checkout: Path, src: Path, out: Path, sdma_on: bool = Fal
     if not exe.exists():
         raise SystemExit(f"{name}: the engine {exe} is not there (relative paths are taken from {checkout})")
     cfg["exe"] = str(exe.resolve())                     # the tools run from this checkout (report 0115)
+    run_dir = (out / "run-state" / name).resolve()
+    run_dir.mkdir(parents=True, exist_ok=True)
+    cfg["cwd"] = str(run_dir)
+    cfg["log"] = str(run_dir / "engine.log")
     dst = out / "configs" / f"{name}.json"
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
