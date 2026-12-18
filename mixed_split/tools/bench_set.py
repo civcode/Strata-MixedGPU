@@ -12,7 +12,9 @@ turn cannot forget one (reports 0107-0109):
     python3 mixed_split/tools/bench_set.py --out out/handoff-NNNN --bench "--runs 5 --long 64k,128k" \\
         2xr9700=out/handoff-NNNN/hip:out/handoff-NNNN/configs-src/2xr9700.json  [NAME=CHECKOUT:CONFIG ...]
 
-Results: OUT/results/NAME/ (the benchmark's README.md and results.json), OUT/kernel-NAME.log, OUT/summary.md.
+Results: OUT/results/NAME/ (the benchmark's README.md and results.json), OUT/kernel-NAME.log, OUT/summary.md (also the
+progress while it runs), OUT/finished when the set has ended. It may be started detached (`setsid nohup ... &`); SIGINT
+or SIGTERM to it stops the running benchmark cooperatively.
 """
 from __future__ import annotations
 
@@ -30,42 +32,108 @@ import after_run  # noqa: E402
 import mixed_split_common as msc  # noqa: E402
 
 COOPERATIVE_MARK = "never SIGKILL a GPU process"     # in a strata_bench.py whose stop_server is cooperative
+ROOT = Path(__file__).resolve().parents[2]            # the tools run from this checkout; engines from the config's paths
+PORT = 8099
 
 
-def prepare(name: str, checkout: Path, src: Path, out: Path, sdma_on: bool = False) -> Path:
+def python() -> str:
+    py = ROOT / ".venv" / "bin" / "python"
+    return str(py if py.exists() else sys.executable)
+
+
+def set_host_arg(args: list, flag: str, value: str) -> list:
+    """Set FLAG VALUE among the host's own options, never inside a --front-arg pair."""
+    args = [str(x) for x in args]
+    for i, x in enumerate(args[:-1]):
+        if x == flag and (i == 0 or args[i - 1] != "--front-arg"):
+            args[i + 1] = value
+            return args
+    return args + [flag, value]
+
+
+def prepare(name: str, checkout: Path, src: Path, out: Path, sdma_on: bool = False, sets: list | None = None) -> Path:
     cfg = json.loads(src.read_text(encoding="utf-8-sig"))
+    for flag, value in sets or []:
+        cfg["args"] = set_host_arg(cfg.get("args") or [], flag, value)
     if sdma_on:                                         # only with --sdma-on NAME and --override (main checks)
         cfg.setdefault("env", {})["HSA_ENABLE_SDMA"] = "1"
     else:
         msc.force_sdma_off(cfg.setdefault("env", {}))
     cfg["drafting"] = "mtp"
     exe = Path(cfg.get("exe") or "")
-    if not (exe if exe.is_absolute() else checkout / exe).exists():
+    exe = exe if exe.is_absolute() else checkout / exe
+    if not exe.exists():
         raise SystemExit(f"{name}: the engine {exe} is not there (relative paths are taken from {checkout})")
+    cfg["exe"] = str(exe.resolve())                     # the tools run from this checkout (report 0115)
     dst = out / "configs" / f"{name}.json"
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
     return dst.resolve()
 
 
-def bench(checkout: Path, cfg: Path, args: list, res: Path, sdma_on: bool = False) -> int:
-    py = checkout / ".venv" / "bin" / "python"
-    tool = checkout / "tools" / "strata_bench.py"
-    if COOPERATIVE_MARK not in tool.read_text(encoding="utf-8"):
-        raise SystemExit(f"{tool} still stops its server with SIGKILL: update that checkout to this commit first")
-    cmd = [str(py if py.exists() else sys.executable), str(tool), "--config", str(cfg), *args, "--out", str(res)]
-    msc.reset_ignored_signals()
+def run_env(sdma_on: bool) -> dict:
     env = dict(os.environ)
     if sdma_on:
         env["HSA_ENABLE_SDMA"] = "1"
     else:
         msc.force_sdma_off(env)
-    p = subprocess.Popen(cmd, cwd=checkout, env=env)
+    return env
+
+
+def wait(p) -> int:
     try:
         return p.wait()                                  # no timeout: a killing timeout is not allowed
     except KeyboardInterrupt:
         rc = msc.stop_cooperatively(p)
         raise SystemExit(f"interrupted; the benchmark {'ended' if rc is not None else 'is still running: start nothing'}")
+
+
+def bench(cfg: Path, args: list, res: Path, sdma_on: bool = False) -> int:
+    """The quick check: tools/strata_bench.py starts and stops the server itself."""
+    tool = ROOT / "tools" / "strata_bench.py"
+    if COOPERATIVE_MARK not in tool.read_text(encoding="utf-8"):
+        raise SystemExit(f"{tool} still stops its server with SIGKILL")
+    msc.reset_ignored_signals()
+    return wait(subprocess.Popen([python(), str(tool), "--config", str(cfg), *args, "--out", str(res)],
+                                 cwd=ROOT, env=run_env(sdma_on)))
+
+
+def ready(proc, timeout: float = 1800) -> bool:
+    import urllib.request
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if proc.poll() is not None:
+            return False
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=5) as r:
+                if json.loads(r.read() or b"{}").get("loaded"):
+                    return True
+        except Exception:                               # noqa: BLE001 - not up yet
+            pass
+        time.sleep(3)
+    return False
+
+
+def standard(name: str, cfg: Path, args: list, res: Path, sdma_on: bool = False) -> int:
+    """`strata bench run` (docs/BENCHMARK_PROTOCOL.md) against a server this tool starts from the config and stops
+    cooperatively; `--config` gives the report the config's cards and options."""
+    env = run_env(sdma_on)
+    msc.reset_ignored_signals()
+    res.mkdir(parents=True, exist_ok=True)
+    log = open(res.parent / f"{name}-server.log", "w", encoding="utf-8", errors="replace")
+    srv = subprocess.Popen([python(), str(ROOT / "serve" / "server.py"), "--engine", "strata", "--config", str(cfg),
+                            "--port", str(PORT)], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, env=env)
+    try:
+        if not ready(srv):
+            print(f"{name}: the server did not become ready", file=sys.stderr)
+            return 2
+        out = res / "run"                                # strata bench run wants a new folder
+        return wait(subprocess.Popen([python(), str(ROOT / "strata.py"), "bench", "run", "--url", f"http://127.0.0.1:{PORT}",
+                                      "--config", str(cfg), "--out", str(out), "--track", "custom",
+                                      "--track-notes", name, *args], cwd=ROOT, env=env))
+    finally:
+        if msc.stop_cooperatively(srv) is None and srv.poll() is None:
+            print(f"{name}: the server (pid {srv.pid}) did not stop; start nothing more", file=sys.stderr)
 
 
 def check_end(state: dict) -> tuple[list, list]:
@@ -83,14 +151,27 @@ def check_end(state: dict) -> tuple[list, list]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--bench", default="--runs 5 --long 64k,128k", help="strata_bench.py's options (default: %(default)s)")
+    ap.add_argument("--bench", default="--runs 5 --long 64k,128k",
+                    help="options of the benchmark tool (default for the quick check: %(default)s)")
+    ap.add_argument("--tool", choices=["quick", "standard"], default="quick",
+                    help="quick: tools/strata_bench.py; standard: strata bench run (docs/BENCHMARK_PROTOCOL.md)")
+    ap.add_argument("--set", action="append", default=[], metavar="NAME:FLAG=VALUE",
+                    help="set a host option in one run's config copy, e.g. 'x-16GB:--vram-reserve-mib=17000'")
     ap.add_argument("--dry-run", action="store_true", help="write the configs and print the plan; no runs")
     ap.add_argument("--sdma-on", default="", metavar="NAMES",
                     help="comma-separated runs with HSA_ENABLE_SDMA=1, against the first rule: only with --override")
     ap.add_argument("--override", help="--sdma-on: the Human User's instruction, quoted (written to OUT/override.txt)")
     ap.add_argument("runs", nargs="+", metavar="NAME=CHECKOUT:CONFIG")
     a = ap.parse_args()
-    args = shlex.split(a.bench)
+    import signal
+    signal.signal(signal.SIGINT, signal.default_int_handler)   # also when started detached (`&` ignores SIGINT)
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    args = shlex.split(a.bench) if (a.tool == "quick" or a.bench != ap.get_default("bench")) else []
+    sets = {}
+    for item in a.set:
+        n, fv = item.split(":", 1)
+        f, v = fv.split("=", 1)
+        sets.setdefault(n, []).append((f, v))
     on = {x for x in a.sdma_on.split(",") if x}
     if on:
         if not (a.override or "").strip():
@@ -101,13 +182,23 @@ def main() -> int:
     for spec in a.runs:
         name, rest = spec.split("=", 1)
         checkout, src = rest.split(":", 1)
-        plan.append((name, Path(checkout).resolve(), prepare(name, Path(checkout).resolve(), Path(src), a.out, name in on)))
+        plan.append((name, Path(checkout).resolve(), prepare(name, Path(checkout).resolve(), Path(src), a.out, name in on, sets.get(name))))
     for name, checkout, cfg in plan:
         print(f"{name}: {cfg} from {checkout}")
     if a.dry_run:
         return 0
     rows = []
+
+    def write_summary(running=None):
+        md = ["| Run | Benchmark exit | Minutes | After-run check |", "|---|---:|---:|---|"]
+        md += [f"| {n} | {rc} | {m:.1f} | {c} |" for n, rc, m, c in rows]
+        if running:
+            md.append(f"| {running} | running | | |")
+        (a.out / "summary.md").write_text("\n".join(md) + "\n", encoding="utf-8")   # also a progress file
+        return md
+
     for name, checkout, cfg in plan:
+        write_summary(name)
         try:
             state = after_run.begin()
         except after_run.CheckError as e:
@@ -115,7 +206,7 @@ def main() -> int:
             return 2
         res = (a.out / "results" / name).resolve()
         t0 = time.time()
-        rc = bench(checkout, cfg, args, res, name in on)
+        rc = (standard(name, cfg, args, res, name in on) if a.tool == "standard" else bench(cfg, args, res, name in on))
         mins = (time.time() - t0) / 60
         try:
             found, kern = check_end(state)
@@ -129,9 +220,8 @@ def main() -> int:
         if found:
             print("ABNORMAL: no further GPU runs this turn")
             break
-    md = ["| Run | Benchmark exit | Minutes | After-run check |", "|---|---:|---:|---|"]
-    md += [f"| {n} | {rc} | {m:.1f} | {c} |" for n, rc, m, c in rows]
-    (a.out / "summary.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    md = write_summary()
+    (a.out / "finished").write_text(time.strftime("%Y-%m-%d %H:%M:%S") + "\n", encoding="utf-8")
     print("\n".join(md))
     if rows and rows[-1][3].startswith("check could not run"):
         return 2

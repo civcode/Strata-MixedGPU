@@ -871,7 +871,8 @@ def run(target: Target, out: Path | None, *, out_root: Path | None = None, optio
     template_text = props.get("chat_template") if isinstance(props.get("chat_template"), str) else None
 
     hardware_block, machine_facts = facts.hardware(why, selected=selected, served_gpu=served_gpu, model_dir=model_dir,
-                                                   declared_background=list(declared.get("background") or []))
+                                                   declared_background=list(declared.get("background") or []),
+                                                   config=plan.get("config"))   # MIXED_SPLIT (this fork): config=
     software_block = facts.software(why, machine_facts, engine_version=engine_version,
                                     build_options=declared.get("build_options"),
                                     engine_build=facts.engine_build_runtime(plan.get("engine_exe")))

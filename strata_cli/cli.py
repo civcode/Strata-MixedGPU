@@ -310,6 +310,9 @@ def parser() -> argparse.ArgumentParser:
     bench_run.add_argument("--out", metavar="NEW_DIRECTORY",
                            help="new output directory (required for serving suites). Standard suite: a new folder "
                                 "<date>-standard-<gpu>-<run id> under ./bench/results or ./bench-results")
+    bench_run.add_argument("--config", metavar="RUN_CONFIG.json",   # MIXED_SPLIT (this fork)
+                           help="with --url: the run config the server was started from, for the report's facts "
+                                "(cards, options, model files); the server is not started or stopped")
     bench_run.add_argument("--credential-env", default="STRATA_API_KEY")
     bench_run.add_argument("--telemetry-credential-env", default=None)
     bench_run.add_argument("--output", choices=("human", "json"), default="human")
@@ -1275,6 +1278,9 @@ def _bench_standard(a: argparse.Namespace, machine: bool) -> int:
             key = keys[0] if keys else None
     else:
         url = a.url
+        if getattr(a, "config", None):                   # MIXED_SPLIT (this fork): --url with --config
+            cfg = json.loads(Path(a.config).read_text(encoding="utf-8-sig"))
+            plan = {"config": cfg, "engine_argv": [str(x) for x in cfg.get("args") or []], "engine_exe": cfg.get("exe")}
     from strata_cli.client import server_url
     target = bench_standard.Target(server_url(url), key)
     redact = bench_facts.redactor(key or "")

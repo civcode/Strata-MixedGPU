@@ -81,6 +81,13 @@ class Prepare(unittest.TestCase):
                 bs.main()
             self.assertIn("--override", str(e.exception))
 
+    def test_a_host_option_is_set_outside_the_front_pairs(self):
+        args = ["--front-arg", "--vram-reserve-mib", "--front-arg", "300", "--vram-reserve-mib", "700", "--kv", "int8"]
+        out = bs.set_host_arg(args, "--vram-reserve-mib", "17000")
+        self.assertEqual(out[3], "300")
+        self.assertEqual(out[5], "17000")
+        self.assertEqual(bs.set_host_arg(["--kv", "int8"], "--vram-reserve-mib", "17000")[-2:], ["--vram-reserve-mib", "17000"])
+
     def test_another_sdma_value_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)

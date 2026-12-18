@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0115 reviewed 2026-12-18; no open handoff).
+Turn holder: **Coding Agent** (handoff 0116 open, 2026-12-18).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,6 +64,8 @@ Turn holder: **Chat AI** (report 0115 reviewed 2026-12-18; no open handoff).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
+- **Handoff 0116:** the 16 GB simulation (quick check, long prompts) and `strata bench run` for the whole group,
+  through `bench_set.py --tool standard` (new; with `strata bench run --config`).
 - **Report 0115: SDMA=0 costs about 1% of prompt speed** on 2x R9700 (4K-128K, -0.5 to -1.4%; ranges apart except
   16K), decode no measurable difference. Vanilla's comment (10-24%) does not hold here. **The first rule stays; the
   SDMA question is closed** (the Human User's criterion, 2026-12-18).

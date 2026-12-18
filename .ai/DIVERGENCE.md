@@ -172,3 +172,9 @@ pipelined decode fell to 26 tok/s (report 0093: 108.7 / 102.7 tok/s after, short
   Without them it returns 2 (a failure), not 77 (a skip) (reports 0071, 0072).
 - **`cuda_spill_guard`:** it has no sm_89 baseline. Two `native_gu_swiglu_kernel` specializations use 8 bytes of
   stack each (report 0072).
+
+- `strata_cli/cli.py`, `bench_facts.py`, `bench_standard.py` (marked `MIXED_SPLIT` hooks, 2026-12-18): `strata bench
+  run --url URL --config RUN_CONFIG.json` gives the standard report the run config's options and model files without
+  starting a server; for a HIP or mixed config `bench_facts.mixed_split_cards` names the cards the config uses (the
+  NVIDIA front card, then the AMD host cards) instead of vanilla's nvidia-smi-first guess. Without `--config`, and for
+  CUDA configs, nothing changes.

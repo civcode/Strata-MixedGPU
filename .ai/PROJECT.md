@@ -136,11 +136,11 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   run configs go through `bench_set.py`**: it puts `HSA_ENABLE_SDMA=0` and the MTP into each config copy itself.
 - **Processes:** start servers and engines only through the tools in `mixed_split/tools/` or a script that calls
   `mixed_split_common.reset_ignored_signals()` first (a background shell job inherits SIGINT ignored). Never `&` or
-  `nohup`, with one exception: `mixed_split/tools/park_rounds.py` is started detached (`setsid nohup ... &`) so that
-  no command timeout can end its rounds (report 0112); it installs its own SIGINT handler, resets inherited ignored
-  signals for what it starts, and stops its rounds cooperatively on SIGINT. Stop processes with `stop_cooperatively`
+  `nohup`, with two exceptions: `mixed_split/tools/park_rounds.py` and `bench_set.py` are started detached
+  (`setsid nohup ... &`) so that no command timeout can end their runs (report 0112); they install their own SIGINT
+  and SIGTERM handling, reset inherited ignored signals for what they start, and stop their runs cooperatively. Stop processes with `stop_cooperatively`
   (SIGINT and the drain, then SIGTERM); never SIGKILL, never a killing `subprocess` timeout, and never let an agent's
-  command timeout end a GPU process: a GPU job that may outlast it goes through `park_rounds.py`. Otherwise run each
+  command timeout end a GPU process: a GPU job that may outlast it goes through one of these two. Otherwise run each
   GPU job in the foreground; afterwards `pgrep -af 'strata|server.py'` shows nothing
   of it. If something survives SIGINT and SIGTERM, start nothing more and report it.
 - Do not dispatch, enable or add GitHub Actions.

@@ -368,10 +368,36 @@ def gpu_selection(config: dict | None, argv: list[str] | None) -> list[int]:
     return chosen
 
 
+def mixed_split_cards(config: dict | None, selected: list[int]):
+    """MIXED_SPLIT (this fork): the cards a HIP run config uses on a PC that has both makes. Vanilla reads nvidia-smi
+    first, so a HIP-only or mixed run was reported as the NVIDIA card. -> (cards, driver, cuda) or None (vanilla's way).
+    A mixed config (`--front-exe`): the NVIDIA front card(s), then the AMD host cards."""
+    if not isinstance(config, dict) or config.get("backend") != "hip":
+        return None
+    args = [str(x) for x in config.get("args") or []]
+    amd, amd_driver = other_gpus()
+    if not amd:
+        return None
+    host = [c for c in amd if c["device_index"] in selected] or amd[:1]
+    if "--front-exe" not in args:
+        return host, amd_driver, None
+    nv, nv_driver, cuda = nvidia_gpus()
+    front = []
+    for i, x in enumerate(args[:-3]):                  # the front stage's own --gpu, passed as --front-arg pairs
+        if x == "--front-arg" and args[i + 1] == "--gpu" and args[i + 2] == "--front-arg" and args[i + 3].isdigit():
+            front = [c for c in nv if c["device_index"] == int(args[i + 3])]
+    front = front or nv[:1]
+    drivers = "; ".join(d for d in (f"NVIDIA {nv_driver}" if nv_driver else "", f"AMD {amd_driver}" if amd_driver else "") if d)
+    return front + host, drivers or None, cuda
+
+
 def hardware(why: Why, *, selected: list[int], served_gpu: str | None, model_dir: Path | None,
-             declared_background: list[str]) -> tuple[dict, dict]:
+             declared_background: list[str], config: dict | None = None) -> tuple[dict, dict]:
     """-> (the report's `hardware`, the driver and runtime facts the `software` block uses)."""
-    cards, driver, cuda = nvidia_gpus()
+    mixed = mixed_split_cards(config, selected)          # MIXED_SPLIT (this fork): `config` and this line
+    cards, driver, cuda = mixed if mixed else nvidia_gpus()
+    if mixed:
+        selected, served_gpu = [], None                  # MIXED_SPLIT (this fork): the cards above are the selection
     if not cards:
         cards, driver = other_gpus()
     if selected:
@@ -418,7 +444,7 @@ def hardware(why: Why, *, selected: list[int], served_gpu: str | None, model_dir
                 "the runner does not inspect other programs; none were declared with --background")
     # an AMD card on Linux runs on ROCm, which the report names as the runtime; on ROCm 7 and newer that version no
     # longer comes from rocm-smi, but from the install itself
-    rocm = rocm_version() if (sys.platform.startswith("linux") and cards and not cuda) else None
+    rocm = rocm_version() if (sys.platform.startswith("linux") and cards and (not cuda or mixed)) else None   # MIXED_SPLIT (this fork): `or mixed`
     return block, {"driver": driver, "cuda": cuda, "rocm": rocm}
 
 
