@@ -33,6 +33,8 @@ Your task is to create an ftxui c++ application that visualizes system informati
 
    Use the file architecture.md for reference.
 
+   When Phase A works and builds, continue with the delivery plan in §13: Phase B (§12, native backends), then the tests and the acceptance checklist (§11, §14). Do not stop to summarize; continue with the next step until you are stopped.
+
 
 
    Project guidelines:
