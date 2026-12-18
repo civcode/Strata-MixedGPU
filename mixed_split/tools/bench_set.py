@@ -309,7 +309,7 @@ def stop_group(p, name: str) -> None:
 
 
 def pi_session(name: str, cfg: Path, res: Path, sdma_on: bool, prompt: str, template: Path | None, agent_dir: Path,
-               minutes: float, pi_args: list) -> int:
+               minutes: float, pi_args: list, root: Path = ROOT) -> int:
     """The pi coding agent (`pi --mode json -p PROMPT`) in a fresh project folder for `minutes`, against a server
     started from the config, with phase_probe.py sampling the server's telemetry; then pi is stopped (it is a client,
     not a GPU process) and the server cooperatively."""
@@ -348,7 +348,7 @@ def pi_session(name: str, cfg: Path, res: Path, sdma_on: bool, prompt: str, temp
                                                      "time_limit_reached": timed_out, "pi_exit": rc}) + "\n")
         return 0 if timed_out or rc == 0 else rc
 
-    return served(name, cfg, res, sdma_on, client)
+    return served(name, cfg, res, sdma_on, client, root)
 
 
 def standard(name: str, cfg: Path, args: list, res: Path, sdma_on: bool = False) -> int:
@@ -401,7 +401,7 @@ def main() -> int:
                     help="quick: tools/strata_bench.py; standard: strata bench run (docs/BENCHMARK_PROTOCOL.md); "
                          "session: the synthetic agent session (mixed_split/tools/agent_session.py run)")
     ap.add_argument("--serve-from-checkout", action="store_true",
-                    help="quick check only: start each run's server from its own CHECKOUT (serve/server.py or "
+                    help="quick check and pi: start each run's server from its own CHECKOUT (serve/server.py or "
                          "terminal/serve/server.py) and measure it with this checkout's tools/strata_bench.py --url; "
                          "for comparing releases")
     ap.add_argument("--add", action="append", default=[], metavar="NAME:FLAG",
@@ -494,7 +494,8 @@ def main() -> int:
         interrupted = None
         try:
             rc = (pi_session(name, cfg, res, name in on, a.pi_prompt.read_text(encoding="utf-8"), a.pi_template,
-                             a.pi_agent_dir, a.pi_minutes, shlex.split(a.pi_args)) if a.tool == "pi" else
+                             a.pi_agent_dir, a.pi_minutes, shlex.split(a.pi_args),
+                             checkout if a.serve_from_checkout else ROOT) if a.tool == "pi" else
                   standard(name, cfg, args, res, name in on) if a.tool == "standard" else
                   session(name, cfg, args, res, name in on) if a.tool == "session" else
                   quick_served(name, cfg, args, res, name in on, checkout) if a.serve_from_checkout else

@@ -84,7 +84,7 @@ class Pi(unittest.TestCase):
             res = d / 'res'
             res.mkdir()
             old_served, old_path = bench_set.served, os.environ['PATH']
-            bench_set.served = lambda name, cfg, res_, sdma, client: client(url, dict(os.environ))
+            bench_set.served = lambda name, cfg, res_, sdma, client, root=None: client(url, dict(os.environ))
             os.environ['PATH'] = f"{d / 'bin'}:{old_path}"
             try:
                 rc = bench_set.pi_session('x', d / 'c.json', res, False, 'build it', d / 'tpl', d / 'agent', 0.05, [])
