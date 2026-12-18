@@ -60,6 +60,10 @@ def prepare(name: str, checkout: Path, src: Path, out: Path, sdma_on: bool = Fal
     else:
         msc.force_sdma_off(cfg.setdefault("env", {}))
     cfg["drafting"] = "mtp"
+    # the server's silence watchdog SIGKILLs an engine that prints nothing for 300 s (report 0116); a GPU process is
+    # never force-killed here: a hung request is the benchmark's own timeout to report, and the run is stopped
+    # cooperatively
+    cfg["engine_silence_s"] = 0
     exe = Path(cfg.get("exe") or "")
     exe = exe if exe.is_absolute() else checkout / exe
     if not exe.exists():

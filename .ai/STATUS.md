@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0116 open, 2026-12-18).
+Turn holder: **Chat AI** (report 0116 reviewed 2026-12-18; no open handoff).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,8 +64,16 @@ Turn holder: **Coding Agent** (handoff 0116 open, 2026-12-18).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
-- **Handoff 0116:** the 16 GB simulation (quick check, long prompts) and `strata bench run` for the whole group,
-  through `bench_set.py --tool standard` (new; with `strata bench run --config`).
+- **Report 0116 (one start per configuration):**
+  - **16 GB simulation** (`--vram-reserve-mib 17000` on the AMD host; the server cut the resident K/V to 4,096):
+    NVIDIA + R9700 is 17-27% *slower* at prompts than the R9700 alone (ranges apart), decode no measurable
+    difference. At 32 GB (report 0110) it was 5-12% faster. Cause not measured.
+  - **Standard protocol** (thinking on, temp 1): 1+2 against 2x R9700: prompt 4K/16K -11/-6%, short decode +10%
+    (115.9 vs 105.1); 1+2 failed sanity T2 (no tool call; one sample at temp 1). 1+1 against 1x R9700: prompt +5%,
+    decode about equal.
+  - **The R9700-alone standard run:** a 120 s driver pause, then the server's silence watchdog SIGKILLed the engine
+    (300 s without output) and the first restart failed (`... failed for output_hc_down.weight`); the second worked.
+    Benchmark copies now set `"engine_silence_s": 0` (`bench_set.py`, `park_stress.py`): no force-kill by the server.
 - **Report 0115: SDMA=0 costs about 1% of prompt speed** on 2x R9700 (4K-128K, -0.5 to -1.4%; ranges apart except
   16K), decode no measurable difference. Vanilla's comment (10-24%) does not hold here. **The first rule stays; the
   SDMA question is closed** (the Human User's criterion, 2026-12-18).

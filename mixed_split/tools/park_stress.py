@@ -86,6 +86,10 @@ def prepare(a) -> Path:
     else:
         msc.force_sdma_off(env)
     cfg["drafting"] = "mtp"
+    # the server's silence watchdog SIGKILLs an engine that prints nothing for 300 s (report 0116); a GPU process is
+    # never force-killed here: a hung request is the benchmark's own timeout to report, and the run is stopped
+    # cooperatively
+    cfg["engine_silence_s"] = 0
     cfg["parallel"] = 1
     # the parked conversations must fit the conversation cache, or every switch rereads the whole prompt and nothing is
     # parked or restored (report 0111's first round: 3 GiB cache, two conversations of 150-220K tokens, cached 0)
