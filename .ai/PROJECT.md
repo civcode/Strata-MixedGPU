@@ -57,6 +57,10 @@ link of the NVIDIA card, ROCm's `core-X.Y` folder) are test points, not design a
   card at least **20% faster** than the AMD card alone, in prompt speed or decode, ranges apart, at 16 and 32 GB, with
   the quick bench and the agent session. Borderline results (about 15-20%) are decided with the Human User. Below that,
   the route's changes stay on its branch.
+- **The main line's bar (Human User, 2026-12-18, after report 0119):** 10%. "A ten percent increase compounds over
+  days, weeks and months": MixedGPU 1+1 is worth pursuing on the main line where it is at least 10% faster than the AMD
+  card alone, ranges apart. The 20% above stays the condition for changing vanilla's scheduler or drafter placement.
+  Whether decode holds in long agent work is still open: the agent-session benchmark decides it, not the quick bench.
 
 ## Repository
 

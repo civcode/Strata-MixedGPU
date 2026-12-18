@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0120 open, 2026-12-18).
+Turn holder: **Coding Agent** (handoff 0121 open, 2026-12-18).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,8 +64,18 @@ Turn holder: **Coding Agent** (handoff 0120 open, 2026-12-18).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
-- **Handoff 0120:** why the AMD driver pauses the GPU for seconds: `pause_probe.py` lines up KFD's paused time with
-  `/proc/vmstat` (compaction, migration, THP, swap); arena / mmap / HIP-only / THP off, twice each.
+- **Handoff 0121:** a 30-minute trial of the agent-session benchmark (`bench_set.py --tool session`): R9700 alone and
+  1+1, `--scaled`, then one 1+1 run capped at 40 requests at full context. Next: 0122 (vanilla v0.2.34 against
+  0.2.15), then a test of `vm.compaction_proactiveness=0` against the pauses (the Human User sets it), then the
+  overnight agent sessions.
+- **Report 0120 (GPU pauses, no fix yet):** page migration moved in 88% of the sampled seconds with a KFD eviction
+  increase and in 2% of the others (`pgmigrate_*`; compaction scans 56% / 1%; swap-out 25% / 0.6%); THP counters never
+  moved, and THP off per process did not help (145 s and 158 s of counted pause). Totals over all processes: 1+2 with
+  the shared arena 17 s and 163 s, with `--mmap-experts` 1.2 s and 4.7 s, 2x R9700 HIP-only 28 s and 36 s (jumps of
+  17-19 s). Lead: the kernel moves pages of the registered (not locked) arena, mostly in compaction; the arena's 41 GB
+  on 60.5 GB of RAM raises the pressure. Candidates: `vm.compaction_proactiveness=0` (root, the Human User), arena on
+  reserved huge pages, a locked arena with `vm.compact_unevictable_allowed=0`. Prompt and decode medians as before.
+- **Main line's bar lowered to 10%** (Human User, after report 0119; `.ai/PROJECT.md`).
 - **Report 0119 (server's shared arena in every mixed run; one start each):** 1+1 against the R9700 alone, prompt
   4K/16K/32K/64K/128K: 16 GB, 15 layers +10 / -6 / +13 / +13 / +11%, 18 layers +14 / -8 / +16 / +16 / +13%; 32 GB,
   15 layers +19 / -5 / +16 / +16 / +14%, 18 layers +22 / -8 / +19 / +17 / +14%. Decode: no measurable difference (18
