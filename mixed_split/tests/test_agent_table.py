@@ -55,3 +55,20 @@ class BenchValue(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FrontEnv(unittest.TestCase):
+    def test_wrapper_sets_env_and_execs(self):
+        import subprocess
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            real = d / 'front'
+            real.write_text('#!/bin/sh\necho "$STRATA_ARENA_PIN_GIB $*"\n')
+            real.chmod(0o755)
+            args = ['--front-arg', '--front-exe', '--front-exe', 'front', '--x', '1']
+            out = bench_set.front_env_wrapper(args, {'STRATA_ARENA_PIN_GIB': '1'}, d, d)
+            self.assertEqual(out[:3], ['--front-arg', '--front-exe', '--front-exe'])   # a front-arg pair is kept
+            self.assertTrue(out[3].endswith('front-exe.sh'))
+            r = subprocess.run([out[3], 'a', 'b c'], capture_output=True, text=True)
+            self.assertEqual(r.stdout.strip(), '1 a b c')

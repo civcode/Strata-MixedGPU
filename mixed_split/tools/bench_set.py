@@ -86,8 +86,30 @@ def drop_host_flag(args: list, flag: str) -> list:
     return [x for i, x in enumerate(args) if not (x == flag and (i == 0 or args[i - 1] != "--front-arg"))]
 
 
+def front_env_wrapper(args: list, env: dict, checkout: Path, run_dir: Path) -> list:
+    """Environment for the front stage alone: --front-exe becomes a small script in the run's folder that sets `env`
+    and execs the real front engine with its arguments, so the host keeps its own environment (report 0120 follow-up:
+    the CUDA front's arena pin, STRATA_ARENA_PIN_GIB, without touching the AMD host)."""
+    args = [str(x) for x in args]
+    i = next((k for k, x in enumerate(args[:-1]) if x == "--front-exe" and (k == 0 or args[k - 1] != "--front-arg")), None)
+    if i is None:
+        raise SystemExit("--front-env: the config has no --front-exe")
+    exe = Path(args[i + 1])
+    exe = (exe if exe.is_absolute() else checkout / exe).resolve()
+    if not exe.exists():
+        raise SystemExit(f"--front-env: the front engine {exe} is not there")
+    script = run_dir / "front-exe.sh"
+    lines = ["#!/bin/sh", "# bench_set.py --front-env: the front stage's own environment"]
+    lines += [f"export {k}={shlex.quote(v)}" for k, v in env.items()]
+    lines.append(f'exec {shlex.quote(str(exe))} "$@"')
+    script.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    script.chmod(0o755)
+    args[i + 1] = str(script)
+    return args
+
+
 def prepare(name: str, checkout: Path, src: Path, out: Path, sdma_on: bool = False, sets: list | None = None,
-            drops: list | None = None, adds: list | None = None) -> Path:
+            drops: list | None = None, adds: list | None = None, front_env: dict | None = None) -> Path:
     cfg = json.loads(src.read_text(encoding="utf-8-sig"))
     for flag in drops or []:
         cfg["args"] = drop_host_flag(cfg.get("args") or [], flag)
@@ -114,6 +136,8 @@ def prepare(name: str, checkout: Path, src: Path, out: Path, sdma_on: bool = Fal
     run_dir.mkdir(parents=True, exist_ok=True)
     cfg["cwd"] = str(run_dir)
     cfg["log"] = str(run_dir / "engine.log")
+    if front_env:
+        cfg["args"] = front_env_wrapper(cfg.get("args") or [], front_env, checkout, run_dir)
     dst = out / "configs" / f"{name}.json"
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
@@ -299,6 +323,9 @@ def main() -> int:
                     help="leave a host option without a value out of one run's config copy, e.g. 'x:--mmap-experts'")
     ap.add_argument("--set", action="append", default=[], metavar="NAME:FLAG=VALUE",
                     help="set a host option in one run's config copy, e.g. 'x-16GB:--vram-reserve-mib=17000'")
+    ap.add_argument("--front-env", action="append", default=[], metavar="NAME:KEY=VALUE",
+                    help="an environment variable for one run's front stage only (a wrapper script as --front-exe), "
+                         "e.g. 'x:STRATA_ARENA_PIN_GIB=1'")
     ap.add_argument("--dry-run", action="store_true", help="write the configs and print the plan; no runs")
     ap.add_argument("--sdma-on", default="", metavar="NAMES",
                     help="comma-separated runs with HSA_ENABLE_SDMA=1, against the first rule: only with --override")
@@ -321,6 +348,11 @@ def main() -> int:
     for item in a.add:
         n, f = item.split(":", 1)
         adds.setdefault(n, []).append(f)
+    fenv = {}
+    for item in a.front_env:
+        n, kv = item.split(":", 1)
+        k, v = kv.split("=", 1)
+        fenv.setdefault(n, {})[k] = v
     no_thp = {x for x in a.no_thp.split(",") if x}
     on = {x for x in a.sdma_on.split(",") if x}
     if on:
@@ -333,7 +365,7 @@ def main() -> int:
         name, rest = spec.split("=", 1)
         checkout, src = rest.split(":", 1)
         plan.append((name, Path(checkout).resolve(), prepare(name, Path(checkout).resolve(), Path(src), a.out, name in on, sets.get(name), drops.get(name),
-                                                                adds.get(name))))
+                                                                adds.get(name), fenv.get(name))))
     for name, checkout, cfg in plan:
         print(f"{name}: {cfg} from {checkout}")
     if a.dry_run:

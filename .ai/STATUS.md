@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0122 open, 2026-12-18; the Human User sets `vm.compaction_proactiveness=0` first).
+Turn holder: **Coding Agent** (handoff 0122 open, 2026-12-18).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,9 +64,11 @@ Turn holder: **Coding Agent** (handoff 0122 open, 2026-12-18; the Human User set
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
-- **Handoff 0122:** background compaction off (`vm.compaction_proactiveness=0`, set by the Human User) against the
-  pauses: 1+2, 2x R9700 and 1+1, twice each, quick check with the probe, compared with report 0120. Next: 0123
-  (vanilla v0.2.34 against 0.2.15), then the overnight agent sessions.
+- **Handoff 0122:** a targeted test of the pauses, no system setting changed (the Human User does not want
+  system-wide settings): the hypothesis is that compaction keeps trying to move arena pages the NVIDIA driver has
+  pinned, which fires the AMD driver's notifier each time (`pgmigrate_fail`). 1+1 three times as is and three times
+  with the CUDA front's pin capped at 1 GiB (`bench_set.py --front-env`); plus report 0120's probe data split by
+  failed and successful migrations. Next: 0123 (vanilla v0.2.34 against 0.2.15), then the overnight agent sessions.
 - **Report 0121 (agent-session trial, one start each):** the runner works end to end (server, session, cooperative stop,
   after-run check). `--scaled` (52 requests, one compaction): R9700 110.6 s, 1+1 104.9 s; median prompt 1,270 / 1,368
   tok/s, decode 99.3 / 106.9. Identical requests, but greedy replies differed in length on 45 of 52 requests, so wall
