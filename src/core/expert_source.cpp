@@ -6224,6 +6224,16 @@ bool ArenaExpertSource::open(const std::string& pack_dir, int64_t n_layers, int6
         std::stable_sort(merged.begin(), merged.end(), [](const Ext& a, const Ext& b) { return a.rank < b.rank; });
         for (const Ext& x : merged) need_ranges.emplace_back(x.off, x.len);
     }
+#if defined(STRATA_MIXED_SPLIT)
+    // MIXED SPLIT (report 0122): a shared arena registered for this process's own layers only, one range per layer, in
+    // layer order (the ByNeed registration: a refusal keeps the layers registered before it).  Pages are rounded
+    // inward, so a blob on a layer's boundary page may stay unregistered and goes through the staging copy instead.
+    const bool own_only = !by_need && !shared_arena_file.empty() && own_first_ >= 0 && own_last_ > own_first_ &&
+                          own_last_ <= n_layers && !(own_first_ == 0 && own_last_ == n_layers);
+    if (own_only)
+        for (int64_t l = own_first_; l < own_last_; ++l)
+            need_ranges.emplace_back(bounds[(size_t) l], bounds[(size_t) l + 1] - bounds[(size_t) l]);
+#endif
     // #285: on Windows the per-layer registration runs on a thread ahead of the readers, which wait for their
     // layer's slice (the whole arena registered before the load cost ~2.5 s at 33 GiB of 4 KB pages, not hidden).
     // Only where the whole arena would be registered: no cap (STRATA_ARENA_PIN_GIB, multi-GPU), no shared arena.
@@ -6237,7 +6247,13 @@ bool ArenaExpertSource::open(const std::string& pack_dir, int64_t n_layers, int6
 #else
     const bool deferred = false;
 #endif
+#if defined(STRATA_MIXED_SPLIT)
+    PinnedArena* a = own_only ? new PinnedArena(arena_bytes + (uint64_t) blob, PinnedArena::ByNeed{}, need_ranges,
+                                                max_pinned_bytes, shared_arena_file, pack_hash) :
+                     by_need ? new PinnedArena(arena_bytes + (uint64_t) blob, PinnedArena::ByNeed{}, need_ranges,
+#else
     PinnedArena* a = by_need ? new PinnedArena(arena_bytes + (uint64_t) blob, PinnedArena::ByNeed{}, need_ranges,
+#endif
                                                max_pinned_bytes, shared_arena_file, pack_hash)
                    : deferred ? new PinnedArena(want + (uint64_t) blob, bounds, PinnedArena::Deferred{})
                               : new PinnedArena(want + (uint64_t) blob, bounds, max_pinned_bytes,

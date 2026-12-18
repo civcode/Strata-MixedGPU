@@ -185,3 +185,11 @@ pipelined decode fell to 26 tok/s (report 0093: 108.7 / 102.7 tok/s after, short
   adds `--mmap-experts` as setup did before. Setup's MIXED_SPLIT block no longer adds `--mmap-experts` (and removes a
   bare one from an older config), and gives one AMD card `--prefill auto:16384` instead of `auto:8192` (report 0118).
   Configs without `--front-exe` are unchanged.
+
+- `src/core/expert_source.cpp`, `include/strata/core/expert_source.hpp`, `src/program/generate.cpp` (inside
+  `STRATA_MIXED_SPLIT`, 2026-12-18): with a shared expert arena, each process registers only its own layers' part of
+  it with the GPU driver (`ArenaExpertSource::set_own_layers`, vanilla's `PinnedArena::ByNeed` registration, one range
+  per layer): the CUDA front stage layers `[0, K)`, the HIP host `[K, n)`. Before, both registered the whole arena, so
+  pages the NVIDIA driver pinned were also mapped by the AMD driver; report 0122 tied that to most of the GPU pauses.
+  Pages are rounded inward per layer, so a blob on a layer's boundary page may go through the staging copy. Builds
+  without the option, and runs without a shared arena, are unchanged.

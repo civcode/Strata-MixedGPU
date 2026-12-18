@@ -8969,6 +8969,13 @@ int main(int argc, char** argv) {
                                  "STRATA_RESIDENT_HEADROOM_GIB decides when set)\n",
                          (double) o.ram_keep / 1073741824.0, (double) o.ram_keep / 1073741824.0, (double) ram_fallback_headroom / 1073741824.0,
                          (double) strata::core::fallback_safety_headroom(kWindowsHost) / 1073741824.0);
+#if defined(STRATA_MIXED_SPLIT)
+        // MIXED SPLIT (report 0122): with the shared arena, each process registers only its own layers' part of it
+        if (!o.shared_expert_arena.empty()) {
+            if (front_le > 0) arena_src.set_own_layers(0, front_le);
+            else if (front_lb > 0) arena_src.set_own_layers(front_lb, g.n_layers);
+        }
+#endif
         const bool arena_ok = arena_src.open(o.pack, g.n_layers, g.n_expert, /*threads=*/6, err, pin_limit,
                                              o.shared_expert_arena);
         strata::core::pin_note_arena(arena_src.pinned_arena_bytes());

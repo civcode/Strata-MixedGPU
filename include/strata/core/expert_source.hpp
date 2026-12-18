@@ -1308,6 +1308,14 @@ public:
     /// Plan v0.3 P6: a native pack without experts.bin takes its experts from the model's GGUF: `native` is the
     /// --native shard, and native_experts.txt names the other shards beside it (per layer, or per role in v4).
     void set_gguf(const std::string& native) { gguf_ = native; }
+#if defined(STRATA_MIXED_SPLIT)
+    /// MIXED SPLIT (report 0122): BEFORE open(), the layers [first, last) this process computes.  With a shared
+    /// arena (--shared-expert-arena), open() then registers only those layers' bytes with the GPU driver, one range
+    /// per layer (PinnedArena::ByNeed), instead of the whole arena: the CUDA front stage no longer pins the pages the
+    /// HIP host's driver maps, and the reverse.  pinned()/device_alias() follow the registered ranges.  Not called, or a
+    /// range covering every layer: the vanilla registration, unchanged.
+    void set_own_layers(int64_t first, int64_t last) { own_first_ = first; own_last_ = last; }
+#endif
     void close();
 
     bool mapped() const { return base_ != nullptr; }
@@ -1398,6 +1406,9 @@ private:
     PadMap pad_;
     /// where blob (layer, expert) starts in the arena: the ONE address function of this class
     uint64_t arena_off(int64_t layer, int64_t expert) const;
+#if defined(STRATA_MIXED_SPLIT)
+    int64_t own_first_ = 0, own_last_ = 0;   ///< set_own_layers (0, 0: not set)
+#endif
     std::vector<std::pair<int32_t, int32_t>> pin_pairs_;
     size_t pin_first_ = (size_t) -1;   // pin_pairs_[0, pin_first_) are the first tier (see set_pin_priority)
     std::vector<uint64_t> pin_start_, pin_end_;
