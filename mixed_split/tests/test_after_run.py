@@ -92,6 +92,20 @@ class Prepare(unittest.TestCase):
         args = ["--front-arg", "--mmap-experts", "--mmap-experts", "--kv", "int8"]
         self.assertEqual(bs.drop_host_flag(args, "--mmap-experts"), ["--front-arg", "--mmap-experts", "--kv", "int8"])
 
+    def test_a_memfd_arena_is_made_and_named_by_path(self):
+        with tempfile.TemporaryDirectory() as d:
+            c = Path(d) / "c.json"
+            c.write_text(json.dumps({"args": ["--kv", "int8", "--shared-expert-arena", "memfd"]}))
+            fd = bs.memfd_arena(c)
+            try:
+                path = json.loads(c.read_text())["args"][3]
+                self.assertEqual(path, f"/proc/{os.getpid()}/fd/{fd}")
+                self.assertTrue(os.path.exists(path))
+            finally:
+                os.close(fd)
+            c.write_text(json.dumps({"args": ["--kv", "int8"]}))
+            self.assertIsNone(bs.memfd_arena(c))
+
     def test_another_sdma_value_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)

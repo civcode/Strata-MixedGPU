@@ -51,6 +51,24 @@ def set_host_arg(args: list, flag: str, value: str) -> list:
     return args + [flag, value]
 
 
+def memfd_arena(cfg_path: Path):
+    """`--shared-expert-arena memfd` in a config copy: as vanilla's replicas do (serve/replicas.py), one memory object
+    this process holds (os.memfd_create), which the host and the front stage open as /proc/<pid>/fd/<n>: not a file on
+    a mount, so /dev/shm's size does not limit it. -> (the fd to close after the run, or None)."""
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    args = [str(x) for x in cfg.get("args") or []]
+    if "memfd" not in args or "--shared-expert-arena" not in args:
+        return None
+    i = args.index("--shared-expert-arena")
+    if args[i + 1] != "memfd":
+        return None
+    fd = os.memfd_create("strata-mixed-arena")         # inheritable is not needed: the engines open it by path
+    args[i + 1] = f"/proc/{os.getpid()}/fd/{fd}"
+    cfg["args"] = args
+    cfg_path.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+    return fd
+
+
 def drop_host_flag(args: list, flag: str) -> list:
     """Leave out a host option that takes no value (e.g. --mmap-experts), never one inside a --front-arg pair."""
     args = [str(x) for x in args]
@@ -228,8 +246,13 @@ def main() -> int:
             print(f"{name}: the check before the run could not run: {e}; stopping (a tool error, not a symptom)")
             return 2
         res = (a.out / "results" / name).resolve()
+        fd = memfd_arena(cfg)                            # freed after the run: a private arena of the next run needs the RAM
         t0 = time.time()
-        rc = (standard(name, cfg, args, res, name in on) if a.tool == "standard" else bench(cfg, args, res, name in on))
+        try:
+            rc = (standard(name, cfg, args, res, name in on) if a.tool == "standard" else bench(cfg, args, res, name in on))
+        finally:
+            if fd is not None:
+                os.close(fd)
         mins = (time.time() - t0) / 60
         try:
             found, kern = check_end(state)

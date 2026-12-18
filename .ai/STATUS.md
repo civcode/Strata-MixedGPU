@@ -66,7 +66,7 @@ Turn holder: **Coding Agent** (handoff 0117 open, 2026-12-18).
     the NVIDIA card (fixed since; `bench_rerender.py`).
 - **Handoff 0117:** why 1+1 lost at 16 GB: MixedGPU has no expert arena in RAM (setup's `--mmap-experts`,
   `arena_mib 0` against 40,925 for the R9700 alone) and 8K instead of 16K chunks. Tests `--shared-expert-arena` in
-  `/dev/shm`, `--prefill auto`, and vanilla's own split at 16 GB (serial and pipelined) as the control.
+  a memfd (as vanilla's replicas), `--prefill auto`, and vanilla's own split at 16 GB (serial and pipelined) as the control.
 - **Report 0116 (one start per configuration):**
   - **16 GB simulation** (`--vram-reserve-mib 17000` on the AMD host; the server cut the resident K/V to 4,096):
     NVIDIA + R9700 is 17-27% *slower* at prompts than the R9700 alone (ranges apart), decode no measurable

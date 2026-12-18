@@ -15,20 +15,21 @@ shared expert arena fixes it. One quick check per configuration, MTP, `--runs 3 
   config `--mmap-experts` (`setup.py`, MIXED_SPLIT block: "else the host and the front stage each load the experts into
   RAM"), so the experts the AMD card does not hold come through the file cache, and the 1-AMD default `--prefill
   auto:8192` halves the chunks. At 16 GB most experts are streamed for every chunk, so both matter there.
-- Vanilla's fix for two engines: `--shared-expert-arena FILE` (`docs/SPLIT_SERVE.md`): one RAM copy that each engine
-  pins with its own runtime; the file belongs in `/dev/shm`. The front stage inherits the host's options, so both
-  stages use the same file. The arena needs about 41 GiB.
+- Vanilla's fix for several engines: `--shared-expert-arena` (`serve/replicas.py`, `docs/SPLIT_SERVE.md`): one RAM
+  copy of the experts that each engine pins with its own runtime. For replicas vanilla's server makes it a memory
+  object (`os.memfd_create`) that the engines open as `/proc/<pid>/fd/<n>`, so `/dev/shm`'s size does not limit it.
+  `bench_set.py` does the same (Chat AI, stub-tested): `--shared-expert-arena=memfd` in a run's copy becomes such an
+  object, made before the run and closed after it (a private arena of the next run needs the RAM). The front stage
+  inherits the host's options, so both stages use the same object. The arena needs about 41 GiB of RAM.
 - `bench_set.py` (Chat AI, stub-tested): `--drop NAME:FLAG` leaves a host option without a value out of a run's copy;
   `--set NAME:FLAG=VALUE` sets one. 16 GB is simulated as in 0116: `--vram-reserve-mib 17000` on the host.
 - Configs and engines: report 0109's. Tools run from this checkout (as in 0116).
 
 ## Tasks
-1. `df -h /dev/shm` must show at least 45G (the Human User enlarges it beforehand). If it is smaller, run only the
-   runs without the arena and report that.
-2. Dry run, then start the set detached and watch `summary.md` until `finished` exists:
+1. Dry run, then start the set detached and watch `summary.md` until `finished` exists:
 
    ```sh
-   H=out/handoff-0109; R=--vram-reserve-mib=17000; A=--shared-expert-arena=/dev/shm/strata-arena-iq3_xxs
+   H=out/handoff-0109; R=--vram-reserve-mib=17000; A=--shared-expert-arena=memfd
    ONE=$H/mixed:$H/configs/4070-ti-super+1xr9700-gpu0.json; TWO=$H/mixed:$H/configs/4070-ti-super+2xr9700-gpu0.json
    mkdir -p out/handoff-0117
    setsid nohup python3 mixed_split/tools/bench_set.py --out out/handoff-0117 --bench "--runs 3 --long 64k,128k" \
@@ -50,16 +51,16 @@ shared expert arena fixes it. One quick check per configuration, MTP, `--runs 3 
 
    Check in the dry-run copies: `--mmap-experts` gone and `--shared-expert-arena` set only in the `arena` runs; the
    host's `--vram-reserve-mib 17000` only in the `16GB` runs; the front stage's own `--front-arg` pairs unchanged.
-3. For each run, quote the engines' start-up lines about the arena (size, pinned or not, shared file) and copy
+2. For each run, quote the engines' start-up lines about the arena (size, pinned or not, shared file) and copy
    `arena_mib`, `expert_slots`, `prefill_cap` and `kv_resident` from its `results.json` (`machine.engine_info`).
-4. After the set, delete `/dev/shm/strata-arena-iq3_xxs` (it holds about 41 GiB of RAM) and say so.
+3. If an arena run fails to open or fill the arena, keep its log and say why; go on with the other runs.
 
 ## Constraints
 - Ordinary fixes to `mixed_split/tools/bench_set.py` only. Outputs in `out/handoff-0117/`. One GPU job at a time.
 - One run per configuration, as the Human User agreed (2026-12-18); not alternating repeats.
 
 ## Hardware Test Budget
-120 minutes (nine quick checks of about 10 minutes, including loading; the first arena run also fills the file).
+120 minutes (nine quick checks of about 10 minutes, including loading; each arena run also fills its arena).
 
 ## Completion Criteria
 - `out/handoff-0117/summary.md` and `finished`, nine results folders, or the reason a run has none.
