@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0125 open, 2026-12-18; handoff 0124 written but not started: it waits, the Human User decides whether it runs).
+Turn holder: **Chat AI** (2026-12-18; handoff 0124 written but not started: it waits, the Human User decides whether it runs).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,8 +64,12 @@ Turn holder: **Coding Agent** (handoff 0125 open, 2026-12-18; handoff 0124 writt
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
-- **Handoff 0125 (runs first, the Human User):** a basic comparison of vanilla v0.2.34 against 0.2.15 on 2x R9700,
-  one quick check each; decides whether a full comparison and a rebase are worth it.
+- **Report 0125 (vanilla v0.2.34 against 0.2.15, 2x R9700, one quick check each):** prompt 4K / 16K -1.2 / -1.3%
+  (ranges overlap), 32K / 64K / 128K +7.5 / +4.1 / +3.1% (ranges apart); decode ranges overlap (chat +14%, agent
+  +1.6% by median). 0.2.16's 15-20% prompt regression is not there in 0.2.34. Both MTP, but 0.2.34's draft head
+  covers 50,150 tokens against 106,299, so decode is not fully comparable; 0.2.34 had no hipBLASLt tuning table for
+  this ROCm. Setup chose the same chunks, split, arena and `--spec 4 --spec-min-p 0.5` for both. Open: whether to
+  rebase (the Human User decides).
 - **Handoff 0124 (written by Chat AI without the Human User asking; waits, not started):** the Human User's daily config (`iq3_xxs-mixed.example.json`, 1+2) wrote thinking 113 and tool
   calls 167 tok/s in his own session (2026-11-25), about 30% above report 0123's R9700 alone. Likely cause: its
   speculation options (`--spec 5 --mtp-max-t 2 --spec-min-p 0.5 --mtp-window 16384`), which setup's configs lack.
