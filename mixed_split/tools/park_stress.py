@@ -212,10 +212,12 @@ def main() -> int:
             return int(sum(len(m.get("content") or "") for m in msgs) / 3.3)
 
         def ask(k: int, add_tokens: int, phase: str) -> bool:
-            if phase == "switch" and est(convs[k]) + add_tokens > a.max_prompt:
+            # the server's own count of the last request (est() undercounts: report 0114 still hit the 262K limit)
+            if phase == "switch" and max(sizes[k], est(convs[k])) + add_tokens + a.answer_tokens * 2 > a.max_prompt:
                 # near the context limit: drop the oldest turns back to the conversation's target size (the server
                 # rejects a prompt over the context with HTTP 400, report 0112). The next request rereads it once.
-                while len(convs[k]) > 3 and est(convs[k]) > targets[k]:
+                ratio = sizes[k] / max(1, est(convs[k])) if sizes[k] else 1.0      # tokens per estimated token
+                while len(convs[k]) > 3 and est(convs[k]) * max(1.0, ratio) > targets[k]:
                     del convs[k][1:3]
                 summary["trims"] = summary.get("trims", 0) + 1
             convs[k].append({"role": "user", "content": ags.filler(corpus, rng, int(add_tokens * 3.3),
