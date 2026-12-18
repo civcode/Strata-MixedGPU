@@ -4,59 +4,71 @@
 2
 
 ## Objective
-Is vanilla Strata **v0.2.34** (2026-12-18) faster or slower than **0.2.15** on this machine? That decides whether
-MixedGPU moves up (the Human User, 2026-12-18). Same model, same drafter (MTP), same benchmark client, setup's own
-configs for each release: 2x R9700, one R9700, the RTX 4070 Ti SUPER alone.
+How close are three runs of the same real agent session, phase by phase (the Human User, 2026-12-18)? The pi coding
+agent runs the Human User's FTXUI prompt three times for 15 minutes each, on one configuration, while the server's
+own telemetry gives decode speed per phase: thinking, tool calls (the code a write or edit carries), answers. If the
+three runs agree closely per phase, a live session per configuration is the benchmark for agent work; if not, the
+report shows how far apart they are.
 
 **First rule: `HSA_ENABLE_SDMA=0` in every run** (`bench_set.py` writes it into each config copy and the environment).
 
 ## Context
-- Report 0084: 0.2.16 read prompts 15-20% slower than 0.2.15 on 2x R9700; the cause is unknown (MMQ is not it,
-  report 0107). Since then upstream has 4,995 more commits, a new layout (`engine/`, `terminal/`, `app/`) and R9700
-  work (`STRATA_KQP_R9700`, WMMA prompt attention).
-- Vanilla's own bench (`terminal/tools/strata_bench.py`) stops its server with SIGKILL after 90 s, which the project's
-  process rule forbids. So every run here is measured by **this checkout's** `tools/strata_bench.py --url` against a
-  server started by `bench_set.py --serve-from-checkout` from the run's own checkout (Chat AI, stub-tested): the
-  0.2.34 server for 0.2.34, this checkout's server for 0.2.15. The same client measures both.
-- 0.2.15 configs and engines: report 0109's (`out/handoff-0109/configs/`), served from this checkout.
+- Report 0121: the synthetic session measures reading, not writing (thinking off, tool calls of 128 tokens); the
+  Human User's real sessions write long thinking (up to about 120 tok/s) and long code in tool calls (up to about
+  180 tok/s, MTP accepts code well).
+- New (Chat AI; unit-tested with a stub server and a stub `pi`, never with the real ones):
+  - `mixed_split/tools/phase_probe.py`: polls the server's `/metrics` every 0.25 s ("live": state, phase, tokens
+    generated; the newest finished request's id) and at the end saves the request history (prompt and decode times,
+    drafts offered and accepted). `report` gives per run and phase the tok/s while writing (intervals with new tokens,
+    as the Human User's own telemetry script counts), the tok/s including stalls, the stalled seconds, and the
+    median and spread of the segments' rates; and "runs apart" (max / min - 1) per phase.
+  - `bench_set.py --tool pi`: starts the server from the config, copies the template folder as a fresh project folder,
+    copies pi's agent folder (`~/.pi/agent`: models.json, settings.json, auth.json; no sessions) with the local
+    baseUrl pointed at the benchmark server's port 8099 (`PI_CODING_AGENT_DIR`), runs
+    `pi --mode json -p PROMPT` in the project folder with `phase_probe` sampling beside it, stops pi and everything it
+    started after `--pi-minutes` (pi is a client, not a GPU process: SIGINT, SIGTERM, then the group is killed), then
+    stops the server cooperatively and runs the after-run check. Output per run in `OUT/results/NAME/`: `phases.jsonl`,
+    `pi.jsonl` (pi's events), `pi.err`, `pi-run.json`, `engine.json`, `work/` (what pi built).
+- The prompt: `.ai/runs/pi-ftxui-prompt.md` (the Human User's, verbatim). It uses `docs/strata-http` in the project
+  folder: the template folder holds it. **TEMPLATE** is the folder the Human User names in the start message.
+- The configuration: the R9700 alone (report 0109's config), so the spread is the workload's, without the shared
+  arena's pauses. pi's own settings (model, thinking level) are the Human User's, from the copied `settings.json`.
 
 ## Tasks
-1. Two clones of vanilla v0.2.34 (`git clone https://github.com/Niko1221/Strata.git`, `git checkout v0.2.34`) under
-   `out/handoff-0123/`: `v0234-hip` and `v0234-cuda`. In each, run its setup (`./setup.sh --setup --no-start`; read
-   `--help` first, the options may have changed) with `STRATA_SETTINGS_FILE=<clone>/settings.json`, context 262,144,
-   the existing model files and data folder (`--gguf-dir`, `--data-dir ~/workspace/Strata-data`), `ROCM_PATH` as in
-   `.ai/PROJECT.md` for HIP. HIP: one config with both R9700s (`--gpus 0,1`) and one with card 0 (`--gpu 0`), copied
-   after each setup run; CUDA: the 4070. Add `"drafting": "mtp"` if setup leaves it out. **If 0.2.34's setup would
-   download, or change, add or delete a model, pack or drafter file in `~/models/` or `Strata-data`, stop and
-   report**: the Human User decides. Record each config's options and the engines' build options.
-2. Dry run, then the set, detached; watch `summary.md` until `finished`:
+1. Check: `pi --version` works; `~/.pi/agent/models.json` has a provider with a local baseUrl; the template folder
+   has `docs/strata-http`. If one is missing, stop and report it.
+2. Dry run, then start the set detached and watch `summary.md` until `finished` exists:
 
    ```sh
-   H=out/handoff-0109; N=out/handoff-0123
-   setsid nohup python3 mixed_split/tools/bench_set.py --out $N/set --serve-from-checkout \
-     --bench "--runs 3 --long 64k,128k" \
-     2x-0215-1=.:$H/configs/2xr9700.json 2x-0234-1=$N/v0234-hip:$N/configs/2xr9700.json \
-     2x-0215-2=.:$H/configs/2xr9700.json 2x-0234-2=$N/v0234-hip:$N/configs/2xr9700.json \
-     1x-0215=.:$H/configs/r9700-gpu0.json 1x-0234=$N/v0234-hip:$N/configs/r9700-gpu0.json \
-     nv-0215=.:$H/configs/4070-ti-super.json nv-0234=$N/v0234-cuda:$N/configs/4070-ti-super.json \
-     > $N/set.out 2>&1 < /dev/null &
+   H=out/handoff-0109; AMD1=$H/hip:$H/configs/r9700-gpu0.json
+   mkdir -p out/handoff-0123
+   setsid nohup python3 mixed_split/tools/bench_set.py --out out/handoff-0123 --tool pi \
+     --pi-prompt .ai/runs/pi-ftxui-prompt.md --pi-template TEMPLATE --pi-minutes 15 \
+     run-1=$AMD1 run-2=$AMD1 run-3=$AMD1 \
+     > out/handoff-0123/set.out 2>&1 < /dev/null &
    ```
 
-   (Put the 0.2.34 configs in `$N/configs/` under these names.)
-3. Quote each engine's start-up lines that differ between the releases (prompt path, chunk sizes, expert slots,
-   arena, KV residency) and the `machine.engine_info` of each run.
+3. After the first run, before the others go far: check that `phases.jsonl` has polls in all three phases and that
+   `pi.jsonl` shows pi working (tool calls, files written in `work/`). If pi did not reach the server or did nothing,
+   stop the set cooperatively (SIGINT to `bench_set.py`) and report why.
+4. `python3 mixed_split/tools/phase_probe.py report run-1=out/handoff-0123/results/run-1/phases.jsonl
+   run-2=... run-3=... --markdown out/handoff-0123/phases.md`.
 
 ## Constraints
-- Ordinary fixes to `mixed_split/tools/bench_set.py` only. No changes in the 0.2.34 clones' sources. Outputs in
-  `out/handoff-0123/`. One GPU job at a time.
+- The Human User's `~/.pi/agent` and template folder are read-only (the tool copies them). Nothing pi builds leaves
+  `out/handoff-0123/`. No system settings changed. Ordinary fixes to `bench_set.py` and `phase_probe.py` only, with
+  their tests (`mixed_split/tests/test_phase_probe.py`). One GPU job at a time.
 
 ## Hardware Test Budget
-100 minutes (eight quick checks of about 9 minutes; the builds and setup do not count).
+60 minutes (three runs of 15 minutes plus loading and checks).
 
 ## Completion Criteria
-- `set/summary.md` and `finished`, eight results folders, or the reason one has none.
+- `summary.md`, `finished`, three results folders with `phases.jsonl` and `pi-run.json`, and `phases.md`, or the reason
+  one is missing.
 
 ## Reporting
-- One table: 4K / 16K / 32K / 64K / 128K prompt tok/s, chat and agent decode (medians with ranges), per run.
-- 0.2.34 against 0.2.15 per card set, in percent; ranges decide.
-- What 0.2.34's setup chose differently (options, drafter, chunk sizes, KV residency).
+- `phases.md`'s tables, and in plain words per phase: how far apart the three runs are, and how wide the spread within
+  each run is.
+- Per run: how far pi got in 15 minutes (requests, files written, whether it built), the largest prompt, drafts
+  accepted / offered, stalled seconds and the longest stall.
+- pi's version and its model and thinking settings as used (from the copied `settings.json`).

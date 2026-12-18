@@ -1,0 +1,106 @@
+"""phase_probe.py (decode speed per phase from the server's telemetry) and bench_set.py --tool pi."""
+import http.server, json, os, sys, tempfile, threading, unittest
+from pathlib import Path
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'tools'))
+import phase_probe  # noqa: E402
+import bench_set  # noqa: E402
+
+
+def poll(t, phase, gen, el, state='generating'):
+    return dict(t=t, state=state, phase=phase, generated=gen, elapsed_s=el)
+
+
+class Segments(unittest.TestCase):
+    def test_phases_and_boundaries(self):
+        polls = [poll(0, None, None, 1, 'reading'),
+                 poll(1, 'thinking', 10, 2), poll(2, 'thinking', 110, 3), poll(3, 'thinking', 210, 4),
+                 poll(4, 'writing a tool call: write', 300, 5),       # crosses the change: left out
+                 poll(5, 'writing a tool call: write', 480, 6), poll(6, 'writing a tool call: write', 660, 7),
+                 poll(7, 'tool call complete', 670, 8),
+                 poll(8, 'thinking', 5, 0.5)]                          # a new request
+        segs = phase_probe.segments(polls)
+        self.assertEqual(segs, [('thinking', 200, 2, 0.0), ('tool call', 360, 2, 0.0)])
+
+    def test_report_runs_apart(self):
+        a = [poll(i, 'thinking', 100 * i, i) for i in range(6)]
+        b = [poll(i, 'thinking', 110 * i, i) for i in range(6)]
+        text = phase_probe.report({'r1': (a, []), 'r2': (b, [])}, 2.0)
+        self.assertIn('| tok/s while writing (as the telemetry script) | 100.0 | 110.0 |', text)
+        self.assertIn('10.0%', text)
+
+
+class Stalls(unittest.TestCase):
+    def test_stall_and_new_request_by_id(self):
+        polls = [poll(0, 'thinking', 0, 1), poll(1, 'thinking', 100, 2), poll(2, 'thinking', 100, 3),
+                 poll(3, 'thinking', 200, 4)]
+        for p in polls:
+            p['last_done'] = 'a'
+        polls.append(dict(poll(4, 'thinking', 300, 5), last_done='b'))   # another request finished: a boundary
+        self.assertEqual(phase_probe.segments(polls), [('thinking', 200, 3, 1.0)])
+        st = phase_probe.phase_stats(phase_probe.segments(polls), 1.0)['thinking']
+        self.assertEqual((st['writing'], st['tok_s'], st['stalled']), (100.0, 66.7, 1.0))
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = {'live': {'state': 'generating', 'phase': 'thinking', 'generated': 5, 'elapsed_s': 1},
+                'requests': [{'prompt_read': 1000, 'prompt_ms': 500, 'drafts_offered': 10, 'drafts_accepted': 7}]}
+        data = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *a):
+        pass
+
+
+class Pi(unittest.TestCase):
+    def test_agent_dir_port(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / 'src').mkdir()
+            (d / 'src' / 'models.json').write_text('{"providers":{"strata":{"baseUrl":"http://127.0.0.1:8096/v1"}}}')
+            (d / 'src' / 'sessions').mkdir()
+            out = bench_set.pi_agent_dir(d / 'src', d / 'dst', 8099)
+            self.assertIn('127.0.0.1:8099/v1', (out / 'models.json').read_text())
+            self.assertFalse((out / 'sessions').exists())
+            self.assertIn('8096', (d / 'src' / 'models.json').read_text())   # the user's own is unchanged
+
+    def test_pi_session_time_limit(self):
+        srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        url = f'http://127.0.0.1:{srv.server_address[1]}'
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / 'bin').mkdir()
+            (d / 'bin' / 'pi').write_text('#!/bin/sh\necho "{\\"cwd\\": \\"$(pwd)\\", \\"dir\\": \\"$PI_CODING_AGENT_DIR\\"}"\n'
+                                          'sleep 300\n')
+            (d / 'bin' / 'pi').chmod(0o755)
+            (d / 'agent').mkdir()
+            (d / 'agent' / 'models.json').write_text('{"baseUrl":"http://localhost:1234/v1"}')
+            (d / 'tpl' / 'docs').mkdir(parents=True)
+            (d / 'tpl' / 'docs' / 'x.md').write_text('x')
+            res = d / 'res'
+            res.mkdir()
+            old_served, old_path = bench_set.served, os.environ['PATH']
+            bench_set.served = lambda name, cfg, res_, sdma, client: client(url, dict(os.environ))
+            os.environ['PATH'] = f"{d / 'bin'}:{old_path}"
+            try:
+                rc = bench_set.pi_session('x', d / 'c.json', res, False, 'build it', d / 'tpl', d / 'agent', 0.05, [])
+            finally:
+                bench_set.served, os.environ['PATH'] = old_served, old_path
+                srv.shutdown()
+            self.assertEqual(rc, 0)
+            run = json.loads((res / 'pi-run.json').read_text())
+            self.assertTrue(run['time_limit_reached'])
+            first = json.loads((res / 'pi.jsonl').read_text().splitlines()[0])
+            self.assertEqual(first['cwd'], str(res / 'work'))
+            self.assertEqual(first['dir'], str(res / 'pi-agent'))
+            self.assertTrue((res / 'work' / 'docs' / 'x.md').exists())
+            polls, hist = phase_probe.load(res / 'phases.jsonl')
+            self.assertTrue(polls and hist)
+
+
+if __name__ == '__main__':
+    unittest.main()

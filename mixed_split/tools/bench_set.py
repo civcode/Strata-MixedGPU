@@ -245,6 +245,8 @@ def served(name: str, cfg: Path, res: Path, sdma_on: bool, client: list, root: P
             return 2
         url = f"http://127.0.0.1:{PORT}"
         save_engine(url, res / "engine.json")
+        if callable(client):
+            return client(url, env)
         return wait(subprocess.Popen([x.replace("{url}", url) for x in client], cwd=ROOT, env=env))
     finally:
         if msc.stop_cooperatively(srv) is None and srv.poll() is None:
@@ -263,6 +265,90 @@ def session(name: str, cfg: Path, args: list, res: Path, sdma_on: bool = False) 
     config, the context growing to 248K with pruning and compactions; `args` are its options (e.g. --compactions 1)."""
     return served(name, cfg, res, sdma_on, [python(), str(ROOT / "mixed_split" / "tools" / "agent_session.py"), "run",
                                             str(res / "session"), "--url", "{url}", *args])
+
+
+def pi_agent_dir(src: Path, dst: Path, port: int) -> Path:
+    """A copy of pi's agent folder (~/.pi/agent) for the benchmark: models.json, settings.json and auth.json only (no
+    sessions), with every local baseUrl (127.0.0.1 or localhost) pointed at this tool's server port. The user's own
+    folder is not changed."""
+    import re
+    import shutil
+    dst.mkdir(parents=True, exist_ok=True)
+    for f in ("models.json", "settings.json", "auth.json"):
+        if (src / f).exists():
+            shutil.copy2(src / f, dst / f)
+    m = dst / "models.json"
+    if not m.exists():
+        raise SystemExit(f"--pi-agent-dir: {src} has no models.json (pi's provider for the Strata server)")
+    text = m.read_text(encoding="utf-8")
+    new, n = re.subn(r"(https?://(?:127\.0\.0\.1|localhost)):\d+", rf"\g<1>:{port}", text)
+    if n == 0:
+        raise SystemExit(f"{m}: no local baseUrl (127.0.0.1 or localhost with a port) to point at the server")
+    m.write_text(new, encoding="utf-8")
+    return dst
+
+
+def stop_group(p, name: str) -> None:
+    """Stop pi and what it started (builds, scripts; no GPU process): SIGINT, SIGTERM, then SIGKILL of the group."""
+    import signal
+    for sig, grace in ((signal.SIGINT, 60), (signal.SIGTERM, 30), (signal.SIGKILL, 10)):
+        if p.poll() is not None:
+            break
+        try:
+            os.killpg(p.pid, sig)
+        except ProcessLookupError:
+            break
+        try:
+            p.wait(grace)
+        except subprocess.TimeoutExpired:
+            continue
+    try:                                                # children pi left behind in its group (a build, a test)
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def pi_session(name: str, cfg: Path, res: Path, sdma_on: bool, prompt: str, template: Path | None, agent_dir: Path,
+               minutes: float, pi_args: list) -> int:
+    """The pi coding agent (`pi --mode json -p PROMPT`) in a fresh project folder for `minutes`, against a server
+    started from the config, with phase_probe.py sampling the server's telemetry; then pi is stopped (it is a client,
+    not a GPU process) and the server cooperatively."""
+    import shutil
+    import phase_probe
+    work = res / "work"
+    if work.exists():
+        raise SystemExit(f"{work} exists: every run starts from a fresh folder")
+    if template:
+        shutil.copytree(template, work, symlinks=True)
+    else:
+        work.mkdir(parents=True)
+    agent = pi_agent_dir(agent_dir, res / "pi-agent", PORT)
+
+    def client(url, env):
+        env = dict(env, PI_CODING_AGENT_DIR=str(agent))
+        smp = phase_probe.Sampler(url, str(res / "phases.jsonl"))
+        smp.start()
+        t0 = time.time()
+        rc = 0
+        with open(res / "pi.jsonl", "w", encoding="utf-8") as out, open(res / "pi.err", "w", encoding="utf-8") as err:
+            p = subprocess.Popen(["pi", "--mode", "json", *pi_args, "-p", prompt], cwd=work, stdout=out, stderr=err,
+                                 stdin=subprocess.DEVNULL, env=env, start_new_session=True)
+            try:
+                while p.poll() is None and time.time() - t0 < minutes * 60:
+                    time.sleep(1)
+                rc = p.poll()
+                timed_out = rc is None
+            except KeyboardInterrupt:
+                stop_group(p, name)
+                smp.stop()
+                raise Interrupted("interrupted; pi stopped, the server is stopped next")
+            stop_group(p, name)
+        smp.stop()
+        (res / "pi-run.json").write_text(json.dumps({"minutes": round((time.time() - t0) / 60, 2),
+                                                     "time_limit_reached": timed_out, "pi_exit": rc}) + "\n")
+        return 0 if timed_out or rc == 0 else rc
+
+    return served(name, cfg, res, sdma_on, client)
 
 
 def standard(name: str, cfg: Path, args: list, res: Path, sdma_on: bool = False) -> int:
@@ -304,7 +390,14 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--bench", default="--runs 5 --long 64k,128k",
                     help="options of the benchmark tool (default for the quick check: %(default)s)")
-    ap.add_argument("--tool", choices=["quick", "standard", "session"], default="quick",
+    ap.add_argument("--pi-prompt", type=Path, help="--tool pi: a file with the prompt")
+    ap.add_argument("--pi-template", type=Path, help="--tool pi: a folder copied as each run's fresh project folder")
+    ap.add_argument("--pi-agent-dir", type=Path, default=Path.home() / ".pi" / "agent",
+                    help="--tool pi: pi's agent folder to copy (models.json, settings.json, auth.json; default "
+                         "%(default)s); its local baseUrl is pointed at this tool's server")
+    ap.add_argument("--pi-minutes", type=float, default=15, help="--tool pi: stop pi after this many minutes")
+    ap.add_argument("--pi-args", default="", help="--tool pi: more options for pi, e.g. '--thinking high'")
+    ap.add_argument("--tool", choices=["quick", "standard", "session", "pi"], default="quick",
                     help="quick: tools/strata_bench.py; standard: strata bench run (docs/BENCHMARK_PROTOCOL.md); "
                          "session: the synthetic agent session (mixed_split/tools/agent_session.py run)")
     ap.add_argument("--serve-from-checkout", action="store_true",
@@ -331,7 +424,9 @@ def main() -> int:
                     help="comma-separated runs with HSA_ENABLE_SDMA=1, against the first rule: only with --override")
     ap.add_argument("--override", help="--sdma-on: the Human User's instruction, quoted (written to OUT/override.txt)")
     ap.add_argument("runs", nargs="+", metavar="NAME=CHECKOUT:CONFIG")
-    a = ap.parse_args(join_value_options(sys.argv[1:]))
+    a = ap.parse_args(join_value_options(sys.argv[1:], ("--bench", "--pi-args")))
+    if a.tool == "pi" and not (a.pi_prompt and a.pi_prompt.exists()):
+        raise SystemExit("--tool pi needs --pi-prompt FILE")
     import signal
     signal.signal(signal.SIGINT, signal.default_int_handler)   # also when started detached (`&` ignores SIGINT)
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
@@ -398,7 +493,9 @@ def main() -> int:
         t0 = time.time()
         interrupted = None
         try:
-            rc = (standard(name, cfg, args, res, name in on) if a.tool == "standard" else
+            rc = (pi_session(name, cfg, res, name in on, a.pi_prompt.read_text(encoding="utf-8"), a.pi_template,
+                             a.pi_agent_dir, a.pi_minutes, shlex.split(a.pi_args)) if a.tool == "pi" else
+                  standard(name, cfg, args, res, name in on) if a.tool == "standard" else
                   session(name, cfg, args, res, name in on) if a.tool == "session" else
                   quick_served(name, cfg, args, res, name in on, checkout) if a.serve_from_checkout else
                   bench(cfg, args, res, name in on))
