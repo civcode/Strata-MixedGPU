@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0127 open, 2026-12-18; handoff 0124 written but not started: it waits, the Human User decides whether it runs).
+Turn holder: **Chat AI** (2026-12-18; handoff 0124 written but not started: it waits, the Human User decides whether it runs).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,9 +64,15 @@ Turn holder: **Coding Agent** (handoff 0127 open, 2026-12-18; handoff 0124 writt
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
-- **Handoff 0127:** the arena fix (commit `994842ce1`, unbuilt): with the shared arena each process registers only
-  its own layers (front 0-14, host 15-47). Build, then 1+1 old against new with the pause probe, two pairs at 32 GB
-  and one at a simulated 16 GB.
+- **Report 0127 (arena fix built: each process registers only its own layers, 15 / 33 ranges):** counted KFD pause,
+  1+1, old engines against new: 32 GB 5.2 / 21.1 s and 56.1 / 28.1 s, simulated 16 GB 95.7 / 18.9 s; the largest
+  single jump 3.3 / 4.0, 10.5 / 2.8 and 31.3 / 2.0 s. With report 0122 (whole arena 131 / 90 / 73 s, jumps up to
+  54 s): the old registration ranges from 5 to 131 s, the new one stayed at 19-28 s with no jump above 4 s. Not a
+  proof (few runs, large spread), pauses remain at about HIP-only's level. Speed the same within noise (16 GB 128K
+  -1.3%). The holes outside a process's own layers are mlock'ed as vanilla's ByNeed path does, which fails at the
+  7.6 GB memlock limit (`mlock failed (raise ulimit -l)` in the log).
+- **pi-sysgpu prompt** (the Human User, 2026-12-18): after Phase A the agent continues with Phase B, the tests and
+  the checklist until stopped, so every session runs its full time.
 - **Report 0126 (pi agent test, 2x R9700, one session each):** 0.2.15 thinking 82.6 / tool calls 135.9 tok/s,
   v0.2.34 90.9 / 136.2 (+10.0% / +0.2%); different trajectories and draft heads (106,299 against 50,150 tokens), so
   not a controlled release-only effect. MTP accepted 70.9% / 64.3%. Both engines: `spec 6`, `mtp_max 4`. With report
