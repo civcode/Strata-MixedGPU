@@ -25,28 +25,28 @@ report shows how far apart they are.
     /metrics in two ways: sampled live while the server reads (position reached and the engine's running mean), and
     per request from the request history /metrics keeps (new tokens read over the engine's prompt time), by size of
     the read.
-  - `bench_set.py --tool pi`: starts the server from the config, copies the template folder as a fresh project folder,
-    copies pi's agent folder (`~/.pi/agent`: models.json, settings.json, auth.json; no sessions) with the local
+  - `bench_set.py --tool pi`: starts the server from the config, makes a fresh empty project folder, copies pi's agent folder (`~/.pi/agent`: models.json, settings.json, auth.json; no sessions) with the local
     baseUrl pointed at the benchmark server's port 8099 (`PI_CODING_AGENT_DIR`), runs
     `pi --mode json -p PROMPT` in the project folder with `phase_probe` sampling beside it, stops pi and everything it
     started after `--pi-minutes` (pi is a client, not a GPU process: SIGINT, SIGTERM, then the group is killed), then
     stops the server cooperatively and runs the after-run check. Output per run in `OUT/results/NAME/`: `phases.jsonl`,
     `pi.jsonl` (pi's events), `pi.err`, `pi-run.json`, `engine.json`, `work/` (what pi built).
-- The prompt: `.ai/runs/pi-ftxui-prompt.md` (the Human User's, verbatim). It uses `docs/strata-http` in the project
-  folder: the template folder holds it. **TEMPLATE** is the folder the Human User names in the start message.
+- The prompt: `.ai/runs/pi-ftxui-prompt.md` (the Human User's, verbatim). Each run starts in an empty project folder,
+  as the Human User's own sessions do; the prompt's `docs/strata-http` does not exist there, and finding out what
+  the server offers is part of the session.
 - The configuration: the R9700 alone (report 0109's config), so the spread is the workload's, without the shared
   arena's pauses. pi's own settings (model, thinking level) are the Human User's, from the copied `settings.json`.
 
 ## Tasks
-1. Check: `pi --version` works; `~/.pi/agent/models.json` has a provider with a local baseUrl; the template folder
-   has `docs/strata-http`. If one is missing, stop and report it.
+1. Check: `pi --version` works; `~/.pi/agent/models.json` has a provider with a local baseUrl. If one is missing, stop and
+   report it.
 2. Dry run, then start the set detached and watch `summary.md` until `finished` exists:
 
    ```sh
    H=out/handoff-0109; AMD1=$H/hip:$H/configs/r9700-gpu0.json
    mkdir -p out/handoff-0123
    setsid nohup python3 mixed_split/tools/bench_set.py --out out/handoff-0123 --tool pi \
-     --pi-prompt .ai/runs/pi-ftxui-prompt.md --pi-template TEMPLATE --pi-minutes 15 \
+     --pi-prompt .ai/runs/pi-ftxui-prompt.md --pi-minutes 15 \
      run-1=$AMD1 run-2=$AMD1 run-3=$AMD1 \
      > out/handoff-0123/set.out 2>&1 < /dev/null &
    ```
@@ -58,7 +58,7 @@ report shows how far apart they are.
    run-2=... run-3=... --markdown out/handoff-0123/phases.md`.
 
 ## Constraints
-- The Human User's `~/.pi/agent` and template folder are read-only (the tool copies them). Nothing pi builds leaves
+- The Human User's `~/.pi/agent` is read-only (the tool copies it). Nothing pi builds leaves
   `out/handoff-0123/`. No system settings changed. Ordinary fixes to `bench_set.py` and `phase_probe.py` only, with
   their tests (`mixed_split/tests/test_phase_probe.py`). One GPU job at a time.
 
