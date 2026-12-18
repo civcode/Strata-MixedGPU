@@ -100,7 +100,7 @@ class Config(Base):
         setup.mixed_split_config(cfg)
         a = cfg["args"]
         self.assertEqual(a[-4:], ["--front-exe", str(setup.FRONT_DIR / setup.EXE), "--front-layers", "15"])
-        self.assertIn("--mmap-experts", a)                             # the experts once in RAM, not twice
+        self.assertNotIn("--mmap-experts", a)                          # the server shares one arena (report 0118)
         self.assertEqual(a[a.index("--pipeline-windows") + 1], "2")    # pipelined windows, as tested
         self.assertEqual(cfg["env"], {"HSA_ENABLE_SDMA": "0"})
         for refused in ("--split-skip-if-fits", "--batch"):
@@ -180,14 +180,30 @@ class Config(Base):
                 setup.mixed_split_config(cfg)
                 self.assertEqual(setup.flag_value(cfg["args"], "--pipeline-windows"), "2")
 
-    def test_one_amd_card_reads_prompts_in_lent_8k_chunks(self):
+    def test_an_old_mmap_experts_is_left_out_but_the_ram_modes_stay(self):
+        self.pick()
+        cfg = production_cfg()
+        cfg["args"] += ["--mmap-experts"]
+        setup.mixed_split_config(cfg)
+        self.assertNotIn("--mmap-experts", cfg["args"])
+        self.pick()
+        cfg = production_cfg()
+        cfg["args"] += ["--mmap-experts", "--resident-experts"]
+        setup.mixed_split_config(cfg)
+        self.assertIn("--mmap-experts", cfg["args"])
+        self.assertIn("--resident-experts", cfg["args"])
+
+    def test_one_amd_card_reads_prompts_in_lent_16k_chunks(self):
         self.pick(gpus="0")
         cfg = {**production_cfg(), "gpu": 0}
         if "--prefill" not in cfg["args"]:
             cfg["args"] += ["--prefill", "auto"]
         cfg["args"][cfg["args"].index("--prefill") + 1] = "auto"
         setup.mixed_split_config(cfg)
-        self.assertEqual(setup.flag_value(cfg["args"], "--prefill"), "auto:8192")
+        self.assertEqual(setup.flag_value(cfg["args"], "--prefill"), "auto:16384")
+        cfg["args"][cfg["args"].index("--prefill") + 1] = "auto:8192"  # setup's value until 2026-12-18 moves up
+        setup.mixed_split_config(cfg)
+        self.assertEqual(setup.flag_value(cfg["args"], "--prefill"), "auto:16384")
         cfg["args"][cfg["args"].index("--prefill") + 1] = "16384"      # the person's own value stays
         setup.mixed_split_config(cfg)
         self.assertEqual(setup.flag_value(cfg["args"], "--prefill"), "16384")

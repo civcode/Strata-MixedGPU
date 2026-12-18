@@ -5549,8 +5549,13 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
             continue
         out.append(args[i])
         i += 1
-    if "--mmap-experts" not in out and "--shared-expert-arena" not in out:
-        out.append("--mmap-experts")                   # else the host and the front stage each load the experts into RAM
+    # the experts once in RAM for both engines: the server makes a shared arena for a MixedGPU config (serve/server.py,
+    # mixed_split_arena; report 0118: +17 to +45% prompt at a simulated 16 GB against the file cache).  Setup wrote a
+    # bare --mmap-experts until 2026-12-18; it is left out now, so the shared arena can be made.  The RAM modes
+    # (--resident-experts, --resident-budget-gib) and a shared arena the person named stay
+    if "--mmap-experts" in out and not any(x in out for x in ("--resident-experts", "--resident-budget-gib")):
+        out.remove("--mmap-experts")
+        ok("MixedGPU: --mmap-experts left out: the server shares one expert arena in RAM between both engines")
     old_gpu = (old or {}).get("gpu")
     old_n = len(old_gpu) if isinstance(old_gpu, list) else 1 if isinstance(old_gpu, int) else None
     if "--pipeline-windows" in out and old_n is not None and old_n != n_amd and (old_n > 1) != (n_amd > 1):
@@ -5559,11 +5564,13 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         ok(f"MixedGPU: {n_amd} AMD card{'s' if n_amd > 1 else ''} now: --pipeline-windows set again for them")
     if "--pipeline-windows" not in out:
         out += ["--pipeline-windows", "2" if n_amd > 1 else "0"]
-    if n_amd == 1 and "--prefill" in out and out[out.index("--prefill") + 1] == "auto":
-        # one AMD card: prompt chunks of at most 8192, lent from the expert cache, so the NVIDIA and the AMD card read
-        # different chunks at the same time (report 0103: 32K prompt 3,527 against 2,763 tok/s with a bare auto, which
-        # reads up to 32K at once on gfx12; decode unchanged).  Another value the person set stays
-        out[out.index("--prefill") + 1] = "auto:8192"
+    if n_amd == 1 and "--prefill" in out and out[out.index("--prefill") + 1] in ("auto", "auto:8192"):
+        # one AMD card: prompt chunks of at most 16384, lent from the expert cache, so the NVIDIA and the AMD card read
+        # different chunks at the same time.  A bare auto reads up to 32K at once on gfx12 and leaves one side waiting
+        # (report 0103: 2,763 against 3,527 tok/s at 32K with 8K chunks); with the shared arena 16K chunks read 32K-128K
+        # prompts 15-32% faster than 8K at a simulated 16 GB (report 0118).  auto:8192 was setup's value until
+        # 2026-12-18.  Another value the person set stays
+        out[out.index("--prefill") + 1] = "auto:16384"
     elif n_amd == 1 and out[out.index("--pipeline-windows") + 1] != "0":
         warn("MixedGPU: --pipeline-windows " + out[out.index("--pipeline-windows") + 1] + " with one AMD card splits that "
              "card in two and makes reading prompts much slower; --pipeline-windows 0 is the default for one AMD card "

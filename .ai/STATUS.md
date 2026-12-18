@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0118 reviewed 2026-12-18; no open handoff).
+Turn holder: **Coding Agent** (handoff 0119 open, 2026-12-18).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,6 +64,8 @@ Turn holder: **Chat AI** (report 0118 reviewed 2026-12-18; no open handoff).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
+- **Handoff 0119:** the server's shared arena and 16K chunks (setup's new defaults), front layers 12/15/18/20 for 1+1
+  at 16 and 32 GB, 1+2 against 2x R9700: does 1+1 reach +20%?
 - **Report 0118 (one start each; quick check, MTP):**
   - **The shared expert arena (memfd) fixes 1+1 at 16 GB:** against `--mmap-experts` +17 to +45% prompt. With
     `--prefill auto` too, 1+1 against the R9700 alone at 16 GB: +15 / -5 / +15 / +14 / +12.5% (4K-128K), decode no

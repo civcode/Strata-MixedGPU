@@ -178,3 +178,10 @@ pipelined decode fell to 26 tok/s (report 0093: 108.7 / 102.7 tok/s after, short
   starting a server; for a HIP or mixed config `bench_facts.mixed_split_cards` names the cards the config uses (the
   NVIDIA front card, then the AMD host cards) instead of vanilla's nvidia-smi-first guess. Without `--config`, and for
   CUDA configs, nothing changes.
+
+- `serve/server.py` (marked hook `mixed_split_arena`, 2026-12-18): for a MixedGPU config (`--front-exe`) without a RAM
+  mode of its own, the server makes one memfd and adds `--shared-expert-arena /proc/<pid>/fd/<n>` (vanilla's replica
+  method, `serve/replicas.py`), so the host and the front stage share one pinned expert arena; without memfd or RAM it
+  adds `--mmap-experts` as setup did before. Setup's MIXED_SPLIT block no longer adds `--mmap-experts` (and removes a
+  bare one from an older config), and gives one AMD card `--prefill auto:16384` instead of `auto:8192` (report 0118).
+  Configs without `--front-exe` are unchanged.

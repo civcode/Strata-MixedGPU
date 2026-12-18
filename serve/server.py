@@ -9511,11 +9511,43 @@ def sampling_defaults_from_config(cfg: dict) -> dict:
 SPLIT_KEYS = ("split_fallback", "split_engine_note")
 
 
+def mixed_split_arena(cfg: dict) -> dict:
+    """MIXED_SPLIT (this fork): a MixedGPU config (`--front-exe`) runs two engines, the host and the front stage, and each
+    would load the experts' arena into RAM. As vanilla's replicas do (serve/replicas.py, shared_arena_plan), the server
+    makes ONE memory object (os.memfd_create) and both engines map it (`--shared-expert-arena /proc/<pid>/fd/<n>`; the
+    front stage inherits the host's options): the experts are in RAM once, and the engines stream from a pinned arena
+    (report 0118: +17 to +45% prompt at a simulated 16 GB against `--mmap-experts`). Where the config already picks a
+    RAM mode without an arena (--mmap-experts, --resident-*, a shared arena of its own), or memfd or the RAM is missing,
+    the engines read the experts through the file cache (--mmap-experts), as before. Any other config: unchanged."""
+    args = [str(a) for a in cfg.get("args") or []]
+    if "--front-exe" not in args:
+        return cfg
+    from serve import replicas as rp
+    if any(a in args for a in rp.ARENA_INCOMPATIBLE):
+        return cfg
+    fd = -1
+    if sys.platform.startswith("linux") and hasattr(os, "memfd_create") and rp._mem_available() >= rp.ARENA_MIN_RAM:
+        try:
+            fd = os.memfd_create("strata-mixed-arena", os.MFD_CLOEXEC)
+        except OSError:
+            fd = -1
+    if fd < 0:
+        print("[strata] MixedGPU: no shared expert arena (memfd or RAM missing): the experts are read through the file "
+              "cache (--mmap-experts)", flush=True)
+        return {**cfg, "args": args + ["--mmap-experts"]}
+    path = f"/proc/{os.getpid()}/fd/{fd}"
+    rp._MEMFDS[path] = fd                               # kept open for the server's lifetime (engine restarts reuse it)
+    print("[strata] MixedGPU: one shared expert arena for the host and the front stage (a memory object of the server): "
+          "the experts are in RAM once", flush=True)
+    return {**cfg, "args": args + ["--shared-expert-arena", path]}
+
+
 def start_engine_or_fallback(cfg: dict, exe: str, effort_end: list[str] | None, env: dict, lazy: bool, tok, *, offline: bool = False,
                              batch_telemetry=None):
     """Start the run config's engine. A config written for the all-cards split engine (strata_control/split_engine.py) carries the
     normal layer-split config under "split_fallback": if that engine refuses or fails to come up, say so in one plain line and start the
     normal one instead, so a start never fails because of the option. Any other config starts exactly as before."""
+    cfg = mixed_split_arena(cfg)                         # MIXED_SPLIT (this fork)
     fb = cfg.get("split_fallback")
     try:
         return StrataEngine(exe, engine_args(cfg, exe) + (effort_end or []), cwd=cfg.get("cwd"), log=cfg.get("log"), env=env, lazy=lazy,

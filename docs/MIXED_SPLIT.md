@@ -71,8 +71,10 @@ with `"layer_split": "auto"` for the AMD cards, `--mmap-experts`, `--kv int8`, a
 2. **Stop the server with Ctrl-C and let it finish.** It saves state and releases the GPUs on the way out. Do not use
    `kill -9` on a running engine: a GPU process killed by force can leave the driver in a bad state.
 
-Also keep swap enabled and some RAM free. The host and the front stage share the model's experts through
-`--mmap-experts`, which setup adds.
+Also keep swap enabled and some RAM free. The host and the front stage share one copy of the model's experts in RAM:
+the server makes a shared expert arena for both (Linux; about the size of the experts, as for one engine). If it
+cannot, it falls back to reading the experts through the file cache (`--mmap-experts`), which is much slower when the
+AMD card holds only part of the experts.
 
 ## Install
 
@@ -263,7 +265,7 @@ given to the host. Useful ones:
 | `"layer_split"` | `"auto"` for two or more; omit for one | Vanilla spreads the remaining layers over multiple AMD cards. With one AMD card and pipelining, the engine automatically puts two stages on that card. |
 | `"parallel"` | `1` | One request at a time. |
 | `"env"` | `{"HSA_ENABLE_SDMA": "0"}` | Required (safety rule above). |
-| `--mmap-experts` | in `"args"` | The host and the front stage share the experts in RAM instead of loading them twice. |
+| (none) | | The server adds `--shared-expert-arena` itself: one copy of the experts in RAM for both engines. Setup no longer writes `--mmap-experts` (it did until 2026-12-18; a rerun of setup removes it), because reading through the file cache made prompts much slower on a card that holds only part of the experts ([report 0118](../.ai/reports/report-0118.md)). |
 | `--pipeline-windows` | in `"args"` | Setup adds `2` with two or more AMD cards and `0` (serial) with one, unless you pick another value. This follows vanilla Strata's own rule: two stages overlap only when the drafter sits on the first card, and with one AMD card it shares the last card. With one AMD card, `0` also keeps all the AMD layers in one stage. |
 
 Refused beside the mixed split (the engine stops with a message): `--split-skip-if-fits`, `--batch` / `--slots`,
@@ -280,7 +282,7 @@ A shortened example (paths abbreviated; the full config the developer uses is
 {
  "exe": "~/Strata-MixedGPU/engine/strata",
  "args": ["--native", ".../Qwen3.8-Flash-Next-IQ3_XXS.gguf", "--max-context", "262144", "--kv", "int8",
-          "--mmap-experts", "--spec", "5", "--mtp-max-t", "2", "--pipeline-windows", "2",
+          "--spec", "5", "--mtp-max-t", "2", "--pipeline-windows", "2",
           "--front-exe", "~/Strata-MixedGPU/engine-front/strata", "--front-layers", "15",
           "--front-arg", "--vram-reserve-mib", "--front-arg", "450"],
  "backend": "hip",
@@ -322,8 +324,9 @@ options when it runs again.
   time, so a prompt read as one large chunk leaves one side waiting. `auto` picks the largest chunk every card can
   lend memory for; `auto:N` caps it at N; a fixed `N` takes the buffers from the expert cache for good, which costs
   decode. Setup writes `auto` for two or more AMD cards (8K chunks on the test machine; larger chunks were slower) and
-  `auto:8192` for one AMD card: on the tested RTX 4070 Ti SUPER + R9700, 32K prompts read at 3,527 instead of
-  2,763 tok/s with a bare `auto`, decode unchanged ([report 0103](../.ai/reports/report-0103.md)).
+  `auto:16384` for one AMD card. A bare `auto` reads up to 32K at once on gfx12 and leaves one side waiting
+  ([report 0103](../.ai/reports/report-0103.md)); with the shared expert arena, 16K chunks read 32K-128K prompts
+  15-32% faster than 8K chunks on an R9700 limited to 16 GB ([report 0118](../.ai/reports/report-0118.md)).
 - `--pipeline-windows 2` lets NVIDIA work on the next decode window while AMD verifies the current one. Setup turns it
   on with two or more AMD cards. **Experimental on one AMD card** (setup writes `0` there): it costs a second set of
   window buffers and splits the AMD expert cache in two, which can mean smaller prompt chunks and slower prompt
