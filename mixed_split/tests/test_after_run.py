@@ -88,6 +88,10 @@ class Prepare(unittest.TestCase):
         self.assertEqual(out[5], "17000")
         self.assertEqual(bs.set_host_arg(["--kv", "int8"], "--vram-reserve-mib", "17000")[-2:], ["--vram-reserve-mib", "17000"])
 
+    def test_a_host_flag_is_dropped_outside_the_front_pairs(self):
+        args = ["--front-arg", "--mmap-experts", "--mmap-experts", "--kv", "int8"]
+        self.assertEqual(bs.drop_host_flag(args, "--mmap-experts"), ["--front-arg", "--mmap-experts", "--kv", "int8"])
+
     def test_another_sdma_value_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)

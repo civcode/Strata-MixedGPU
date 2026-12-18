@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0116 reviewed 2026-12-18; no open handoff).
+Turn holder: **Coding Agent** (handoff 0117 open, 2026-12-18).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,6 +64,9 @@ Turn holder: **Chat AI** (report 0116 reviewed 2026-12-18; no open handoff).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
+- **Handoff 0117:** why 1+1 lost at 16 GB: MixedGPU has no expert arena in RAM (setup's `--mmap-experts`,
+  `arena_mib 0` against 40,925 for the R9700 alone) and 8K instead of 16K chunks. Tests `--shared-expert-arena` in
+  `/dev/shm`, `--prefill auto`, and vanilla's own split at 16 GB (serial and pipelined) as the control.
 - **Report 0116 (one start per configuration):**
   - **16 GB simulation** (`--vram-reserve-mib 17000` on the AMD host; the server cut the resident K/V to 4,096):
     NVIDIA + R9700 is 17-27% *slower* at prompts than the R9700 alone (ranges apart), decode no measurable

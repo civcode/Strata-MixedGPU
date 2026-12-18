@@ -51,8 +51,17 @@ def set_host_arg(args: list, flag: str, value: str) -> list:
     return args + [flag, value]
 
 
-def prepare(name: str, checkout: Path, src: Path, out: Path, sdma_on: bool = False, sets: list | None = None) -> Path:
+def drop_host_flag(args: list, flag: str) -> list:
+    """Leave out a host option that takes no value (e.g. --mmap-experts), never one inside a --front-arg pair."""
+    args = [str(x) for x in args]
+    return [x for i, x in enumerate(args) if not (x == flag and (i == 0 or args[i - 1] != "--front-arg"))]
+
+
+def prepare(name: str, checkout: Path, src: Path, out: Path, sdma_on: bool = False, sets: list | None = None,
+            drops: list | None = None) -> Path:
     cfg = json.loads(src.read_text(encoding="utf-8-sig"))
+    for flag in drops or []:
+        cfg["args"] = drop_host_flag(cfg.get("args") or [], flag)
     for flag, value in sets or []:
         cfg["args"] = set_host_arg(cfg.get("args") or [], flag, value)
     if sdma_on:                                         # only with --sdma-on NAME and --override (main checks)
@@ -163,6 +172,8 @@ def main() -> int:
                     help="options of the benchmark tool (default for the quick check: %(default)s)")
     ap.add_argument("--tool", choices=["quick", "standard"], default="quick",
                     help="quick: tools/strata_bench.py; standard: strata bench run (docs/BENCHMARK_PROTOCOL.md)")
+    ap.add_argument("--drop", action="append", default=[], metavar="NAME:FLAG",
+                    help="leave a host option without a value out of one run's config copy, e.g. 'x:--mmap-experts'")
     ap.add_argument("--set", action="append", default=[], metavar="NAME:FLAG=VALUE",
                     help="set a host option in one run's config copy, e.g. 'x-16GB:--vram-reserve-mib=17000'")
     ap.add_argument("--dry-run", action="store_true", help="write the configs and print the plan; no runs")
@@ -180,6 +191,10 @@ def main() -> int:
         n, fv = item.split(":", 1)
         f, v = fv.split("=", 1)
         sets.setdefault(n, []).append((f, v))
+    drops = {}
+    for item in a.drop:
+        n, f = item.split(":", 1)
+        drops.setdefault(n, []).append(f)
     on = {x for x in a.sdma_on.split(",") if x}
     if on:
         if not (a.override or "").strip():
@@ -190,7 +205,7 @@ def main() -> int:
     for spec in a.runs:
         name, rest = spec.split("=", 1)
         checkout, src = rest.split(":", 1)
-        plan.append((name, Path(checkout).resolve(), prepare(name, Path(checkout).resolve(), Path(src), a.out, name in on, sets.get(name))))
+        plan.append((name, Path(checkout).resolve(), prepare(name, Path(checkout).resolve(), Path(src), a.out, name in on, sets.get(name), drops.get(name))))
     for name, checkout, cfg in plan:
         print(f"{name}: {cfg} from {checkout}")
     if a.dry_run:
