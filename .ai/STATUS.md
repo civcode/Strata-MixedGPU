@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0132 open, 2026-12-19: log analysis of the restores before non-finite events).
+Turn holder: **Human User** (report 0132 in, 2026-12-19).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,14 @@ Turn holder: **Coding Agent** (handoff 0132 open, 2026-12-19: log analysis of th
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0132 (log analysis, 0128-0131 plus the Human User's own logs, 14,584 restores, 50 non-finite events):**
+  the daily maxperf event found (November 0093 build, checkpoint restore of 106,783, bad at 107,233); the same replay
+  failed at the same position in two runs and finished in 14. 46 of the 50 events came from November builds, most of
+  them HIP-only and vanilla (31 from one R9700 debug build); 10 had no restore in that request. Nothing in the logs
+  (length, parked count, age, other conversations, pauses, K/V reuse, drops, evictions, front lines) separates the
+  restores before an event from the clean ones. 44 of 47 prompt-window events were detected five tokens before the
+  prompt end, where the first logits of the request are checked: a detection point, not a cause. Not specific to the
+  mixed split's front stage; the logs cannot say more.
 - **Report 0131 (maxperf, three pi agents served in turns, 30 min, old engines against the three checkpoint
   backports, `STRATA_WINDOW_WAIT_MS=120000`):** all 12 agents ran to the limit, no error or aborted reply. Non-finite
   events: old 0 of 270 restores, new 3 of 271, all in `new-1`, all after **live** restores (none after the 21
