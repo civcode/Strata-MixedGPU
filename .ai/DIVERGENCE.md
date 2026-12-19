@@ -204,3 +204,7 @@ pipelined decode fell to 26 tok/s (report 0093: 108.7 / 102.7 tok/s after, short
   `STRATA_MIXED_SPLIT` the environment variable `STRATA_WINDOW_WAIT_MS` sets it (at least 1000 ms; unset: 20 s, as
   vanilla). Report 0129: driver pauses of 17.6 and 34.2 s ended two 1+2 agent sessions with "the window never
   finished". The four vanilla `20000.0` / `seconds(20)` uses read the constant; builds without the option are unchanged.
+
+- Upstream backports (2026-12-19, vanilla code, not guarded; all in vanilla 0.2.16+): `be8f4d1f3` (#5848),
+  `4df219b15` (#5847), `b683a5f03` (#6011), cherry-picked with `-x` as `e186c3ef8`, `1ab8a8ba2`, `ac7a03d5a`: checkpoint
+  handling of layer splits on the conversation-cache park/restore path. A later rebase onto 0.2.16+ drops them.

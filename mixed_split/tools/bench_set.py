@@ -309,19 +309,23 @@ def stop_group(p, name: str) -> None:
 
 
 def pi_session(name: str, cfg: Path, res: Path, sdma_on: bool, prompt: str, template: Path | None, agent_dir: Path,
-               minutes: float, pi_args: list, root: Path = ROOT) -> int:
+               minutes: float, pi_args: list, root: Path = ROOT, count: int = 1) -> int:
     """The pi coding agent (`pi --mode json -p PROMPT`) in a fresh project folder for `minutes`, against a server
     started from the config, with phase_probe.py sampling the server's telemetry; then pi is stopped (it is a client,
-    not a GPU process) and the server cooperatively."""
+    not a GPU process) and the server cooperatively.  `count` > 1 (the Human User, 2026-12-19): that many pi agents at
+    once, each in its own copy of the project (work-1, work-2, ...), so the server serves their conversations in turns
+    and parks and restores them; pi-N.jsonl / pi-N.err per agent."""
     import shutil
     import phase_probe
-    work = res / "work"
-    if work.exists():
-        raise SystemExit(f"{work} exists: every run starts from a fresh folder")
-    if template:
-        shutil.copytree(template, work, symlinks=True)
-    else:
-        work.mkdir(parents=True)
+    names = [""] if count <= 1 else [f"-{i}" for i in range(1, count + 1)]
+    works = [res / f"work{n}" for n in names]
+    for work in works:
+        if work.exists():
+            raise SystemExit(f"{work} exists: every run starts from a fresh folder")
+        if template:
+            shutil.copytree(template, work, symlinks=True)
+        else:
+            work.mkdir(parents=True)
     agent = pi_agent_dir(agent_dir, res / "pi-agent", PORT)
 
     def client(url, env):
@@ -329,24 +333,42 @@ def pi_session(name: str, cfg: Path, res: Path, sdma_on: bool, prompt: str, temp
         smp = phase_probe.Sampler(url, str(res / "phases.jsonl"))
         smp.start()
         t0 = time.time()
-        rc = 0
-        with open(res / "pi.jsonl", "w", encoding="utf-8") as out, open(res / "pi.err", "w", encoding="utf-8") as err:
-            p = subprocess.Popen(["pi", "--mode", "json", *pi_args, "-p", prompt], cwd=work, stdout=out, stderr=err,
-                                 stdin=subprocess.DEVNULL, env=env, start_new_session=True)
-            try:
-                while p.poll() is None and time.time() - t0 < minutes * 60:
-                    time.sleep(1)
-                rc = p.poll()
-                timed_out = rc is None
-            except KeyboardInterrupt:
+        procs, files = [], []
+        try:
+            for n, work in zip(names, works):
+                out = open(res / f"pi{n}.jsonl", "w", encoding="utf-8")
+                err = open(res / f"pi{n}.err", "w", encoding="utf-8")
+                files += [out, err]
+                procs.append(subprocess.Popen(["pi", "--mode", "json", *pi_args, "-p", prompt], cwd=work, stdout=out,
+                                              stderr=err, stdin=subprocess.DEVNULL, env=env, start_new_session=True))
+            ended = [None] * len(procs)                    # minutes at which each agent ended on its own
+            while time.time() - t0 < minutes * 60 and any(p.poll() is None for p in procs):
+                for i, p in enumerate(procs):
+                    if ended[i] is None and p.poll() is not None:
+                        ended[i] = round((time.time() - t0) / 60, 2)
+                time.sleep(1)
+            for i, p in enumerate(procs):
+                if ended[i] is None and p.poll() is not None:
+                    ended[i] = round((time.time() - t0) / 60, 2)
+        except KeyboardInterrupt:
+            for p in procs:
                 stop_group(p, name)
-                smp.stop()
-                raise Interrupted("interrupted; pi stopped, the server is stopped next")
-            stop_group(p, name)
+            smp.stop()
+            raise Interrupted("interrupted; pi stopped, the server is stopped next")
+        finally:
+            for p in procs:
+                stop_group(p, name)
+            for f in files:
+                f.close()
         smp.stop()
-        (res / "pi-run.json").write_text(json.dumps({"minutes": round((time.time() - t0) / 60, 2),
-                                                     "time_limit_reached": timed_out, "pi_exit": rc}) + "\n")
-        return 0 if timed_out or rc == 0 else rc
+        agents = [{"agent": n.lstrip("-") or "1", "pi_exit": p.returncode if ended[i] is not None else None,
+                   "ended_on_its_own_min": ended[i]} for i, (n, p) in enumerate(zip(names, procs))]
+        timed_out = all(a["ended_on_its_own_min"] is None for a in agents)
+        (res / "pi-run.json").write_text(json.dumps({"minutes": round((time.time() - t0) / 60, 2), "agents": agents,
+                                                     "time_limit_reached": timed_out,
+                                                     "pi_exit": agents[0]["pi_exit"]}) + "\n")
+        rcs = [a["pi_exit"] for a in agents if a["pi_exit"] not in (None, 0)]
+        return rcs[0] if rcs else 0
 
     return served(name, cfg, res, sdma_on, client, root)
 
@@ -396,6 +418,8 @@ def main() -> int:
                     help="--tool pi: pi's agent folder to copy (models.json, settings.json, auth.json; default "
                          "%(default)s); its local baseUrl is pointed at this tool's server")
     ap.add_argument("--pi-minutes", type=float, default=15, help="--tool pi: stop pi after this many minutes")
+    ap.add_argument("--pi-count", type=int, default=1,
+                    help="--tool pi: this many pi agents at once against one server (each in its own project copy)")
     ap.add_argument("--pi-args", default="", help="--tool pi: more options for pi, e.g. '--thinking high'")
     ap.add_argument("--tool", choices=["quick", "standard", "session", "pi"], default="quick",
                     help="quick: tools/strata_bench.py; standard: strata bench run (docs/BENCHMARK_PROTOCOL.md); "
@@ -495,7 +519,7 @@ def main() -> int:
         try:
             rc = (pi_session(name, cfg, res, name in on, a.pi_prompt.read_text(encoding="utf-8"), a.pi_template,
                              a.pi_agent_dir, a.pi_minutes, shlex.split(a.pi_args),
-                             checkout if a.serve_from_checkout else ROOT) if a.tool == "pi" else
+                             checkout if a.serve_from_checkout else ROOT, a.pi_count) if a.tool == "pi" else
                   standard(name, cfg, args, res, name in on) if a.tool == "standard" else
                   session(name, cfg, args, res, name in on) if a.tool == "session" else
                   quick_served(name, cfg, args, res, name in on, checkout) if a.serve_from_checkout else

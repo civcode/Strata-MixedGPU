@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (2026-12-19).
+Turn holder: **Coding Agent** (handoff 0131 open, 2026-12-19).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,6 +64,10 @@ Turn holder: **Chat AI** (2026-12-19).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
+- **Handoff 0131:** three upstream checkpoint fixes backported (#5848, #5847, #6011; unbuilt), tested with three pi
+  agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
+  rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
+  analysis only if the issue comes back after the fixes.
 - **Report 0130 (1+2-stage0, `STRATA_WINDOW_WAIT_MS=120000`, 4 pi sessions with the probe):** all four reached
   15 minutes, no window failure; arena-2 survived a 37.5 s pause (0129 failed after 34.2 s with the 20 s limit), but no
   log shows a window waiting over 20 s, so not a proof. KFD paused time arena 91 / 136 s against mmap 24 / 42 s,

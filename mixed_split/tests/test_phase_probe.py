@@ -125,3 +125,37 @@ class Reading(unittest.TestCase):
         self.assertEqual(phase_probe.live_reads(polls)[0], (50000, 32768, 3, 4100.0))
         b = phase_probe.live_bins(polls)
         self.assertEqual(b[3], ['16-64K', 1, 10922.7, 4100.0])
+
+
+class ManyPi(unittest.TestCase):
+    def test_three_agents_each_in_its_own_folder(self):
+        srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        url = f'http://127.0.0.1:{srv.server_address[1]}'
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / 'bin').mkdir()
+            # agent 2 ends on its own after 1 s with exit 3; the others run until stopped
+            (d / 'bin' / 'pi').write_text('#!/bin/sh\necho "{\\"cwd\\": \\"$(pwd)\\"}"\n'
+                                          'case "$(pwd)" in *work-2) sleep 1; exit 3;; esac\nsleep 300\n')
+            (d / 'bin' / 'pi').chmod(0o755)
+            (d / 'agent').mkdir()
+            (d / 'agent' / 'models.json').write_text('{"baseUrl":"http://localhost:1234/v1"}')
+            res = d / 'res'
+            res.mkdir()
+            old_served, old_path = bench_set.served, os.environ['PATH']
+            bench_set.served = lambda name, cfg, res_, sdma, client, root=None: client(url, dict(os.environ))
+            os.environ['PATH'] = f"{d / 'bin'}:{old_path}"
+            try:
+                rc = bench_set.pi_session('x', d / 'c.json', res, False, 'go', None, d / 'agent', 0.06, [], count=3)
+            finally:
+                bench_set.served, os.environ['PATH'] = old_served, old_path
+                srv.shutdown()
+            self.assertEqual(rc, 3)
+            run = json.loads((res / 'pi-run.json').read_text())
+            self.assertEqual([a['agent'] for a in run['agents']], ['1', '2', '3'])
+            self.assertIsNotNone(run['agents'][1]['ended_on_its_own_min'])
+            self.assertIsNone(run['agents'][0]['ended_on_its_own_min'])
+            for i in (1, 2, 3):
+                first = json.loads((res / f'pi-{i}.jsonl').read_text().splitlines()[0])
+                self.assertEqual(first['cwd'], str(res / f'work-{i}'))
