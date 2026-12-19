@@ -72,12 +72,30 @@ def analyze(path, run, build):
     assert sum(r['event_line'] is not None for r in rows)==count
     return rows
 
-rows=[]
+rows=[]; scoped_counts=[]
 for h in range(128,132):
     root=Path(f'out/handoff-{h:04}')
     for path in sorted([*root.glob('*/run-state/*/engine.log'),*root.glob('*/*/run-state/*/engine.log')]):
         run=str(path.parent.relative_to(root)).replace('run-state/',''); build='0127' if h<130 else ('0131-new' if run.startswith('runs/new-') else '0130-old')
         group=analyze(path,f'{h:04}/{run}',build); rows.extend(group)
-        print(h,run,build,dict(Counter(r['kind'] for r in group)),sum(bool(r['event_line']) for r in group))
+        kinds=Counter(r['kind'] for r in group); events=sum(bool(r['event_line']) for r in group)
+        scoped_counts.append(dict(source_log='scoped-'+str(h)+'-'+run.replace('/','-')+'.log',start_line=1,period='2026-12',build=build,live=kinds['live'],checkpoint=kinds['checkpoint'],events=events))
+        print(h,run,build,dict(kinds),events)
+for r in rows:
+    ident, *parts=r['run'].split('/')
+    r['source_log']='scoped-'+str(int(ident))+'-'+'-'.join(parts)+'.log'; r['start_period']='2026-12'
+    if r['event_line']:
+        lines=(OUT/'logs'/r['source_log']).read_text().splitlines(); q=Q.search(lines[r['event_line']]); r['prompt_end_minus_position']=int(q[1])-r['event_position']; r['window']='a prompt window'
+from archive import analyze as external_rows
+rows.extend(external_rows())
+for r in rows:
+    r['build_cohort']=('November' if r['start_period']=='2026-11' or '/build-0093-hip/' in r['build'] else 'December')
 with (OUT/'restores.csv').open('w',newline='') as f:
-    w=csv.DictWriter(f,fieldnames=rows[0]); w.writeheader(); w.writerows(rows)
+    w=csv.DictWriter(f,fieldnames=dict.fromkeys(k for r in rows for k in r)); w.writeheader(); w.writerows(rows)
+    with (OUT/'events.csv').open('w',newline='') as ef:
+        ew=csv.DictWriter(ef,fieldnames=w.fieldnames,lineterminator='\n'); ew.writeheader(); ew.writerows(r for r in rows if r.get('event_line'))
+with (OUT/'run-census.csv').open('w',newline='') as f, (OUT/'external-runs.csv').open() as ext:
+    w=csv.DictWriter(f,fieldnames=['source_log','start_line','period','build_cohort','build','live','checkpoint','events'],extrasaction='ignore',lineterminator='\n'); w.writeheader()
+    for r in [*scoped_counts,*csv.DictReader(ext)]:
+        r['build_cohort']=('November' if r['period']=='2026-11' or '/build-0093-hip/' in r['build'] else 'December' if r['period']=='2026-12' else 'unknown')
+        w.writerow(r)
