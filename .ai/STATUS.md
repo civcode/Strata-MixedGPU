@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (2026-12-19).
+Turn holder: **Coding Agent** (handoff 0129 open, 2026-12-19).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,6 +64,8 @@ Turn holder: **Chat AI** (2026-12-19).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
+- **Handoff 0129:** three changes on report 0128's agent benchmark, three 15-minute sessions each: 2x R9700 with
+  `--pipeline-windows 2`, maxperf with `GPU_MAX_HW_QUEUES=2`, setup's 1+2 with `STRATA_MTP_STAGE0=0`.
 - **Report 0128 (the night run, 21 pi sessions of 15 min, medians of 3):** thinking / tool-call tok/s: nv 90.5 / 121.2,
   r9700 88.1 / 122.5, 2xr9700 86.6 / 139.1, 1+1 94.2 / 132.6, 1+2 96.3 / 148.3, 1+1-16GB 85.0 / 117.6, maxperf 107.1 /
   157.0. 1+1 against r9700 +6.9% (ranges overlap) / +8.2% (apart); with a fixed 35/65 mix +7.7%: below the 10% bar.
