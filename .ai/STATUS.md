@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0129 open, 2026-12-19).
+Turn holder: **Coding Agent** (handoff 0130 open, 2026-12-19).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,8 +64,18 @@ Turn holder: **Coding Agent** (handoff 0129 open, 2026-12-19).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
-- **Handoff 0129:** three changes on report 0128's agent benchmark, three 15-minute sessions each: 2x R9700 serial
-  (`--pipeline-windows 0`), maxperf with `GPU_MAX_HW_QUEUES=2`, setup's 1+2 with `STRATA_MTP_STAGE0=0`.
+- **Handoff 0130:** what ends agent sessions: the 17-34 s pauses of 1+2 with the arena (arena against
+  `--mmap-experts`, with the pause probe), a longer window limit (`STRATA_WINDOW_WAIT_MS`, new, unbuilt), and what
+  vanilla v0.2.34 changed on the conversation-cache restore path (the Human User's one non-finite event after a
+  restore).
+- **Report 0129 (three 15-minute pi sessions each):** 2x R9700 serial against 0128's pipelined: thinking -3.0%, tool
+  calls -13.3% (vanilla's pipelined default is right; report 0128 ran pipelined); maxperf with `GPU_MAX_HW_QUEUES=2`:
+  +1.1%, no measurable difference in 15-minute sessions; setup's 1+2 with `STRATA_MTP_STAGE0=0`: thinking +6.0%
+  (ranges apart), tool calls +1.4%, effective +3.4%. Two of four `1+2-stage0` sessions ended early with `verify: the
+  window never finished` after driver pauses of 17.6 and 34.2 s (the host's window limit is 20 s); pi exited 0 both
+  times.
+- **Fair configs for the 4070 alone against 1+1 at 16 GB:** `.ai/runs/fair-4070-vs-1plus1-16gb.md` (vision helper
+  placement still open).
 - **Report 0128 (the night run, 21 pi sessions of 15 min, medians of 3):** thinking / tool-call tok/s: nv 90.5 / 121.2,
   r9700 88.1 / 122.5, 2xr9700 86.6 / 139.1, 1+1 94.2 / 132.6, 1+2 96.3 / 148.3, 1+1-16GB 85.0 / 117.6, maxperf 107.1 /
   157.0. 1+1 against r9700 +6.9% (ranges overlap) / +8.2% (apart); with a fixed 35/65 mix +7.7%: below the 10% bar.
