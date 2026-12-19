@@ -193,3 +193,8 @@ pipelined decode fell to 26 tok/s (report 0093: 108.7 / 102.7 tok/s after, short
   pages the NVIDIA driver pinned were also mapped by the AMD driver; report 0122 tied that to most of the GPU pauses.
   Pages are rounded inward per layer, so a blob on a layer's boundary page may go through the staging copy. Builds
   without the option, and runs without a shared arena, are unchanged.
+
+- `setup.py` (MIXED_SPLIT block, `mixed_split_config`, 2026-12-18): a MixedGPU config with two or more AMD cards and
+  pipelined windows gets `"STRATA_MTP_STAGE0": "0"` in `env` (the drafter on the last card; report 0095: 131.7 against
+  117.2 tok/s with it on the first card, which with a front stage is part of the longest path). A value the person set
+  stays; switching MixedGPU off removes it with `HSA_ENABLE_SDMA`. Vanilla configs are unchanged.
