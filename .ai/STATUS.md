@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0131 open, 2026-12-19).
+Turn holder: **Human User** (report 0131 in, 2026-12-19).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,13 @@ Turn holder: **Coding Agent** (handoff 0131 open, 2026-12-19).
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0131 (maxperf, three pi agents served in turns, 30 min, old engines against the three checkpoint
+  backports, `STRATA_WINDOW_WAIT_MS=120000`):** all 12 agents ran to the limit, no error or aborted reply. Non-finite
+  events: old 0 of 270 restores, new 3 of 271, all in `new-1`, all after **live** restores (none after the 21
+  checkpoint restores per version), two of them within two tokens of the restore point; each was recovered by the
+  full-prompt retry. 0 against 3 is not a difference (Fisher p = 0.25): the backports neither fixed this class of event
+  nor are shown to cause it. Three agents in turns reproduce it, as the Human User observed. `system_probe.py`
+  (`--sysprobe`: CPU, RAM, process PSS, per-card power, utilisation, junction temperature, clocks, fan) merged.
 - **Report 0130 (1+2-stage0, `STRATA_WINDOW_WAIT_MS=120000`, 4 pi sessions with the probe):** all four reached
   15 minutes, no window failure; arena-2 survived a 37.5 s pause (0129 failed after 34.2 s with the 20 s limit), but no
   log shows a window waiting over 20 s, so not a proof. KFD paused time arena 91 / 136 s against mmap 24 / 42 s,
