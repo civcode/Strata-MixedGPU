@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0128 open, 2026-12-18).
+Turn holder: **Chat AI** (2026-12-19).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,10 +64,14 @@ Turn holder: **Coding Agent** (handoff 0128 open, 2026-12-18).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
-- **Handoff 0128 (the night run):** seven configurations (4070 alone, R9700, 2x R9700, 1+1, 1+2, 1+1 at a simulated
-  16 GB, the Human User's maxperf), three 15-minute pi sessions each, alternating; one engine build (0127's) for
-  all; options aligned except where the cards differ; maxperf with `--mmap-experts` kept (the Human User: the model
-  fits in VRAM), three no-effect env options removed, `--expert-profile` from `Strata-data`.
+- **Report 0128 (the night run, 21 pi sessions of 15 min, medians of 3):** thinking / tool-call tok/s: nv 90.5 / 121.2,
+  r9700 88.1 / 122.5, 2xr9700 86.6 / 139.1, 1+1 94.2 / 132.6, 1+2 96.3 / 148.3, 1+1-16GB 85.0 / 117.6, maxperf 107.1 /
+  157.0. 1+1 against r9700 +6.9% (ranges overlap) / +8.2% (apart); with a fixed 35/65 mix +7.7%: below the 10% bar.
+  1+2 against 2xr9700 +8.7%, maxperf against setup's 1+2 +8.2% (speculation options and drafter placement together:
+  setup's 1+2 ran without `STRATA_MTP_STAGE0=0`), maxperf against r9700 +25%. Effective spec: nv 12, other setup
+  variants 6, maxperf 5. 16 GB: resident KV fell to 4,096. No read of 16K+ new tokens. THP off in all runs (the
+  agent's precaution after an oomd kill at the start).
+- **Setup writes `STRATA_MTP_STAGE0=0` for MixedGPU configs with two or more AMD cards pipelined** (report 0095).
 - **Report 0127 (arena fix built: each process registers only its own layers, 15 / 33 ranges):** counted KFD pause,
   1+1, old engines against new: 32 GB 5.2 / 21.1 s and 56.1 / 28.1 s, simulated 16 GB 95.7 / 18.9 s; the largest
   single jump 3.3 / 4.0, 10.5 / 2.8 and 31.3 / 2.0 s. With report 0122 (whole arena 131 / 90 / 73 s, jumps up to
