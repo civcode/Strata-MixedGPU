@@ -26,7 +26,11 @@ A night run in three blocks (the Human User, 2026-12-19):
 - `--lookup-max-t` above 8 is untested on a layer split (its buffers are sized for 8 rows), hence the check in task 2.
 - The pi task and options as report 0128: `.ai/runs/pi-sysgpu/`, `--provider strata --model qwen3.8-flash-next-iq3_xxs
   --no-extensions --no-session`, one agent.
-- Run conditions as reports 0130 and 0131: a separate user service, `--no-thp`, the memory-pressure watchdog.
+- Run conditions as reports 0130 and 0131, because systemd-oomd killed report 0128's first attempt while the 4070
+  alone loaded its ~47 GB RAM arena: the whole night in a separate transient user service (not the terminal's scope),
+  `--no-thp`, the memory-pressure watchdog. New here: `nv-fair` and `1+1-16GB-fair` keep a RAM arena **and** run the
+  vision helper on the CPU, which 0128's configs did not. Before task 3, start each of the two once and report
+  `MemAvailable` when the server is ready; under 4 GiB, stop and report before the night instead of running it.
 - Report 0123: three 15-minute sessions of one config agree within 0.8% (thinking) and 2.6% (tool calls).
 
 ## Tasks
