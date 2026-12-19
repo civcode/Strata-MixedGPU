@@ -198,3 +198,9 @@ pipelined decode fell to 26 tok/s (report 0093: 108.7 / 102.7 tok/s after, short
   pipelined windows gets `"STRATA_MTP_STAGE0": "0"` in `env` (the drafter on the last card; report 0095: 131.7 against
   117.2 tok/s with it on the first card, which with a front stage is part of the longest path). A value the person set
   stays; switching MixedGPU off removes it with `HSA_ENABLE_SDMA`. Vanilla configs are unchanged.
+
+- `src/core/verify.cpp` (2026-12-19): the host's window limit (#267: a window whose next layer or whose graph has not
+  finished after 20 s is declared dead and its GPU waits released) is a constant `g_window_limit_ms`; inside
+  `STRATA_MIXED_SPLIT` the environment variable `STRATA_WINDOW_WAIT_MS` sets it (at least 1000 ms; unset: 20 s, as
+  vanilla). Report 0129: driver pauses of 17.6 and 34.2 s ended two 1+2 agent sessions with "the window never
+  finished". The four vanilla `20000.0` / `seconds(20)` uses read the constant; builds without the option are unchanged.
