@@ -430,6 +430,9 @@ def main() -> int:
                          "for comparing releases")
     ap.add_argument("--add", action="append", default=[], metavar="NAME:FLAG",
                     help="add a host option without a value to one run's config copy, e.g. 'x:--mmap-experts'")
+    ap.add_argument("--sysprobe", action="store_true",
+                    help="CPU, RAM per process and GPU power four times a second during each run "
+                         "(mixed_split/tools/system_probe.py; OUT/system-NAME.jsonl)")
     ap.add_argument("--probe", action="store_true",
                     help="sample /proc/vmstat and the AMD driver's paused time once a second during each run "
                          "(mixed_split/tools/pause_probe.py; OUT/probe-NAME.jsonl)")
@@ -511,6 +514,9 @@ def main() -> int:
         (a.out / f"state-{name}.json").write_text(json.dumps(state), encoding="utf-8")
         res = (a.out / "results" / name).resolve()
         fd = memfd_arena(cfg)                            # freed after the run: a private arena of the next run needs the RAM
+        sysprobe = (subprocess.Popen([sys.executable, str(Path(__file__).resolve().parent / "system_probe.py"),
+                                      "sample", "--out", str((a.out / f"system-{name}.jsonl").resolve()),
+                                      "--root", str(os.getpid())]) if a.sysprobe else None)
         probe = (subprocess.Popen([sys.executable, str(Path(__file__).resolve().parent / "pause_probe.py"), "sample",
                                    "--out", str((a.out / f"probe-{name}.jsonl").resolve())]) if a.probe else None)
         thp_set(name in no_thp)
@@ -533,6 +539,9 @@ def main() -> int:
             if probe is not None:                        # not a GPU process: SIGTERM, then wait
                 probe.terminate()
                 probe.wait()
+            if sysprobe is not None:                     # not a GPU process either
+                sysprobe.terminate()
+                sysprobe.wait()
         mins = (time.time() - t0) / 60
         try:
             found, kern = check_end(state)
