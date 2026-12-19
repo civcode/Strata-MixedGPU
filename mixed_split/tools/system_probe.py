@@ -13,9 +13,12 @@
   (engine, front stage, vision, server, pi, build or other), RSS every sample (/proc/PID/statm), PSS every
   --pss-every samples (/proc/PID/smaps_rollup: shared memory such as the expert arena split between the processes
   that map it, so PSS sums to real RAM; reading it walks the whole address space, hence not every sample);
-- gpu: per AMD card (vendor 0x1002 under /sys/class/drm/card*/device) power1_average (or power1_input) in W,
-  utilisation (gpu_busy_percent), VRAM used and edge temperature; per NVIDIA card power.draw, utilization, memory.used and
-  temperature from one `nvidia-smi --query-gpu=... -lms 250` loop (its latest line at each sample).
+- gpu: per AMD card (vendor 0x1002 under /sys/class/drm/card*/device) power1_average (or power1_input) and power1_cap
+  in W, utilisation (gpu_busy_percent), VRAM used, the edge, junction and memory temperatures and the graphics (sclk)
+  and memory clocks from the card's hwmon (by their labels); per NVIDIA card the same from one `nvidia-smi
+  --query-gpu=... -lms 250` loop (core temperature in place of the junction, clocks.sm, power.limit and the reasons the
+  clock is held down).  Busy while the clock drops and the junction nears its limit, or the power sits at its cap, is
+  throttling.
 
 The GPUs' firmware averages power over its own window (roughly a second), so samples close together can repeat a value;
 energy is the sum of power x interval.
@@ -206,45 +209,91 @@ def read_int(path, scale=1.0):
         return None
 
 
-def read_amd(card):
-    name, dev, power = card
-    temp = None
+def hwmon_labelled(dev, kind):
+    """{label: path} of a card's hwmon `kind` inputs (temp, freq), e.g. {"edge": .../temp1_input, "junction": ...}."""
+    out = {}
     for h in sorted((dev / "hwmon").glob("hwmon*")) if (dev / "hwmon").is_dir() else []:
-        temp = read_int(h / "temp1_input", 0.001)
-        if temp is not None:
+        for f in sorted(h.glob(f"{kind}*_input")):
+            lab = h / f.name.replace("_input", "_label")
+            try:
+                label = lab.read_text().strip().lower()
+            except OSError:
+                label = f.name.replace("_input", "")
+            out.setdefault(label, f)
+    return out
+
+
+def read_amd(card):
+    """Power (W), utilisation (%), VRAM (MiB), edge / junction / memory temperature (C), graphics and memory clock
+    (MHz), power cap (W). Junction is the hottest spot on the die, the one the card throttles by."""
+    name, dev, power = card
+    temps, freqs = hwmon_labelled(dev, "temp"), hwmon_labelled(dev, "freq")
+    cap = None
+    for h in sorted((dev / "hwmon").glob("hwmon*")) if (dev / "hwmon").is_dir() else []:
+        cap = read_int(h / "power1_cap", 1e-6)
+        if cap is not None:
             break
-    return {"name": name, "w": read_int(power, 1e-6) if power else None,
+    return {"name": name, "w": read_int(power, 1e-6) if power else None, "w_cap": cap,
             "busy": read_int(dev / "gpu_busy_percent"), "vram_mib": read_int(dev / "mem_info_vram_used", 1 / 1048576),
-            "temp": temp}
+            "temp": read_int(temps.get("edge") or temps.get("temp1"), 0.001),
+            "junction": read_int(temps.get("junction") or temps.get("temp2"), 0.001),
+            "mem_temp": read_int(temps.get("mem") or temps.get("temp3"), 0.001),
+            "sclk_mhz": read_int(freqs.get("sclk") or freqs.get("freq1"), 1e-6),
+            "mclk_mhz": read_int(freqs.get("mclk") or freqs.get("freq2"), 1e-6)}
 
 
 class Nvidia(threading.Thread):
-    """One `nvidia-smi ... -lms` loop; `latest` holds each card's newest line."""
-    QUERY = "index,pci.bus_id,power.draw,utilization.gpu,memory.used,temperature.gpu"
+    """One `nvidia-smi ... -lms` loop; `latest` holds each card's newest line.  The NVIDIA equivalents of the AMD
+    readings: temperature.gpu (the core temperature; consumer cards report no hotspot through nvidia-smi, so it stands
+    in for the junction), clocks.sm (the graphics clock) and clocks.max.sm, clocks.mem, power.limit, and
+    clocks_event_reasons.active (why the clock is held down: a bit mask, 0 = not held down; older drivers name it
+    clocks_throttle_reasons.active).  A driver that refuses a field gets the next, shorter query."""
+    BASE = "index,pci.bus_id,power.draw,utilization.gpu,memory.used,temperature.gpu"
+    QUERIES = (BASE + ",clocks.sm,clocks.max.sm,clocks.mem,power.limit,clocks_event_reasons.active",
+               BASE + ",clocks.sm,clocks.max.sm,clocks.mem,power.limit,clocks_throttle_reasons.active",
+               BASE + ",clocks.sm,clocks.max.sm,clocks.mem,power.limit",
+               BASE)
+    KEYS = ("w", "busy", "vram_mib", "temp", "sclk_mhz", "sclk_max_mhz", "mclk_mhz", "w_cap", "reasons")
 
     def __init__(self, interval_ms=250, cmd=None):
         super().__init__(daemon=True)
-        self.latest, self.proc = {}, None
-        self.cmd = cmd or ["nvidia-smi", f"--query-gpu={self.QUERY}", "--format=csv,noheader,nounits",
-                           f"-lms={interval_ms}"]
+        self.latest, self.proc, self.query = {}, None, None
+        self.interval_ms, self.fixed_cmd = interval_ms, cmd
+
+    def _cmd(self, q):
+        return self.fixed_cmd or ["nvidia-smi", f"--query-gpu={q}", "--format=csv,noheader,nounits",
+                                  f"-lms={self.interval_ms}"]
 
     def run(self):
-        try:
-            self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        except OSError:
-            return
-        for line in self.proc.stdout:
-            f = [x.strip() for x in line.split(",")]
-            if len(f) < 6:
-                continue
-
-            def num(x):
-                try:
-                    return float(x)
-                except ValueError:
-                    return None
-            self.latest[f[0]] = {"name": f"nvidia:{f[0]}:{f[1]}", "w": num(f[2]), "busy": num(f[3]),
-                                 "vram_mib": num(f[4]), "temp": num(f[5])}
+        for q in (self.QUERIES if self.fixed_cmd is None else (self.QUERIES[0],)):
+            try:
+                self.proc = subprocess.Popen(self._cmd(q), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                             text=True)
+            except OSError:
+                return
+            got = False
+            for line in self.proc.stdout:
+                f = [x.strip() for x in line.split(",")]
+                if len(f) < 6 or not f[0].isdigit():
+                    continue
+                got = True
+                self.query = q
+                rec = {"name": f"nvidia:{f[0]}:{f[1]}"}
+                for k, v in zip(self.KEYS, f[2:]):
+                    if k == "reasons":
+                        try:
+                            rec[k] = int(v, 16)
+                        except ValueError:
+                            rec[k] = None
+                        continue
+                    try:
+                        rec[k] = float(v)
+                    except ValueError:
+                        rec[k] = None
+                self.latest[f[0]] = rec
+            if got or self.proc.poll() is None:
+                return
+            self.proc.wait()
 
     def stop(self):
         if self.proc and self.proc.poll() is None:
@@ -271,7 +320,9 @@ class Sampler:
         prev_cpu, prev_e, n = read_cpu(self.proc), None, 0
         names = {}
         with open(self.out, "a", encoding="utf-8") as f:
+            time.sleep(min(2.0, self.interval * 4))     # nvidia-smi's first line (and its query fallback)
             f.write(json.dumps({"start": time.time(), "interval_s": self.interval, "pss_every": self.pss_every,
+                                "nvidia_query": self.nv.query,
                                 "root": self.root, "amd": [c[0] for c in cards],
                                 "amd_power_file": [str(c[2]) if c[2] else None for c in cards],
                                 "rapl": [str(p) for p, _ in rapl], "rapl_note": rapl_note}) + "\n")
@@ -383,6 +434,18 @@ def summarize(path):
                                             for r in rows),
                           "vram_peak": peak(next((g.get("vram_mib") for g in r["gpu"] if g["name"] == nme), None)
                                             for r in rows)}
+        recs = [next((g for g in r["gpu"] if g["name"] == nme), {}) for r in rows]
+        busy = [g for g in recs if (g.get("busy") or 0) >= 50]
+        s["gpus"][nme].update({
+            "junction_avg": avg(g.get("junction") for g in recs), "junction_peak": peak(g.get("junction") for g in recs),
+            "temp_avg": avg(g.get("temp") for g in recs), "temp_peak": peak(g.get("temp") for g in recs),
+            "mem_temp_peak": peak(g.get("mem_temp") for g in recs),
+            "sclk_busy_avg": avg(g.get("sclk_mhz") for g in busy),
+            "sclk_busy_min": round(min(x for x in (g.get("sclk_mhz") for g in busy) if x is not None), 1)
+            if any(g.get("sclk_mhz") is not None for g in busy) else None,
+            "w_cap": peak(g.get("w_cap") for g in recs),
+            "held_pct": round(100.0 * sum(1 for g in recs if g.get("reasons")) / len(recs), 1)
+            if recs and any("reasons" in g for g in recs) else None})
     gpu_kj = round(sum(v["kj"] for v in s["gpus"].values()), 2)
     s["gpu_kj"] = gpu_kj
     tok = tokens_of(path)
@@ -412,7 +475,13 @@ def report(runs):
     rows = []
     for g in gpus:
         for k, label in (("busy_avg", "utilisation % average"), ("busy_peak", "utilisation % peak"),
-                         ("w_avg", "W average"), ("w_peak", "W peak"), ("kj", "kJ"), ("vram_peak", "VRAM MiB peak")):
+                         ("w_avg", "W average"), ("w_peak", "W peak"), ("w_cap", "power cap W"), ("kj", "kJ"),
+                         ("junction_avg", "junction C average"), ("junction_peak", "junction C peak"),
+                         ("temp_avg", "edge / core C average"), ("temp_peak", "edge / core C peak"),
+                         ("mem_temp_peak", "memory C peak"), ("sclk_busy_avg", "clock MHz average while busy"),
+                         ("sclk_busy_min", "clock MHz lowest while busy"),
+                         ("held_pct", "% of samples clock held down (NVIDIA reasons)"),
+                         ("vram_peak", "VRAM MiB peak")):
             rows.append([f"{g} {label}"] + [sums[n]["gpus"].get(g, {}).get(k) for n in names])
     parts.append("### GPUs\n\n" + table(["", *names], rows))
     groups = sorted({g for n in names for g in sums[n]["procs"]})

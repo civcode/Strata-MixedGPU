@@ -33,6 +33,14 @@ def fake_sys(root):
     write(dev / 'mem_info_vram_used', str(8 * 1048576 * 1024) + '\n')
     write(dev / 'hwmon' / 'hwmon3' / 'power1_average', '215000000\n')
     write(dev / 'hwmon' / 'hwmon3' / 'temp1_input', '61000\n')
+    write(dev / 'hwmon' / 'hwmon3' / 'temp1_label', 'edge\n')
+    write(dev / 'hwmon' / 'hwmon3' / 'temp2_input', '84000\n')
+    write(dev / 'hwmon' / 'hwmon3' / 'temp2_label', 'junction\n')
+    write(dev / 'hwmon' / 'hwmon3' / 'temp3_input', '78000\n')
+    write(dev / 'hwmon' / 'hwmon3' / 'temp3_label', 'mem\n')
+    write(dev / 'hwmon' / 'hwmon3' / 'freq1_input', '2350000000\n')
+    write(dev / 'hwmon' / 'hwmon3' / 'freq1_label', 'sclk\n')
+    write(dev / 'hwmon' / 'hwmon3' / 'power1_cap', '300000000\n')
     write(root / 'class' / 'drm' / 'card1-DP-1' / 'status', 'x')
     write(root / 'class' / 'drm' / 'card0' / 'device' / 'vendor', '0x10de\n')
     pc = root / 'class' / 'powercap' / 'intel-rapl:0'
@@ -70,14 +78,14 @@ class Sampling(unittest.TestCase):
             fake_proc(proc, 100)
             fake_sys(sysr)
             nv = d / 'nvidia-smi'
-            write(nv, '#!/bin/sh\nwhile true; do echo "0, 00000000:01:00.0, 180.5, 90, 15000, 55"; sleep 0.05; done\n')
+            write(nv, '#!/bin/sh\nwhile true; do echo "0, 00000000:01:00.0, 180.5, 90, 15000, 55, 2610, 3105, 10501, 285.0, 0x0000000000000004"; sleep 0.05; done\n')
             nv.chmod(0o755)
             out = d / 'system-r1.jsonl'
             smp = sp.Sampler(str(out), 100, interval=0.05, pss_every=2, proc=proc, sys_root=sysr, nvidia_cmd=[str(nv)])
             th = threading.Thread(target=smp.run)
             th.start()
-            for e in (2000000, 3000000, 4000000):
-                time.sleep(0.12)
+            for e in range(2000000, 12000000, 1000000):
+                time.sleep(0.08)
                 write(sysr / 'class' / 'powercap' / 'intel-rapl:0' / 'energy_uj', f'{e}\n')
             smp.halt.set()
             th.join(10)
@@ -87,6 +95,9 @@ class Sampling(unittest.TestCase):
             last = rows[-1]
             amd = [g for g in last['gpu'] if g['name'].startswith('amd')][0]
             self.assertEqual((amd['w'], amd['busy'], amd['temp']), (215.0, 73, 61.0))
+            self.assertEqual((amd['junction'], amd['mem_temp'], amd['sclk_mhz'], amd['w_cap']), (84.0, 78.0, 2350.0, 300.0))
+            nvr = [g for g in last['gpu'] if g['name'].startswith('nvidia')][0]
+            self.assertEqual((nvr['sclk_mhz'], nvr['sclk_max_mhz'], nvr['w_cap'], nvr['reasons']), (2610.0, 3105.0, 285.0, 4))
             self.assertTrue(any(g['name'].startswith('nvidia:0') and g['w'] == 180.5 for g in last['gpu']))
             self.assertEqual(set(last['procs']), {'server', 'engine', 'front', 'pi', 'build'})
             self.assertTrue(any(r['procs']['engine']['pss'] == 300 for r in rows))   # 300*1024 kB
@@ -100,6 +111,9 @@ class Sampling(unittest.TestCase):
             self.assertIn('J per token (GPUs)', text)
             self.assertIn('amd:card1', text)
             self.assertIn('utilisation % peak | 73', text)
+            self.assertIn('junction C peak | 84', text)
+            self.assertIn('clock MHz lowest while busy | 2350', text)
+            self.assertIn('held down (NVIDIA reasons) | 100.0', text)
 
     def test_rapl_unreadable(self):
         with tempfile.TemporaryDirectory() as d:
