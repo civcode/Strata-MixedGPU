@@ -15,8 +15,8 @@
   that map it, so PSS sums to real RAM; reading it walks the whole address space, hence not every sample);
 - gpu: per AMD card (vendor 0x1002 under /sys/class/drm/card*/device) power1_average (or power1_input) and power1_cap
   in W, utilisation (gpu_busy_percent), VRAM used, the edge, junction and memory temperatures and the graphics (sclk)
-  and memory clocks from the card's hwmon (by their labels); per NVIDIA card the same from one `nvidia-smi
-  --query-gpu=... -lms 250` loop (core temperature in place of the junction, clocks.sm, power.limit and the reasons the
+  and memory clocks and the fan (RPM, and its duty in % from pwm1) from the card's hwmon (by their labels); per NVIDIA card the same from one `nvidia-smi
+  --query-gpu=... -lms 250` loop (fan.speed in %, core temperature in place of the junction, clocks.sm, power.limit and the reasons the
   clock is held down).  Busy while the clock drops and the junction nears its limit, or the power sits at its cap, is
   throttling.
 
@@ -228,10 +228,13 @@ def read_amd(card):
     (MHz), power cap (W). Junction is the hottest spot on the die, the one the card throttles by."""
     name, dev, power = card
     temps, freqs = hwmon_labelled(dev, "temp"), hwmon_labelled(dev, "freq")
-    cap = None
+    cap = fan_rpm = fan_pct = None
     for h in sorted((dev / "hwmon").glob("hwmon*")) if (dev / "hwmon").is_dir() else []:
         cap = read_int(h / "power1_cap", 1e-6)
-        if cap is not None:
+        fan_rpm = read_int(h / "fan1_input")
+        pwm, pwm_max = read_int(h / "pwm1"), read_int(h / "pwm1_max") or 255
+        fan_pct = round(100.0 * pwm / pwm_max, 1) if pwm is not None else None
+        if cap is not None or fan_rpm is not None:
             break
     return {"name": name, "w": read_int(power, 1e-6) if power else None, "w_cap": cap,
             "busy": read_int(dev / "gpu_busy_percent"), "vram_mib": read_int(dev / "mem_info_vram_used", 1 / 1048576),
@@ -239,7 +242,8 @@ def read_amd(card):
             "junction": read_int(temps.get("junction") or temps.get("temp2"), 0.001),
             "mem_temp": read_int(temps.get("mem") or temps.get("temp3"), 0.001),
             "sclk_mhz": read_int(freqs.get("sclk") or freqs.get("freq1"), 1e-6),
-            "mclk_mhz": read_int(freqs.get("mclk") or freqs.get("freq2"), 1e-6)}
+            "mclk_mhz": read_int(freqs.get("mclk") or freqs.get("freq2"), 1e-6),
+            "fan_rpm": fan_rpm, "fan_pct": fan_pct}
 
 
 class Nvidia(threading.Thread):
@@ -248,12 +252,12 @@ class Nvidia(threading.Thread):
     in for the junction), clocks.sm (the graphics clock) and clocks.max.sm, clocks.mem, power.limit, and
     clocks_event_reasons.active (why the clock is held down: a bit mask, 0 = not held down; older drivers name it
     clocks_throttle_reasons.active).  A driver that refuses a field gets the next, shorter query."""
-    BASE = "index,pci.bus_id,power.draw,utilization.gpu,memory.used,temperature.gpu"
+    BASE = "index,pci.bus_id,power.draw,utilization.gpu,memory.used,temperature.gpu,fan.speed"
     QUERIES = (BASE + ",clocks.sm,clocks.max.sm,clocks.mem,power.limit,clocks_event_reasons.active",
                BASE + ",clocks.sm,clocks.max.sm,clocks.mem,power.limit,clocks_throttle_reasons.active",
                BASE + ",clocks.sm,clocks.max.sm,clocks.mem,power.limit",
                BASE)
-    KEYS = ("w", "busy", "vram_mib", "temp", "sclk_mhz", "sclk_max_mhz", "mclk_mhz", "w_cap", "reasons")
+    KEYS = ("w", "busy", "vram_mib", "temp", "fan_pct", "sclk_mhz", "sclk_max_mhz", "mclk_mhz", "w_cap", "reasons")
 
     def __init__(self, interval_ms=250, cmd=None):
         super().__init__(daemon=True)
@@ -444,6 +448,8 @@ def summarize(path):
             "sclk_busy_min": round(min(x for x in (g.get("sclk_mhz") for g in busy) if x is not None), 1)
             if any(g.get("sclk_mhz") is not None for g in busy) else None,
             "w_cap": peak(g.get("w_cap") for g in recs),
+            "fan_pct_avg": avg(g.get("fan_pct") for g in recs), "fan_pct_peak": peak(g.get("fan_pct") for g in recs),
+            "fan_rpm_avg": avg(g.get("fan_rpm") for g in recs), "fan_rpm_peak": peak(g.get("fan_rpm") for g in recs),
             "held_pct": round(100.0 * sum(1 for g in recs if g.get("reasons")) / len(recs), 1)
             if recs and any("reasons" in g for g in recs) else None})
     gpu_kj = round(sum(v["kj"] for v in s["gpus"].values()), 2)
@@ -481,6 +487,8 @@ def report(runs):
                          ("mem_temp_peak", "memory C peak"), ("sclk_busy_avg", "clock MHz average while busy"),
                          ("sclk_busy_min", "clock MHz lowest while busy"),
                          ("held_pct", "% of samples clock held down (NVIDIA reasons)"),
+                         ("fan_pct_avg", "fan % average"), ("fan_pct_peak", "fan % peak"),
+                         ("fan_rpm_avg", "fan RPM average"), ("fan_rpm_peak", "fan RPM peak"),
                          ("vram_peak", "VRAM MiB peak")):
             rows.append([f"{g} {label}"] + [sums[n]["gpus"].get(g, {}).get(k) for n in names])
     parts.append("### GPUs\n\n" + table(["", *names], rows))
