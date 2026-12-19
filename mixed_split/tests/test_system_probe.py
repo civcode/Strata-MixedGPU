@@ -99,6 +99,7 @@ class Sampling(unittest.TestCase):
             self.assertIn('generated tokens | 1000', text)
             self.assertIn('J per token (GPUs)', text)
             self.assertIn('amd:card1', text)
+            self.assertIn('utilisation % peak | 73', text)
 
     def test_rapl_unreadable(self):
         with tempfile.TemporaryDirectory() as d:

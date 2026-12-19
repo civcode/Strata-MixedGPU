@@ -14,14 +14,14 @@
   --pss-every samples (/proc/PID/smaps_rollup: shared memory such as the expert arena split between the processes
   that map it, so PSS sums to real RAM; reading it walks the whole address space, hence not every sample);
 - gpu: per AMD card (vendor 0x1002 under /sys/class/drm/card*/device) power1_average (or power1_input) in W,
-  gpu_busy_percent, VRAM used and edge temperature; per NVIDIA card power.draw, utilization, memory.used and
+  utilisation (gpu_busy_percent), VRAM used and edge temperature; per NVIDIA card power.draw, utilization, memory.used and
   temperature from one `nvidia-smi --query-gpu=... -lms 250` loop (its latest line at each sample).
 
 The GPUs' firmware averages power over its own window (roughly a second), so samples close together can repeat a value;
 energy is the sum of power x interval.
 
 `report` gives per run: CPU average and peak, CPU package W where read, RAM used average and peak, swap peak, PSS per
-process group (average and peak), and per GPU average and peak W, energy in kJ and average utilisation. When the run's
+process group (average and peak), and per GPU utilisation (average and peak), average and peak W, energy in kJ and peak VRAM. When the run's
 phases.jsonl (phase_probe.py) is in the results folder next to it, also generated tokens and joules per token (all GPUs,
 and all GPUs plus CPU package where read).
 """
@@ -378,7 +378,11 @@ def summarize(path):
         s["gpus"][nme] = {"w_avg": avg(w for w, _ in ws), "w_peak": peak(w for w, _ in ws),
                           "kj": round(sum((w or 0) * dt for w, dt in ws) / 1000, 2),
                           "busy_avg": avg(next((g.get("busy") for g in r["gpu"] if g["name"] == nme), None)
-                                          for r in rows)}
+                                          for r in rows),
+                          "busy_peak": peak(next((g.get("busy") for g in r["gpu"] if g["name"] == nme), None)
+                                            for r in rows),
+                          "vram_peak": peak(next((g.get("vram_mib") for g in r["gpu"] if g["name"] == nme), None)
+                                            for r in rows)}
     gpu_kj = round(sum(v["kj"] for v in s["gpus"].values()), 2)
     s["gpu_kj"] = gpu_kj
     tok = tokens_of(path)
@@ -407,7 +411,8 @@ def report(runs):
     gpus = sorted({g for n in names for g in sums[n]["gpus"]})
     rows = []
     for g in gpus:
-        for k, label in (("w_avg", "W average"), ("w_peak", "W peak"), ("kj", "kJ"), ("busy_avg", "busy % average")):
+        for k, label in (("busy_avg", "utilisation % average"), ("busy_peak", "utilisation % peak"),
+                         ("w_avg", "W average"), ("w_peak", "W peak"), ("kj", "kJ"), ("vram_peak", "VRAM MiB peak")):
             rows.append([f"{g} {label}"] + [sums[n]["gpus"].get(g, {}).get(k) for n in names])
     parts.append("### GPUs\n\n" + table(["", *names], rows))
     groups = sorted({g for n in names for g in sums[n]["procs"]})
