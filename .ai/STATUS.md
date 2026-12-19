@@ -74,7 +74,8 @@ Turn holder: **Human User** (report 0132 in, 2026-12-19).
   them HIP-only and vanilla (31 from one R9700 debug build); 10 had no restore in that request. Nothing in the logs
   (length, parked count, age, other conversations, pauses, K/V reuse, drops, evictions, front lines) separates the
   restores before an event from the clean ones. 44 of 47 prompt-window events were detected five tokens before the
-  prompt end, where the first logits of the request are checked: a detection point, not a cause. Not specific to the
+  prompt end (probably the first window whose logits are checked; not verified in the code): a detection point, not a
+  cause. Not specific to the
   mixed split's front stage; the logs cannot say more.
 - **Report 0131 (maxperf, three pi agents served in turns, 30 min, old engines against the three checkpoint
   backports, `STRATA_WINDOW_WAIT_MS=120000`):** all 12 agents ran to the limit, no error or aborted reply. Non-finite
