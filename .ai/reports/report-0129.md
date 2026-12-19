@@ -1,10 +1,10 @@
 # Report 0129
 
-**Completed.** All nine sessions exited successfully and had normal after-run checks. The table compares each change with its three report 0128 sessions.
+**Incomplete: one session ended early with an engine error.** All nine after-run checks were normal, but `1+2-stage0-2` ran pi for only 11.28 minutes: its final response reported `verify: the window never finished; its GPU waits were released and the GPU finished (#267)`. Pi nevertheless exited 0, so the benchmark summary and the automatic report initially mislabeled the set as completed. The table includes that shortened session and is preliminary; it does not meet the requested three 15-minute sessions for that variant.
 
 ## Measurements
 
-Three independent live pi sessions per variant, where present. Values are median (min–max; sample count). Rates exclude within-phase stalled intervals; stalls are seconds. The workloads are live trajectories, not identical requests. Draft accepted and offered counts have separate medians and ranges. Ranges are observed run ranges, not confidence intervals.
+Three independent live pi sessions per variant, where present; `1+2-stage0-2` is shortened as noted above. Values are median (min–max; sample count). Rates exclude within-phase stalled intervals; stalls are seconds. The workloads are live trajectories, not identical requests. Draft accepted and offered counts have separate medians and ranges. Ranges are observed run ranges, not confidence intervals.
 
 | Variant | Thinking tok/s | Tool-call tok/s | Accepted / offered | Stalled seconds thinking / tool | Requests | Effective tok/s |
 |---|---|---|---|---|---|---|
@@ -43,4 +43,4 @@ A draft-load line does not state the physical GPU. Where the engine emits the pi
 
 The 0128 configs were copied with only the requested change: `2xr9700-serial` adds `--pipeline-windows 0`; `maxperf-hwq2` adds `GPU_MAX_HW_QUEUES=2`; and `1+2-stage0` adds `STRATA_MTP_STAGE0=0`. Engines, pi workload and arguments match 0128. `HSA_ENABLE_SDMA=0` was set in configs and environment; transparent huge pages were disabled and the memory-pressure watchdog was used. The runner requests cooperative GPU-process shutdown; an OS OOM kill can still force termination. Runs were ordered by variant in three rounds. The watchdog and separate service do not guarantee immunity from sudden OS OOM kills.
 
-The config copies, dry run, service log, per-run checks and phase reports are in `out/handoff-0129/`; `phases-only.md` covers the new sessions and `phases.md` includes their 0128 counterparts. The first-round phase gate is `first-round-check.json`.
+The config copies, dry run, service log, per-run checks and phase reports are in `out/handoff-0129/`; `phases-only.md` covers the new sessions and `phases.md` includes their 0128 counterparts. The first-round phase gate is `first-round-check.json`. In the shortened run the engine logged multiple graphics-driver pauses, longest 17,639 ms; this does not establish the cause of the verify failure. The post-run hardware check was normal. A separate 15-minute retry is running under `strata-bench-0129-retry.service`, with the same config and safeguards; its output is in `out/handoff-0129/retry/`. The retry is outside the original alternating order. The current tables do not include it.
