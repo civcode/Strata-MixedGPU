@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0130 open, 2026-12-19).
+Turn holder: **Chat AI** (2026-12-19).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -64,10 +64,14 @@ Turn holder: **Coding Agent** (handoff 0130 open, 2026-12-19).
   - NVIDIA alone: 657 / 2,187 / 2,207 / 2,205 / 2,150; 90.4 / 106.3
   - MixedGPU HIP engine without MMQ: all requests completed, no non-finite logits. HIP-only READMEs of 0109/0110 name
     the NVIDIA card (fixed since; `bench_rerender.py`).
-- **Handoff 0130:** what ends agent sessions: the 17-34 s pauses of 1+2 with the arena (arena against
-  `--mmap-experts`, with the pause probe), a longer window limit (`STRATA_WINDOW_WAIT_MS`, new, unbuilt), and what
-  vanilla v0.2.34 changed on the conversation-cache restore path (the Human User's one non-finite event after a
-  restore).
+- **Report 0130 (1+2-stage0, `STRATA_WINDOW_WAIT_MS=120000`, 4 pi sessions with the probe):** all four reached
+  15 minutes, no window failure; arena-2 survived a 37.5 s pause (0129 failed after 34.2 s with the 20 s limit), but no
+  log shows a window waiting over 20 s, so not a proof. KFD paused time arena 91 / 136 s against mmap 24 / 42 s,
+  largest jump 12.6 / 37.3 against 6.0 / 3.0 s; tool-call rates equal, thinking arena 98 / 104 against mmap 92 / 97.
+  The vision helper paused too (18 s per arena run). v0.2.34 has checkpoint fixes on the park/restore path, among them
+  #5848 (per-stage checkpoints of a layer split keep their device tag) and #6075 (async staging buffer ownership); not
+  shown to be the cause of the Human User's non-finite event. The Human User: non-finite errors came more often with
+  two pi instances served in turns (park and restore).
 - **Report 0129 (three 15-minute pi sessions each):** 2x R9700 serial against 0128's pipelined: thinking -3.0%, tool
   calls -13.3% (vanilla's pipelined default is right; report 0128 ran pipelined); maxperf with `GPU_MAX_HW_QUEUES=2`:
   +1.1%, no measurable difference in 15-minute sessions; setup's 1+2 with `STRATA_MTP_STAGE0=0`: thinking +6.0%
