@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Human User** (report 0131 in, 2026-12-19).
+Turn holder: **Coding Agent** (handoff 0132 open, 2026-12-19: log analysis of the restores before non-finite events).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
