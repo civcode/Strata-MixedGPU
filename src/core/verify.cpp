@@ -5458,6 +5458,9 @@ bool Verifier::pl_finish(int32_t* out, std::string& err) {
     if (fl_prof_) accumulate_profile(prof_pin_);
     ++windows;
     trace_ev("DONE (pipelined)", -1, -1, (int64_t) (now_ms() - fl_launch_ms_));
+#if defined(STRATA_MIXED_SPLIT)
+    if (handoff_failed(err)) return false;   // never consume stale rows if the remote ready word timed out
+#endif
     if (le_ < g.n_layers) return true;   // an earlier stage: the hand-off is written
     const int T = fl_T_;
     const bool sampled = !sampling_.greedy && sampling_.temperature > 0.0f;

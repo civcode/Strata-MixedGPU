@@ -1801,10 +1801,10 @@ struct MixedSplitHost {
     }
     // --pipeline-windows: the first stage's verifier of parity `q` launches / commits (Verifier::FrontCalls), and the
     // decode loop's undo of a wrong guess restores the front stage's GDN state as it restores the first stage's
-    bool pl_run(int q, int T, const int32_t* tokens, int64_t pos0, std::string& err) {
+    bool pl_run(int q, int T, const int32_t* tokens, int64_t pos0, std::string& err, bool time_handoff = true) {
         if (!drop_window(err)) return false;
         if (timed(kTPlRun, [&] { return link->pl_run(q, T, tokens, pos0, err); })) {
-            if (mixed_split_timing()) time_pl_wait(q);
+            if (time_handoff && mixed_split_timing()) time_pl_wait(q);
             return true;
         }
         err = "mixed split: the front stage: " + err;
@@ -4926,8 +4926,9 @@ int main(int argc, char** argv) {
         (void) cudaGetLastError();
         return ok && n == 1;
     }();
-    // A small first HIP stage carries the remote window; the last stage is a full GpuStage on the same device.
-    const bool shared_mixed_stages = single_mixed_host && o.pipeline_windows > 0 && !o.mtp.empty() && o.spec >= 2;
+    const bool mixed_decode_pipe = single_mixed_host && o.pipeline_windows == 2 && !o.mtp.empty() && o.spec >= 2;
+    // The prompt-window-only mode still uses the two local stages. Decode overlap uses the front process directly.
+    const bool shared_mixed_stages = single_mixed_host && o.pipeline_windows == 1 && !o.mtp.empty() && o.spec >= 2;
     const char* shared_prefill_env = std::getenv("STRATA_MIXED_SHARED_PREFILL");
     const bool shared_mixed_prefill = shared_mixed_stages && shared_prefill_env != nullptr && shared_prefill_env[0] == '1';
     size_t front_parts_cap = 0, front_images_cap = 0;   // the front stage's session store (set below)
@@ -4953,7 +4954,7 @@ int main(int argc, char** argv) {
         if (o.pipeline_windows < 0) o.pipeline_windows = 0;   // (the default would turn them on for a layer split on gfx12; asked for, they run)
         if (single_mixed_host) {
             o.layer_split.clear();
-            if (!shared_mixed_stages && o.pipeline_windows > 0) {
+            if (!shared_mixed_stages && !mixed_decode_pipe && o.pipeline_windows > 0) {
                 std::fprintf(stderr, "strata serve: mixed split: --pipeline-windows needs the MTP drafter (--mtp, --spec)\n");
                 o.pipeline_windows = 0;
             }
@@ -4971,7 +4972,7 @@ int main(int argc, char** argv) {
             static const char* const with_value[] = {"--front-exe", "--front-layers", "--front-arg", "--layer-split", "--split-device",
                                                      "--mtp", "--conversation-cache-mib",
                                                      "--gpu", "--vram-reserve-later-mib", "--draft"};
-            if (single_mixed_host && !shared_mixed_stages && a == "--pipeline-windows") { ++i; continue; }
+            if (single_mixed_host && !shared_mixed_stages && !mixed_decode_pipe && a == "--pipeline-windows") { ++i; continue; }
             bool skip_it = false;
             for (const char* w : with_value) if (a == w) { ++i; skip_it = true; }
             if (!skip_it) wa.push_back(a);
@@ -6831,6 +6832,9 @@ int main(int argc, char** argv) {
         const bool helpers = o.expert_cache_remote[0] > 0 || o.expert_cache_remote[1] > 0 || o.expert_cache_remote[2] > 0;
         const char* off = !o.serve ? "it needs --serve"
                         : split_same ? "it needs each stage of the layer split on its own GPU"
+#if defined(STRATA_MIXED_SPLIT)
+                        : mixed_decode_pipe ? nullptr   // mixed startup already checked the other incompatible options
+#endif
                         : !multi_gpu ? "it needs a layer split on two GPUs"
                         : split_devs.empty() ? "it needs a layer split into two or more stages"
                         : split_devs.size() > 1 && o.pipeline_windows == 1 ? "--pipeline-windows 1 needs exactly two stages"
@@ -9174,12 +9178,21 @@ int main(int argc, char** argv) {
     const bool auto_cache = o.expert_cache < 0;
     bool reserve_adapted = false;   // #496: the auto sizing lowered the reserve so a small card's cache fits
     // --pipeline-windows: what it allocates on CUDA0 after the cache (see kPipeWindowMib)
+#if defined(STRATA_MIXED_SPLIT)
+    const int64_t pipe_first = mixed_decode_pipe ? kPipeWindowMib << 20 : o.pipeline_windows <= 0 ? 0
+        : (kPipeWindowMib << 20) + (o.pipeline_windows >= 2 ? 2 * (int64_t) gdn_snapshot_bytes(ss) : 0);
+#else
     const int64_t pipe_first = o.pipeline_windows <= 0 ? 0
         : (kPipeWindowMib << 20) + (o.pipeline_windows >= 2 ? 2 * (int64_t) gdn_snapshot_bytes(ss) : 0);
+#endif
     if (pipe_first > 0)
         std::fprintf(stderr, "strata generate: --pipeline-windows %d: %lld MiB of CUDA0 kept out of the expert cache "
                              "(the second verifier%s)\n", o.pipeline_windows, (long long) (pipe_first >> 20),
+#if defined(STRATA_MIXED_SPLIT)
+                     o.pipeline_windows >= 2 && !mixed_decode_pipe ? ", the GDN snapshots" : "");
+#else
                      o.pipeline_windows >= 2 ? ", the GDN snapshots" : "");
+#endif
     // The MiB the prompt path's OWN buffers (no loan) take, which the cache sizing leaves out.  0.1.39's rule is
     // 160 + chunk * 680 / 1024 (~16 GiB at 24576 against ~2.4 GiB really allocated); STRATA_OWNED_PRICE=exact prices the
     // real allocation instead (Prefill::bytes_needed_owned: 2 MiB pages, the ring in one piece, as PR #796 measured)
@@ -13315,7 +13328,11 @@ int main(int argc, char** argv) {
         // for the odd ones, sharing one stream of their card, and a hand-off per parity - so stage 0 can run window
         // K+1 while stage 1 still reads window K's hand-off.  With more stages every stage but the last is a "front"
         // stage: window K+1 follows window K through them one card behind, and only the last stage waits for K's verdict
+#if defined(STRATA_MIXED_SPLIT)
+        const bool pipe = mixed_decode_pipe || (o.pipeline_windows > 0 && n_stages >= 2 && !split_same && (int) stages.size() == n_stages - 1);
+#else
         const bool pipe = o.pipeline_windows > 0 && n_stages >= 2 && !split_same && (int) stages.size() == n_stages - 1;
+#endif
         strata::core::Verifier ver_b;
         SplitDrive split_drive_b;
         std::vector<cudaStream_t> pl_stream(pipe ? (size_t) n_stages : 0, nullptr);
@@ -13345,8 +13362,10 @@ int main(int argc, char** argv) {
             strata::core::Verifier::FrontCalls fc;
             fc.run = [&mixed_host](int T, const int32_t* tokens, int64_t pos0, std::string& e) { return mixed_host.run(T, tokens, pos0, e); };
             fc.commit = [&mixed_host](int n_keep, std::string& e) { return mixed_host.commit(n_keep, e); };
-            fc.pl_launch = [&mixed_host](int T, const int32_t* tokens, int64_t pos0, std::string& e) { return mixed_host.pl_run(0, T, tokens, pos0, e); };
-            fc.pl_commit = [&mixed_host](int n_keep, std::string& e) { return mixed_host.pl_commit(0, n_keep, e); };
+            if (!mixed_decode_pipe) {
+                fc.pl_launch = [&mixed_host](int T, const int32_t* tokens, int64_t pos0, std::string& e) { return mixed_host.pl_run(0, T, tokens, pos0, e); };
+                fc.pl_commit = [&mixed_host](int n_keep, std::string& e) { return mixed_host.pl_commit(0, n_keep, e); };
+            }
             ver.set_front(std::move(fc));
             if (mixed_split_timing()) {
                 mixed_host.t_flag_d = mixed_flag_d;
@@ -13360,7 +13379,16 @@ int main(int argc, char** argv) {
         if (single_mixed_host && n_stages == 1) {
             // The only local stage consumes the front's rows and runs through the output head.
             ver.set_stage(front_lb, -1, mixed_hand_d, nullptr);
-            attach_front(nullptr, nullptr);
+            attach_front(nullptr, nullptr);  // the normal serial run/commit hooks remain available
+            if (mixed_decode_pipe) {
+                ver_b.set_stage(front_lb, -1, mixed_hand_b_d, nullptr);
+                ver_b.set_handoff_flags(mixed_flag_b_h, mixed_flag_b_d, nullptr, nullptr);
+                if (mixed_split_timing()) {
+                    mixed_host.t_pl_ver[1] = &ver_b;
+                    mixed_host.t_pl_flag_d[1] = mixed_flag_b_d;
+                    mixed_host.t_pl_mark[1] = mixed_split_pl_mark(mixed_flag_b_h);
+                }
+            }
         }
 #endif
         if (n_stages > 1) {
@@ -13480,6 +13508,15 @@ int main(int argc, char** argv) {
         // --pipeline-windows: the odd windows' verifiers and their hand-off (initialized before `ver`, which stays the
         // watchdog's verifier), and the drafter's own row buffer, which either parity's rows are copied into
         float* pl_mtp_R = nullptr;
+#if defined(STRATA_MIXED_SPLIT)
+        if (mixed_decode_pipe) {
+            if (!ver_b.init(wt, g, ss, vh, native_head.loaded() || prefill_head_alias_bound ? &native_head : nullptr,
+                            o.spec, err)) {
+                std::fprintf(stderr, "strata serve: mixed decode pipeline: the odd HIP verifier: %s\n", err.c_str());
+                return 1;
+            }
+        } else
+#endif
         if (pipe) {
             const size_t hb = (size_t) strata::kernels::kVerifyNarrowT *
                               (size_t) strata::core::Verifier::handoff_floats(g) * sizeof(float);
@@ -13588,7 +13625,11 @@ int main(int argc, char** argv) {
         if (!ver.init(wt, g, ss, vh, native_head.loaded() || prefill_head_alias_bound ? &native_head : nullptr,
                       batch_max_t(), err) ||
             (use_mtp && !prefill_head_alias_bound && !mtp.bind(last_st && !mtp_first ? last_st->wt : wt, last_st ? &last_st->head : &native_head,
+#if defined(STRATA_MIXED_SPLIT)
+                                  pipe && !mixed_decode_pipe ? pl_mtp_R : ver.final_R_all(), err))) {
+#else
                                   pipe ? pl_mtp_R : ver.final_R_all(), err))) {
+#endif
             std::fprintf(stderr, "strata serve: %s\n", err.c_str());
             return 1;
         }
@@ -13814,6 +13855,9 @@ int main(int argc, char** argv) {
                 stage_ver_p(st, 1).set_pcie_mode(o.pcie_mode == "dma" ? 0 : o.pcie_mode == "direct" ? 1 : 2);
             }
         }
+#if defined(STRATA_MIXED_SPLIT)
+        if (mixed_decode_pipe && pcie_balance()) ver_b.set_pcie_balance(&drive.d.pcie_model);
+#endif
         // the pool the verify windows call: with a layer split, the wrapper that routes each layer to its stage
         const strata::core::PoolMultiFn win_pool_fn = n_stages > 1 ? &drive_pool_split : &drive_pool_multi;
         const strata::core::PoolMultiFn invariant_win_pool_fn = n_stages > 1 ? &drive_pool_split_invariant : &drive_pool_multi_invariant;
@@ -13839,9 +13883,21 @@ int main(int argc, char** argv) {
             cudaStream_t side = nullptr;
             cudaEvent_t pre[2] = {nullptr, nullptr}, ev[2] = {nullptr, nullptr};
         };
+#if defined(STRATA_MIXED_SPLIT)
+        const int pl_nf = mixed_decode_pipe ? 1 : pipe ? n_stages - 1 : 0;
+#else
         const int pl_nf = pipe ? n_stages - 1 : 0;   // the front stages
+#endif
         std::vector<PlSnap> pl_snaps((size_t) pl_nf);
         bool pl_snap_ok = false, pl_snap_overlap = false;
+#if defined(STRATA_MIXED_SPLIT)
+        if (mixed_decode_pipe) {
+            pl_snap_ok = true;   // PlRun/PlUndo snapshot and restore in the front process
+            std::fprintf(stderr, "strata serve: mixed decode pipeline: front process 0-%lld, local stage %lld-%lld; "
+                                 "guesses run on the front only\n", (long long) front_lb - 1, (long long) front_lb,
+                         (long long) g.n_layers - 1);
+        } else
+#endif
         if (pipe && o.pipeline_windows >= 2) {
             pl_snap_ok = true;
             pl_snap_overlap = [] { const char* v = pipe_dbg_env("STRATA_PIPELINE_SNAP_OVERLAP"); return v == nullptr || std::atoi(v) != 0; }();
@@ -13873,6 +13929,9 @@ int main(int argc, char** argv) {
                 }
             }
         }
+#if defined(STRATA_MIXED_SPLIT)
+        if (!mixed_decode_pipe)
+#endif
         if (pipe)
             std::fprintf(stderr, "strata serve: --pipeline-windows %d: two verifiers per stage, %d stages overlap across "
                                  "windows%s\n", o.pipeline_windows, n_stages,
@@ -13881,8 +13940,22 @@ int main(int argc, char** argv) {
         // the verifiers by [stage][parity] - the first stage and the LAST (stage 1 of a two-stage split; the decode loop
         // reaches the middle stages through stage_ver_p) - their pool routing, and the drafter's events (in a pipelined
         // prompt read, a stage-1 window waits until the drafter has read the rows of the same parity's previous window)
+#if defined(STRATA_MIXED_SPLIT)
+        strata::core::Verifier* PV[2][2] = {{&ver, &ver_b},
+            {mixed_decode_pipe ? &ver : pipe ? &stages.back()->ver : nullptr,
+             mixed_decode_pipe ? &ver_b : pipe ? &stages.back()->ver_b : nullptr}};
+#else
         strata::core::Verifier* PV[2][2] = {{&ver, &ver_b}, {pipe ? &stages.back()->ver : nullptr, pipe ? &stages.back()->ver_b : nullptr}};
+#endif
         SplitDrive* PSD[2] = {&split_drive, &split_drive_b};
+#if defined(STRATA_MIXED_SPLIT)
+        auto pl_service_local = [&](strata::core::Verifier& v, std::string& e) {
+            drive.d.plan = v.plan_sink();
+            const int rc = v.service(win_pool_fn, win_pool_user, e);
+            drive.d.plan = ver.plan_sink();   // the serial verifier's plan again
+            return rc;
+        };
+#endif
         cudaEvent_t pl_mtp_ev[2] = {nullptr, nullptr};
         bool pl_mtp_live[2] = {false, false};
         bool pl_prepared = false;
@@ -13919,6 +13992,11 @@ int main(int argc, char** argv) {
                         strata::core::Verifier& v = stage_ver_p(st, par);
                         if (!v.in_flight()) continue;
                         any = true;
+#if defined(STRATA_MIXED_SPLIT)
+                        if (mixed_decode_pipe) {
+                            if (pl_service_local(v, e2) < 0) return;
+                        } else
+#endif
                         if (v.service(&drive_pool_split, PSD[par], e2) < 0) return;
                         if (v.done(e2)) v.pl_finish(nullptr, e2);
                         else if (!e2.empty()) return;
@@ -21267,6 +21345,21 @@ int main(int argc, char** argv) {
                                   std::chrono::duration<double, std::milli>(Clock::now() - pl_tr0).count(), ev, seq, x0, x1);
                     pl_trace += b;
                 };
+#if defined(STRATA_MIXED_SPLIT)
+                auto queue_remote = [&](PW& w) {
+                    if (!mixed_host.pl_run(w.seq & 1, w.T, w.tok, w.p, err, /*time_handoff=*/false)) return false;
+                    // PlRun acknowledges submission, not completion. The confirmed HIP window waits on this
+                    // parity's ready word in its graph; PlCommit/PlUndo settle the front worker before changing state.
+                    w.fr = 1;
+                    w.finished = true;
+                    tre("Q0", w.seq, w.T);   // remote front queued, no local front verifier or finish event
+                    return true;
+                };
+                auto commit_front = [&](int st, const PW& w, int keep) {
+                    return mixed_decode_pipe ? mixed_host.pl_commit(w.seq & 1, keep, err)
+                                             : VF(st, w).pl_commit_async(keep, err);
+                };
+#endif
                 auto pump0 = [&](PW& w) -> bool {   // w's front stage in flight
                     if (!w.fl) return true;
                     strata::core::Verifier& v = VF(w.fr, w);
@@ -21306,6 +21399,9 @@ int main(int argc, char** argv) {
                         B.prob[i - 1] = op[base + i];
                     }
                     B.p_on = pa * op[base];
+#if defined(STRATA_MIXED_SPLIT)
+                    if (!mixed_decode_pipe)   // in c3, the launch site also covers guesses from prompt lookup
+#endif
                     if (force_miss > 0 && ++pl_fm % force_miss == 0) B.tok[0] = B.tok[0] == 0 ? 1 : 0;
                     B.ready = true;
                     B.made = true;
@@ -21470,6 +21566,11 @@ int main(int argc, char** argv) {
                     if ((doomed && !pump0(D)) || !pump0(A) || !pump0(B)) return die(err);
                     if (A.s1 && !A.s1_done) {
                         strata::core::Verifier& v = V1(A);
+#if defined(STRATA_MIXED_SPLIT)
+                        if (mixed_decode_pipe) {
+                            if (pl_service_local(v, err) < 0) return die(err);
+                        } else
+#endif
                         if (v.service(&drive_pool_split, SDf(A), err) < 0) return die(err);
                         if (v.done(err)) {
                             if (!v.pl_finish(outp.data(), err)) return die(err);
@@ -21483,6 +21584,13 @@ int main(int argc, char** argv) {
                     if (doomed && !D.fl) {
                         for (int st = 0; st < pl_nf; ++st) {
                             if ((undo_w.com & (1u << st)) == 0) continue;
+#if defined(STRATA_MIXED_SPLIT)
+                            if (mixed_decode_pipe) {
+                                if (!mixed_host.pl_undo(undo_w.seq & 1, err) ||
+                                    (undo_keep > 0 && !commit_front(st, undo_w, undo_keep))) return die(err);
+                                continue;
+                            }
+#endif
                             PlSnap& sn = pl_snaps[(size_t) st];
                             {
                                 const strata::core::OnDevice on(sn.dev);
@@ -21574,6 +21682,9 @@ int main(int argc, char** argv) {
                                 // stage B now (its PLE rows from the tokens before it as they will be once A is
                                 // committed whole), so its launch behind A is only the graph launch (never while a
                                 // rollback is pending: B's verifier is the one the undo commit reads)
+#if defined(STRATA_MIXED_SPLIT)
+                                if (!mixed_decode_pipe)
+#endif
                                 if (B.ready && B.p_on >= theta && pl_prestage && !VF(0, B).in_flight() && !doomed) {
                                     int32_t prev[2] = {ss.ple_prev[0], ss.ple_prev[1]};
                                     for (int i = 0; i < A.T; ++i) { prev[0] = prev[1]; prev[1] = A.tok[i]; }
@@ -21593,10 +21704,18 @@ int main(int argc, char** argv) {
                     if (A.ready && !A.fl && A.fr < pl_nf && !doomed) {
                         const int st = A.fr;
                         if (st == 0 && A.p + A.T > o.max_context) { ending = true; continue; }
+#if defined(STRATA_MIXED_SPLIT)
+                        if (mixed_decode_pipe) {
+                            if (!queue_remote(A)) return die(err);
+                        } else {
+#endif
                         if (ajob && st == 0) a_gap(0);   // --adapt-async: stage 0 is idle until this launch
                         if (!snap_take(st, A.seq)) return die("the GDN snapshot failed");
                         if (!VF(st, A).pl_launch(A.T, A.tok, A.p, err)) return die(err);
                         A.fl = true;
+#if defined(STRATA_MIXED_SPLIT)
+                        }
+#endif
                         if (st == 0) A.launched = true;
                         tre("L0", A.seq, A.T, st);
                     }
@@ -21607,9 +21726,19 @@ int main(int argc, char** argv) {
                         const char* v = pipe_dbg_env("STRATA_PIPELINE_SPEC_DEPTH");
                         return v ? std::max(1, std::atoi(v)) : 1 << 20;
                     }();
+#if defined(STRATA_MIXED_SPLIT)
+                    // Start the confirmed HIP window before an early B can wait for the remote A's commit.
+                    if (!mixed_decode_pipe || A.s1)
+#endif
                     if (B.ready && !B.fl && B.fr < pl_nf && B.fr < pl_spec_depth && A.fr > B.fr && !doomed) {
                         const int st = B.fr;
                         if (st > 0 || (B.p_on >= theta && B.p + B.T <= o.max_context)) {
+#if defined(STRATA_MIXED_SPLIT)
+                            if (mixed_decode_pipe) {
+                                if (force_miss > 0 && ++pl_fm % force_miss == 0) B.tok[0] = B.tok[0] == 0 ? 1 : 0;
+                                if (!commit_front(st, A, A.T) || !queue_remote(B)) return die(err);
+                            } else {
+#endif
                             if (ajob && st == 0) a_gap(0);   // --adapt-async: stage 0 is idle until this launch
                             PlSnap& sn = pl_snaps[(size_t) st];
                             cudaStream_t cs = pl_stream[(size_t) st];
@@ -21627,7 +21756,13 @@ int main(int argc, char** argv) {
                             if (!VF(st, A).pl_commit_async(A.T, err) || !snap_take(st, B.seq) ||
                                 !VF(st, B).pl_launch(B.T, B.tok, B.p, err))
                                 return die(err.empty() ? std::string("the GDN snapshot failed") : err);
+#if defined(STRATA_MIXED_SPLIT)
+                            }
+#endif
                             A.com |= 1u << st;
+#if defined(STRATA_MIXED_SPLIT)
+                            if (!mixed_decode_pipe)
+#endif
                             B.fl = true;
                             if (st == 0) {
                                 B.launched = true;
@@ -21643,8 +21778,20 @@ int main(int argc, char** argv) {
                     // ---- the last stage: A, once every front stage is done
                     if (A.finished && !A.s1) {
                         if (chain_kind == 1 && !B.ready) ++pl_late;   // stage 0 idles until the chain has B
+#if defined(STRATA_MIXED_SPLIT)
+                        if (mixed_decode_pipe) {
+                            if (ajob) a_gap(0);   // the last stage is the host's only local stage
+                            if (mixed_split_timing()) {
+                                mixed_host.time_pl_wait(A.seq & 1);
+                                mixed_host.t_stage[0]->mark(V1(A).stream(), false);
+                            }
+                        } else
+#endif
                         if (ajob) a_gap(1);   // --adapt-async: stage 1 is idle until this launch
                         if (!V1(A).pl_launch(A.T, A.tok, A.p, err)) return die(err);
+#if defined(STRATA_MIXED_SPLIT)
+                        if (mixed_decode_pipe && mixed_split_timing()) mixed_host.t_stage[0]->mark(V1(A).stream(), true);
+#endif
                         A.s1 = true;
                         tre("L1", A.seq, A.T);
                     }
@@ -21670,6 +21817,9 @@ int main(int argc, char** argv) {
                     // A, with no replay (undo_keep 0); a stage B never reached never committed A.
                     if (stop_skip && stop_req.load() && A.seq > 0) {
                         bool deferred = V1(A).commit_deferred();
+#if defined(STRATA_MIXED_SPLIT)
+                        if (!mixed_decode_pipe)   // the front worker always defers pipelined commits
+#endif
                         for (int st = 0; deferred && st < pl_nf; ++st) deferred = VF(st, A).commit_deferred();
                         if (strata::core::serve_skip_stopped_window(true, true, false, false, deferred)) {
                             finish = "cancel";
@@ -21752,14 +21902,22 @@ int main(int argc, char** argv) {
                         // A accepted whole: its commit on the front stages B has not reached yet (B, now A, runs there
                         // after it)
                         for (int st = 0; st < pl_nf; ++st)
+#if defined(STRATA_MIXED_SPLIT)
+                            if ((A.com & (1u << st)) == 0 && !commit_front(st, A, A.T)) return die(err);
+#else
                             if ((A.com & (1u << st)) == 0 && !VF(st, A).pl_commit_async(A.T, err)) return die(err);
+#endif
                         A = B;
                         B = PW{};
                     } else {
                         // the front stages B never ran on take A's real commit now; those it did run on are undone
                         // (snapshot restored, the commit replayed) once it has stopped
                         for (int st = 0; st < pl_nf; ++st)
+#if defined(STRATA_MIXED_SPLIT)
+                            if ((A.com & (1u << st)) == 0 && !commit_front(st, A, a + 1)) return die(err);
+#else
                             if ((A.com & (1u << st)) == 0 && !VF(st, A).pl_commit_async(a + 1, err)) return die(err);
+#endif
                         if (B.launched) {   // a wrong guess (or the end): undo once it has stopped
                             doomed = true;
                             D = B;

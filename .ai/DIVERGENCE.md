@@ -58,8 +58,9 @@ What `generate.cpp` adds:
   start at `front_lb`, read the shared hand-off, and run through the output head. The existing first-stage run/commit
   hooks now also attach to this sole verifier. The link still carries the same cache operations. Decode uses the serial
   path and bounds lookup windows to the shared buffer when `--pipeline-windows` is off.
-- **One host GPU with pipelining (report 0100):** `generate.cpp` inserts an automatic local cut two layers after
-  `front_lb`. The later stage is a full `GpuStage` on the same device, not vanilla's `split_same`. It skips helper-device
+- **One host GPU with `--pipeline-windows 1` (layout from report 0100):** `generate.cpp` inserts an automatic local
+  cut two layers after `front_lb`. The report's decode measurements used that layout with `--pipeline-windows 2`;
+  that option now uses the front process directly in this layout (see below). The later stage is a full `GpuStage` on the same device, not vanilla's `split_same`. It skips helper-device
   preflight and sizes its expert cache from the remaining VRAM, reserving room for both stages' pending window
   buffers and any owned prompt buffers. The verifier attachment and vanilla window and cache logic are unchanged.
   The existing per-request serial fallback uses those same two stages. The RTX 4070 Ti SUPER + R9700 measured
@@ -70,8 +71,18 @@ What `generate.cpp` adds:
   experts are resident; explicit `STRATA_SPLIT_RING` still wins). The split's chunk ceiling rose from 1,024 to 8,192 on the
   tested R9700. The option restores prompt throughput, but did not retain the 0100 decode gain on the same suite.
   The default, multi-card paths and cache policies without this option are unchanged.
+- **One host GPU with `--pipeline-windows 2` (c3, report 0142):** `generate.cpp` keeps one local stage with the host's
+  entire layer range, session, expert cache and MTP drafter. The remote front is the decode loop's only speculative
+  stage. `PlRun` queues its window; the local verifier of the same parity waits on its existing ready word and runs
+  only once the window is confirmed. `PlCommit` and `PlUndo` own the front's commit and snapshot; no HIP snapshot or
+  verifier stands in for it. The loop retains its gate, verdict and serial fallback. Prefill and prompt-tail windows
+  use the existing one-host paths. `src/core/verify.cpp` refuses a timed-out hand-off in `pl_finish`, as serial already
+  does. The trace's `Q0` means remote submission, not GPU completion. `STRATA_PIPELINE_FORCE_MISS` is checked at c3's
+  launch site so it also forces lookup guesses. No link change. Explicit local splits and the multi-host-card path
+  still use 0077's attachment. All engine changes are guarded by `STRATA_MIXED_SPLIT`.
 - **Timing** (`STRATA_SPLIT_TIMING`, logging only): GPU events for the front stage's window, the link round trips, the
-  host's wait on the ready word and each local stage's window.
+  host's wait on the ready word and each local stage's window. With c3, the HIP wait and graph timings are recorded
+  only for confirmed windows.
 - **Front stage settings,** all vanilla options:
   - `--no-prefill-borrow` (no cache-slot loan outside the serve loop);
   - `--mmap-experts`, or the host's `--shared-expert-arena`;
