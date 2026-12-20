@@ -68,6 +68,11 @@ Turn holder: **Human User** (report 0140 in, 2026-12-20).
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Concept rewritten (2026-12-20):** `.ai/FASTER_1PLUS1.md` replaces `PIPELINE_1PLUS1.md`. The layer pipeline with
+  guessing is shelved for decode; the drafter on the 4070 is small (its value: about 1 GB for the R9700's experts);
+  the candidate for real parallelism is an expert split (both cards on every layer, as vanilla's `strata-split` on
+  one make). Next: B's cheap check, reading `strata-split`, a CUDA-HIP sync probe, `--split-engine on` on the two
+  R9700s.
 - **Report 0140 (as 0139 with `--mtp-max-t 2`):** wrong guesses 39-50% of speculative windows (0139: 68-73%), but
   1.6-1.8 tokens per window (2.1-2.3). Pipelined against serial: chat / agent -10.9 / -9.9% (15 workers), +1.6 /
   -2.6% (4 workers). Serial per token: MTP 4 about 10.1 / 10.7 ms, MTP 2 11.2 / 11.1 ms (chat / agent). Drafter 1.15
@@ -108,7 +113,7 @@ Turn holder: **Human User** (report 0140 in, 2026-12-20).
   sessions each):** the host kept 4,096 resident KV in all three; the ~450 MiB went to expert slots (5,947 against
   5,692). Front slots 7,680 / 8,192 / 8,489 (16 layers: all experts; 17: not all). pi effective: fl15 103.8, fl16
   102.6 (overlap), fl17 82.6 (-20%, apart); prompt 32K-128K fl17 +4 to +7%. Keep 15 (setup's value). CPU package
-  about 95 W throughout (16 threads at 100%); GPU+CPU about 4.3-4.5 J/token. Merged: `.ai/PIPELINE_1PLUS1.md` (concept:
+  about 95 W throughout (16 threads at 100%); GPU+CPU about 4.3-4.5 J/token. Merged: `.ai/PIPELINE_1PLUS1.md` (now `.ai/FASTER_1PLUS1.md`; concept:
   front stage as pipeline stage 0 with the drafter), the 16 GB reserve rule in the fair configs, the watchdog at 40% /
   10 s in `PROJECT.md`.
 - **Report 0133 (partial; the memory-pressure watchdog stopped the third `nv-fair` start, PSI full 35.65%; third round
