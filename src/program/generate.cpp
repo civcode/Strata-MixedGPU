@@ -16558,7 +16558,9 @@ int main(int argc, char** argv) {
             };
             fb.f_pl_commit = [&](int q, int n_keep, std::string& e) {
                 if (!front_pipe) { e = "a pipelined commit, but the front stage was started without --pipeline-windows"; return false; }
-                if (!runner.settle(e)) return false;   // the window ended without an error
+                // pl_launch already staged the tokens and recorded the graph's end. Queue the commit on
+                // that same stream; the runner only services and finishes the launched window. The
+                // next run, undo or session operation still joins it and checks its error.
                 if (!book.on_pl_commit(q, n_keep, e)) return false;
                 // the commit changes the state: after the window's snapshot copy
                 if (mixed_snap.taken[q] && cudaStreamWaitEvent(mixed_pl_stream, mixed_snap.ev[q], 0) != cudaSuccess) { e = "the GDN snapshot failed"; return false; }
@@ -21349,7 +21351,7 @@ int main(int argc, char** argv) {
                 auto queue_remote = [&](PW& w) {
                     if (!mixed_host.pl_run(w.seq & 1, w.T, w.tok, w.p, err, /*time_handoff=*/false)) return false;
                     // PlRun acknowledges submission, not completion. The confirmed HIP window waits on this
-                    // parity's ready word in its graph; PlCommit/PlUndo settle the front worker before changing state.
+                    // parity's ready word in its graph; PlCommit queues on the same stream, PlUndo joins the worker.
                     w.fr = 1;
                     w.finished = true;
                     tre("Q0", w.seq, w.T);   // remote front queued, no local front verifier or finish event
@@ -21727,8 +21729,11 @@ int main(int argc, char** argv) {
                         return v ? std::max(1, std::atoi(v)) : 1 << 20;
                     }();
 #if defined(STRATA_MIXED_SPLIT)
-                    // Start the confirmed HIP window before an early B can wait for the remote A's commit.
-                    if (!mixed_decode_pipe || A.s1)
+                    // PlRun needs the single front pool runner. Keep pumping HIP instead of blocking
+                    // the scheduler on B's PlRun while CUDA is still producing A's rows. PlRun
+                    // cleared this parity's word before acknowledging A; HIP does not clear it.
+                    if (!mixed_decode_pipe || (A.s1 &&
+                        *(volatile const uint32_t*)((A.seq & 1) ? mixed_flag_b_h : mixed_flag_h) == 1u))
 #endif
                     if (B.ready && !B.fl && B.fr < pl_nf && B.fr < pl_spec_depth && A.fr > B.fr && !doomed) {
                         const int st = B.fr;

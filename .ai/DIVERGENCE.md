@@ -80,6 +80,7 @@ What `generate.cpp` adds:
   does. The trace's `Q0` means remote submission, not GPU completion. `STRATA_PIPELINE_FORCE_MISS` is checked at c3's
   launch site so it also forces lookup guesses. No link change. Explicit local splits and the multi-host-card path
   still use 0077's attachment. All engine changes are guarded by `STRATA_MIXED_SPLIT`.
+- **Pipelined front commits** (report 0143): the front queues `pl_commit_async` behind the window and the snapshot event without joining the pool runner. The next run, undo or session operation still joins and checks it. In c3 the host keeps servicing HIP until the confirmed window raises its ready word before sending a speculative successor; otherwise the next `PlRun` would block on the same runner. No protocol or default change.
 - **Timing** (`STRATA_SPLIT_TIMING`, logging only): GPU events for the front stage's window, the link round trips, the
   host's wait on the ready word and each local stage's window. With c3, the HIP wait and graph timings are recorded
   only for confirmed windows.
