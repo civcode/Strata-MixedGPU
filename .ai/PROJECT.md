@@ -112,6 +112,11 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   Human User asks for one run per configuration, one run is enough. Never compare a traced run with an untraced one.
   **The MTP drafter in every benchmark** (`"drafting": "mtp"`; the Human User, 2026-12-17): check the drafter the
   engine reports.
+- **Development iterations use the quick bench** (`bench_set.py --tool quick`: fixed prompts, chat and agent decode),
+  with `STRATA_SPLIT_TIMING` where the question is where a window's time goes, and the system probe for per-card
+  utilisation and power. **Agent runs (pi sessions) only when the Human User asks for them explicitly**, once the
+  development has converged (the Human User, 2026-12-20). GPU power and utilisation show where a card idles; they are
+  not the target, since wasted or waiting work also draws power.
 
 ## Safety in every turn with GPU runs
 
