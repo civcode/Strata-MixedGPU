@@ -82,11 +82,14 @@ in a mixed split, "the first card" is the front stage.
 | 1 | **Drafter on the front stage, serial mode first.** The front process loads the draft layer and the subset head; the link carries the final hidden rows and the draft chain; the drafter's state is part of every session operation (reset, snapshot / restore of a checkpoint, park / unpark: today the front parks "without the draft layer"); the host no longer loads it. | 1 | the same tokens as today's serial 1+1 (greedy); not slower; the host's freed VRAM shows as more slots or KV |
 | 2 | **The 4070 as pipeline stage 0.** Vanilla's two-stage pipeline with stage 0 remote and stage 1 the host's one local stage: the guessed window runs only on the front; the host runs only confirmed windows; the undo restores the front's snapshot. The c2b two-layer stage is not used. | 1 | the serial loop's tokens (up to CPU rounding, as vanilla); with `STRATA_PIPELINE_FORCE_MISS=1` (every guess wrong) not slower than serial |
 | 3 | **Prompt path in the pipelined mode** = the serial mode's read-ahead with full chunks. | 1 | prompt tok/s at 4K-128K not below serial |
-| 4 | **Benchmark.** Quick bench and pi (15 min, three rounds), serial against pipelined, 1+1 at 16 and 32 GB, with `--sysprobe`; per phase. | 2 | parallel >= serial in every phase and prompt length; the effective gain |
+| 4 | **Benchmark.** Quick bench, serial against pipelined, 1+1 at 16 and 32 GB, with `--sysprobe` and the split timing. Agent runs (pi) only when the Human User asks for them, once steps 1-3 have converged. | 2 | parallel >= serial at every prompt length and in chat and agent decode; the gain |
 | 5 | Setup: `--pipeline-windows 2` and the drafter on the front for one AMD card, if step 4 shows it. | 1 | setup tests |
 
 Steps 1 to 3 each end in a build with the token checks and `check_off_is_vanilla.py`; step 0 can run before the code
 work starts and sets the targets.
+
+Every development iteration is measured with the quick bench (fixed prompts, minutes), the split timing and the
+system probe (`.ai/PROJECT.md`); agent runs come at the end, on the Human User's request.
 
 ## Open points for step 0 and step 1 (read in the source, confirm on the card)
 
