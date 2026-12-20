@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0135 open, 2026-12-20: short check, front-stage threads on separate logical CPUs).
+Turn holder: **Human User** (report 0135 in, 2026-12-20).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,12 @@ Turn holder: **Coding Agent** (handoff 0135 open, 2026-12-20: short check, front
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0135 (short check, one quick run and one 10-minute pi session each):** confirmed that in serial 1+1 both
+  processes put their main thread on CPU 0 and their pool on CPUs 1-15. With the front stage on the SMT siblings
+  (`--front-arg --host-core sibling`, `--front-arg --pool-cores 17-31`): fl17 pi effective 100.4 against 82.6
+  (+21.5%, above 0134's range), fl15 105.8 against 103.8 (+1.9%, just above). One session each: a strong lead for
+  fl17, not a benchmark. The 0093 placement fix covers only the pipelined mode's main thread. Development iterations
+  now use the quick bench; agent runs only on the Human User's request (`PROJECT.md`, merged).
 - **Report 0134 (1+1 at 16 GB, host reserve 16550 = the 4070's 300 MiB rule, 15 / 16 / 17 front layers, three pi
   sessions each):** the host kept 4,096 resident KV in all three; the ~450 MiB went to expert slots (5,947 against
   5,692). Front slots 7,680 / 8,192 / 8,489 (16 layers: all experts; 17: not all). pi effective: fl15 103.8, fl16
