@@ -4978,8 +4978,8 @@ int main(int argc, char** argv) {
         }
         wa.push_back("--front-stage");
         wa.push_back(std::to_string(o.front_layers));
-        // The front stage's threads off the host's logical CPUs (front_placement.hpp): its main thread (pipelined: the
-        // other end of the CPU, report 0093; serial: the first core's SMT sibling, report 0135) and its CPU expert pool
+        // The front stage's threads off the host's logical CPUs (front_placement.hpp): its main thread (the first core's
+        // SMT sibling, reports 0135 and 0138) and its CPU expert pool
         // (the SMT siblings of the host's pool cores, report 0135).  An explicit --front-arg --host-core / --pool-cores
         // remains authoritative.
         std::string hc = o.host_core;

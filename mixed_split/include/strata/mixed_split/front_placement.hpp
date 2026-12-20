@@ -21,20 +21,16 @@ inline bool front_arg_given(const std::vector<std::string>& front_args, const ch
     return false;
 }
 
-// The front stage's main thread.  Pipelined (report 0093): the other end of the CPU from the host's.  Serial (report
-// 0135): the SMT sibling of the host's first core.  A host that is itself on that sibling keeps today's layout.
+// The front stage's main thread: the SMT sibling of the host's first core, in both modes (reports 0135, 0138).  Report
+// 0093's pipelined rule (the other end of the CPU) dates from before the pool moved too: with the front pool on the
+// siblings it put the main thread on the host's last pool core and beside the front's own last worker (report 0138).
+// A host that is itself on that sibling: pipelined keeps 0093's rule, serial today's layout.
 inline std::string front_host_core(int windows, const std::string& host_core, const std::vector<std::string>& front_args) {
     if (front_arg_given(front_args, "--host-core")) return {};
-    if (windows > 0) return host_core == "last" ? "first" : "last";
-    return host_core == "sibling" ? std::string() : std::string("sibling");
+    if (host_core == "sibling") return windows > 0 ? std::string("last") : std::string();
+    return "sibling";
 }
 
-// Kept for the pipelined callers and tests of report 0093.
-inline std::string front_pipeline_host_core(int windows, const std::string& host_core,
-                                            const std::vector<std::string>& front_args) {
-    if (windows <= 0) return {};
-    return front_host_core(windows, host_core, front_args);
-}
 
 // The logical CPUs of a sysfs list ("0,16" or "0-1" or "3,19-20").  Empty if it cannot be read.
 inline std::vector<int> parse_cpu_list(const std::string& text) {

@@ -55,21 +55,19 @@ bool make_region(SharedRegion& r) {
 }
 
 void test_front_placement() {
-    CHECK(front_pipeline_host_core(0, "", {}).empty());
-    CHECK(front_pipeline_host_core(-1, "first", {}).empty());
-    CHECK(front_pipeline_host_core(2, "", {}) == "last");
-    CHECK(front_pipeline_host_core(1, "first", {}) == "last");
-    CHECK(front_pipeline_host_core(2, "last", {}) == "first");
-    CHECK(front_pipeline_host_core(2, "sibling", {}) == "last");
-    CHECK(front_pipeline_host_core(2, "first", {"--host-core", "sibling"}).empty());
-    CHECK(front_pipeline_host_core(2, "first", {"--pool-workers", "4"}) == "last");
+    // pipelined (report 0138): the sibling too; a host on the sibling keeps report 0093's rule
+    CHECK(front_host_core(2, "", {}) == "sibling");
+    CHECK(front_host_core(1, "first", {}) == "sibling");
+    CHECK(front_host_core(2, "last", {}) == "sibling");
+    CHECK(front_host_core(2, "sibling", {}) == "last");
+    CHECK(front_host_core(2, "first", {"--host-core", "sibling"}).empty());
+    CHECK(front_host_core(2, "first", {"--pool-workers", "4"}) == "sibling");
     // serial (report 0135): the first core's sibling, unless the host is there or the front stage is placed
     CHECK(front_host_core(0, "", {}) == "sibling");
     CHECK(front_host_core(-1, "first", {}) == "sibling");
     CHECK(front_host_core(0, "last", {}) == "sibling");
     CHECK(front_host_core(0, "sibling", {}).empty());
     CHECK(front_host_core(0, "", {"--host-core", "first"}).empty());
-    CHECK(front_host_core(2, "", {}) == "last");
     // the pool on the host pool cores' SMT siblings, from a sysfs copy
     char tmpl[] = "/tmp/front_placement_XXXXXX";
     const std::string root = ::mkdtemp(tmpl);

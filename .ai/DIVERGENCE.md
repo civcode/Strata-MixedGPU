@@ -156,7 +156,9 @@ pipelined decode fell to 26 tok/s (report 0093: 108.7 / 102.7 tok/s after, short
 Without explicit front-stage options, the host now starts the front stage with (`mixed_split/front_placement.hpp`,
 `generate.cpp` at the worker launch, inside `STRATA_MIXED_SPLIT`):
 - `--host-core sibling` in serial mode (the first core's SMT sibling; the host's main thread is on the first core).
-  Pipelined mode keeps the 0093 rule. A host that is itself on `sibling` keeps today's layout.
+  Since report 0138 in pipelined mode too (0093's "other end of the CPU" put the front stage's main thread on the host's
+  last pool core once the front pool had moved to the siblings). A host that is itself on `sibling` keeps 0093's rule
+  (pipelined) or today's layout (serial).
 - `--pool-cores <the SMT siblings of the host's pool cores>`, in both modes. None if a core has no free sibling (SMT
   off) or the host's pool cores are unknown.
 `--front-arg --host-core` / `--front-arg --pool-cores` override each. Before, in serial 1+1 both processes put their
