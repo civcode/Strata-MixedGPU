@@ -40,6 +40,8 @@ model on the 4070, less on the host) make 1+1 at 16 GB faster on prompts and on 
    `fl15-1 fl16-1 fl17-1 fl15-2 ...`. Check after the first round that every run's `phases.jsonl` has writing-phase
    polls. A session that ends early is a result, not a reason to retry.
 5. `phase_probe.py report` over the pi runs and `system_probe.py report` over every run with a probe file.
+6. When the benchmarks are finished, delete every `pi-agent` folder under `out/handoff-0134/` (`.ai/PROJECT.md`, pi
+   benchmarks; added on the Human User's word, 2026-12-20).
 
 ## Hardware Test Budget
 240 minutes.

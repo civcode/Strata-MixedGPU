@@ -92,7 +92,7 @@ An explicit instruction of the Human User in the agent's session overrides this 
 | Location | Holds | Agents |
 | --- | --- | --- |
 | The repository | code (harnesses and analysis scripts included), handoffs, reports, `.ai/DATA.md`, short summaries and configs a report refers to; no home paths, host name, boot IDs or other system details | per turn ownership |
-| `out/` in the working directory (git-ignored) | run outputs: results, logs, traces, kernel log excerpts, crash evidence, copies of the Human User's files; `out/handoff-NNNN/` per turn, `out/shared/` for reused inputs | delete nothing |
+| `out/` in the working directory (git-ignored) | run outputs: results, logs, traces, kernel log excerpts, crash evidence, copies of the Human User's files; `out/handoff-NNNN/` per turn, `out/shared/` for reused inputs | delete nothing, except the `pi-agent` folders (below) |
 | Large inputs: `~/models/` and `~/workspace/Strata-data/` (packs, MTP drafter) | model files and Strata's data | used in place; agents do not change or delete files there |
 | `~/workspace/strata-local-archive/` | the local archive up to 2026-12-17 (older recordings, incident evidence) | agents do not change or delete files there |
 
@@ -124,5 +124,9 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
 - **GPU jobs** start through the tools in `mixed_split/tools/`; benchmarks of run configs through `bench_set.py`, which
   writes `HSA_ENABLE_SDMA=0` and the MTP into each config copy and runs the after-run check. Jobs that may outlast an
   agent's command timeout are started detached through `bench_set.py` or `park_rounds.py`.
+- **pi benchmarks:** each run's `pi-agent` folder is a working copy of pi's agent folder, with pi's npm modules (about
+  1 GB) and a copy of `auth.json`. When a turn's benchmarks are finished, delete every `pi-agent` folder under
+  `out/handoff-NNNN/` (`find out/handoff-NNNN -type d -name pi-agent -prune -exec rm -rf {} +`); the results next to
+  them stay.
 - **Never SIGKILL a GPU process.** Stop it with `stop_cooperatively` (SIGINT, then SIGTERM). If it survives both, start
   nothing more and report it.
