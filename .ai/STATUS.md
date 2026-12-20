@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0142 open, 2026-12-20: M2, the 4070 as pipeline stage 0).
+Turn holder: **Coding Agent** (handoff 0143 open, 2026-12-20: c3, the commit wait and a three-start measurement).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,14 @@ Turn holder: **Coding Agent** (handoff 0142 open, 2026-12-20: M2, the 4070 as pi
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0142 (M2, partial; branch `feat/pipelined-1plus1`, `9dfb39579`, not merged):** c2a stopped at startup
+  (dense loader, a compulsory-miss cache for the empty stage); **c3 built**: the pipelined loop sends stage 0 straight
+  to the front worker, one HIP stage with two verifiers, prompt chunks stay 16,384. Trace: all guessed windows on the
+  4070, none on the R9700 before its verdict. Tokens: within tolerance against the same layout forced serial; against
+  `--pipeline-windows 0` some agent turns 1.2-1.8 nat apart (different HIP slot counts, 5,947 against 5,856). Traced
+  per token 9.8 ms against 11.0 serial (22.3 ms / 2.28 against 24.1 / 2.19); one untraced start no gain. Forced
+  misses: agent decode -8.5% (three untraced starts each). Costs seen: the commit link call 0.78-0.97 ms (serial 0.09),
+  the HIP graph 15.7-16.3 ms (serial 14.65; the MTP chain shares the card).
 - **Report 0141:** 1,000 MiB more host room in 1+1 at 16 GB: +559 expert slots (6,506), decode unchanged (two starts
   each). `strata-split` built for 2x R9700 but its rule refuses this model (experts IQ2_XS / IQ2_XXS, unreadable for
   it; too big for two cards). **Architecture chosen (the Human User):** `.ai/FASTER_1PLUS1.md`, the 4070 as pipeline
