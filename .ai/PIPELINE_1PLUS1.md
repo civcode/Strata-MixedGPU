@@ -70,6 +70,18 @@ left. A 16th front layer and the drafter do not fit together; this concept takes
 - So the gain scales with the share of right guesses and lies between about 0 (no right guess) and the 4070's part
   plus the drafter (about 5 ms of 17, if every guess is right). Plus whatever the freed VRAM on the R9700 brings.
 
+## Measured (reports 0138, 0139: one traced quick run each, `--think`)
+
+- Serial 1+1 window: front 4.1-4.4 ms, R9700 14.2-14.9 ms, drafter 2.5-2.7 ms (on the R9700), commit 0.1 ms, rest
+  1.4-2.3 ms; 22.8-23.4 ms in all; 2.2-2.3 tokens per window.
+- Report 0100's pipelined layout: 68-73% of the speculative windows were wrong (vanilla guesses the whole window
+  accepted; with `mtp_max 4` that holds in about 3 of 10 windows). Decode -11 to -13% against serial (15 workers),
+  prompts at 16K / 32K -40 / -52% (768-token chunks).
+- So the estimate above (every guess right) is far off: with about 30% right guesses a cheap-miss pipeline saves
+  roughly 0.3 x the 4070's part per window, a few percent. The guess rate is the first lever (shorter drafts in
+  pipelined mode, vanilla's launch threshold `STRATA_PIPELINE_THETA`); the drafter on the 4070 and the prompt chunks
+  keep their value on their own.
+
 ## What we have to do
 
 Every engine change inside `#if defined(STRATA_MIXED_SPLIT)`; vanilla's pipeline loop, verifier and drafter reused

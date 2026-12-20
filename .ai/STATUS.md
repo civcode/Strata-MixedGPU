@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0139 open, 2026-12-20: step 0 again, with --think).
+Turn holder: **Human User** (report 0139 in, 2026-12-20).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,12 @@ Turn holder: **Coding Agent** (handoff 0139 open, 2026-12-20: step 0 again, with
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0139 (step 0 with `--think`, one traced quick run each, 0100's pipelined layout):** the pipeline decoded;
+  68-73% of the speculative windows were wrong guesses (vanilla's guess: the whole window accepted; with `mtp_max 4`
+  and about 2.2 tokens per window that rarely holds). Pipelined against serial: chat / agent decode -12.6 / -11.2%
+  (15 workers), -4.4 / -19.5% (4 workers); 16K / 32K prompts -40 / -52% (768-token chunks). Serial window 22.8-23.4
+  ms (front 4.1-4.4, R9700 14.2-14.9, drafter 2.5-2.7). The concept's upper bound (+35%, every guess right) is far
+  off; at about 30% right guesses the 1+1 pipeline's decode gain is small even with cheap wrong guesses.
 - **Report 0138 (step 0, quick bench, traced; incomplete):** the pipelined runs decoded serially: the quick suite
   runs with thinking off, and the model card's instruct sampling (`presence_penalty 1.5`, `serve/server.py`
   MODEL_CARD_SAMPLING) makes vanilla decode serially. So every quick-bench decode number of a pipelined config so far
