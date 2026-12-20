@@ -3,15 +3,19 @@
 
 Resolves every `#if defined(STRATA_MIXED_SPLIT)` block as false in each file this branch changes outside `mixed_split/`
 and compares the result with the same file at the vanilla reference (default: the commit 'Carried divergence: HIP pinned snapshot readback ...', vanilla
-0.2.15 plus the one carried divergence of .ai/HARDENING.md; pass c775728 for plain vanilla 0.2.15).  Only the
+0.2.15 plus the one carried divergence of .ai/HARDENING.md, with this branch's upstream backports applied on top: every
+later commit made with `git cherry-pick -x`, whose message says "cherry picked from commit"; pass c775728 for plain
+vanilla 0.2.15, with nothing applied).  Only the
 form `#if defined(STRATA_MIXED_SPLIT)` with an optional `#else` is handled; anything else is refused.  Needs no GPU
 and no build.
 
   python3 mixed_split/tools/check_off_is_vanilla.py [REF]
 """
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -79,8 +83,47 @@ def default_ref():
     return out
 
 
+def backports(ref):
+    """This branch's upstream backports since REF, oldest first (.ai/DIVERGENCE.md: cherry-picked with -x)."""
+    out = subprocess.run(['git', '-C', str(REPO), 'log', '--reverse', '--format=%H', '--grep',
+                          'cherry picked from commit', f'{ref}..HEAD'], text=True, capture_output=True, check=True)
+    return out.stdout.split()
+
+
+def reference_tree(ref, picks):
+    """A temporary worktree at REF with PICKS applied (no commit is made), or None if there are none."""
+    if not picks:
+        return None
+    tmp = Path(tempfile.mkdtemp(prefix='vanilla-ref-'))
+    tree = tmp / 'tree'
+    subprocess.run(['git', '-C', str(REPO), 'worktree', 'add', '--detach', '--quiet', str(tree), ref], check=True)
+    for h in picks:
+        r = subprocess.run(['git', '-C', str(tree), 'cherry-pick', '--no-commit', h], text=True, capture_output=True)
+        if r.returncode != 0:
+            drop_tree(tree)
+            raise SystemExit(f'the backport {h[:9]} does not apply to the reference {ref[:9]}: {r.stderr.strip()}')
+    return tree
+
+
+def drop_tree(tree):
+    if tree is not None:
+        subprocess.run(['git', '-C', str(REPO), 'worktree', 'remove', '--force', str(tree)], capture_output=True)
+        shutil.rmtree(tree.parent, ignore_errors=True)
+
+
 def main():
     ref = sys.argv[1] if len(sys.argv) > 1 else default_ref()
+    picks = backports(ref) if len(sys.argv) == 1 else []
+    tree = reference_tree(ref, picks)
+    try:
+        return compare(ref, tree, picks)
+    finally:
+        drop_tree(tree)
+
+
+def compare(ref, tree, picks):
+    if picks:
+        print(f'reference: {ref[:9]} with {len(picks)} backport(s): ' + ', '.join(h[:9] for h in picks))
     names = subprocess.run(['git', '-C', str(REPO), 'diff', '--name-only', ref, '--', 'src', 'include'],
                            text=True, capture_output=True, check=True).stdout.split()
     bad = 0
@@ -90,7 +133,11 @@ def main():
             print(f'removed from vanilla: {name}')
             bad += 1
             continue
-        vanilla = subprocess.run(['git', '-C', str(REPO), 'show', f'{ref}:{name}'], text=True, capture_output=True)
+        if tree is not None:
+            f = tree / name
+            vanilla = subprocess.CompletedProcess([], 0 if f.is_file() else 1, f.read_text() if f.is_file() else '', '')
+        else:
+            vanilla = subprocess.run(['git', '-C', str(REPO), 'show', f'{ref}:{name}'], text=True, capture_output=True)
         if vanilla.returncode != 0:
             print(f'not in vanilla (a new file outside mixed_split/): {name}')
             bad += 1

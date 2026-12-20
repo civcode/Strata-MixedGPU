@@ -591,9 +591,9 @@ std::string released_note(bool drained) {
     return drained ? "; its GPU waits were released and the GPU finished (#267)"
                    : "; its GPU waits were released but the GPU did not finish within 5 s (#267)";
 }
+#if defined(STRATA_MIXED_SPLIT)
 // #267: how long the host waits for a window's next layer, or for its graph to finish, before it declares the window
 // dead and releases its GPU waits (vanilla: 20 s).
-#if defined(STRATA_MIXED_SPLIT)
 // MIXED SPLIT (report 0129): the AMD driver can pause a process's GPU for 17-34 s while Linux moves memory it maps, and
 // such a pause ended two agent sessions with "the window never finished".  STRATA_WINDOW_WAIT_MS sets the limit
 // (milliseconds, at least 1000); unset: 20 s, as vanilla.
@@ -602,8 +602,6 @@ const double g_window_limit_ms = [] {
     const long long v = e != nullptr ? std::atoll(e) : 0;
     return v >= 1000 ? (double) v : 20000.0;
 }();
-#else
-constexpr double g_window_limit_ms = 20000.0;
 #endif
 // #267 test hook: STRATA_TEST_VERIFY_STALL=N withholds the last layer's flag in the N-th window (1-based), so the
 // GPU spins on a flag nobody raises - the bounded window wait and the release are then what ends it.  Unset: never.
@@ -3187,7 +3185,11 @@ bool Verifier::adapt_gate_wait(int32_t layer, std::string& err) {
         }
         strata_cpu_pause();
         if ((++spins & 1023u) != 0) continue;
+#if defined(STRATA_MIXED_SPLIT)
         if (Clock::now() - t0 > std::chrono::duration<double, std::milli>(g_window_limit_ms)) {
+#else
+        if (Clock::now() - t0 > std::chrono::seconds(20)) {
+#endif
             // the release drains the window's own streams, never the tier's copy stream: say so, and hand out the
             // gate's words and this window's GPU breadcrumbs (STRATA_VERIFY_TRACE) - the last landed layer is the
             // exact place the stream stopped, which the released window's error line alone never told (#2188's class)
@@ -5333,7 +5335,11 @@ int Verifier::service(PoolMultiFn pool, void* user, std::string& err) {
     // on it (0.1.41, Windows, an RTX 3060 + RTX 5070 Ti split).  The same answer as the loop below gives.
     if (!ar_on() && *(volatile uint32_t*) h_seq_ < (uint32_t) (fl_k_ + 1)) {
         const double now = now_ms();
+#if defined(STRATA_MIXED_SPLIT)
         if (now - fl_flush_ms_ <= 2.0 && now - fl_since_ms_ <= g_window_limit_ms) return 0;
+#else
+        if (now - fl_flush_ms_ <= 2.0 && now - fl_since_ms_ <= 20000.0) return 0;
+#endif
     }
     const OnDevice on_device(device_);
     const ModelGeometry& g = *g_;
@@ -5375,7 +5381,11 @@ int Verifier::service(PoolMultiFn pool, void* user, std::string& err) {
                 }
                 (void) cudaStreamQuery(cs_);
             }
+#if defined(STRATA_MIXED_SPLIT)
             if (now - fl_since_ms_ > g_window_limit_ms) {   // #267: no spin kernel may outlive the engine
+#else
+            if (now - fl_since_ms_ > 20000.0) {   // #267: no spin kernel may outlive the engine
+#endif
                 trace_ev("TIMEOUT", fl_k_, l, 0);
                 err = "verify: timed out at layer " + std::to_string(l) + released_note(release_gpu_waits(5000));
                 return -1;
@@ -5423,7 +5433,11 @@ bool Verifier::done(std::string& err) {
     if (q == cudaErrorNotReady) {
         const double now = now_ms();
         if (now - fl_flush_ms_ > 2.0) { fl_flush_ms_ = now; (void) cudaStreamQuery(cs_); }
+#if defined(STRATA_MIXED_SPLIT)
         if (now - fl_since_ms_ > g_window_limit_ms) {   // every layer served, and the graph still runs: #267 as above
+#else
+        if (now - fl_since_ms_ > 20000.0) {   // every layer served, and the graph still runs: #267 as above
+#endif
             err = "verify: the window never finished" + released_note(release_gpu_waits(5000));
         }
         return false;

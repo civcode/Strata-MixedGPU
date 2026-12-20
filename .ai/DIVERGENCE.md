@@ -218,7 +218,8 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
   finished after 20 s is declared dead and its GPU waits released) is a constant `g_window_limit_ms`; inside
   `STRATA_MIXED_SPLIT` the environment variable `STRATA_WINDOW_WAIT_MS` sets it (at least 1000 ms; unset: 20 s, as
   vanilla). Report 0129: driver pauses of 17.6 and 34.2 s ended two 1+2 agent sessions with "the window never
-  finished". The four vanilla `20000.0` / `seconds(20)` uses read the constant; builds without the option are unchanged.
+  finished". Each of the four vanilla `20000.0` / `seconds(20)` uses has a guarded `#else` with vanilla's own line, so a build
+  without the option is vanilla's text (`check_off_is_vanilla.py`, 2026-12-20).
 
 - Upstream backports (2026-12-19, vanilla code, not guarded; all in vanilla 0.2.16+): `be8f4d1f3` (#5848),
   `4df219b15` (#5847), `b683a5f03` (#6011), cherry-picked with `-x` as `e186c3ef8`, `1ab8a8ba2`, `ac7a03d5a`: checkpoint
