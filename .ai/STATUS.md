@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0133 open, 2026-12-19: fair 4070 against 1+1 at 16 GB, maxperf lookup 0/8/12, prompt bench, power).
+Turn holder: **Human User** (report 0133 in, partial, 2026-12-20).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,15 @@ Turn holder: **Coding Agent** (handoff 0133 open, 2026-12-19: fair 4070 against 
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0133 (partial; the memory-pressure watchdog stopped the third `nv-fair` start, PSI full 35.65%; third round
+  and the 16 / 17 front-layer runs not run):** prompt bench, 1+1 at 16 GB against the 4070 alone with identical
+  speculation: +139% at 4K, +21% at 16K, +44 to +45% at 32K-128K (ranges apart); chat / agent decode -4.6 / -7.1%
+  (overlap). pi (two sessions each, one 1+1 session ended after 31 s): 1+1-16GB about -12% against `nv-fair`
+  (112.4 effective); its resident KV falls to 4,096 against 32,768. maxperf lookup: lt0 140.7, lt8 137.2 (-2.5%),
+  lt12 138.1 (-1.8%; the host clamps 12 to 8 on a layer split): no gain, keep maxperf without it. Energy (whole run,
+  GPUs only): `nv-fair` 2.2 J/token, 1+1-16GB 3.6, maxperf 4.3-4.4. The second R9700 runs hotter (junction 87-91 C
+  average, peaks 104-105, fan to 80%) and draws more power than the first; busy clock 1-2% lower on average, one dip to
+  641 MHz. `system_probe.py report` found no generated tokens in this run's phase history (to fix); no CPU RAPL.
 - **Report 0132 (log analysis, 0128-0131 plus the Human User's own logs, 14,584 restores, 50 non-finite events):**
   the daily maxperf event found (November 0093 build, checkpoint restore of 106,783, bad at 107,233); the same replay
   failed at the same position in two runs and finished in 14. 46 of the 50 events came from November builds, most of
