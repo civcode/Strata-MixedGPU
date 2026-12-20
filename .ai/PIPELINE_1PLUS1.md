@@ -81,6 +81,12 @@ left. A 16th front layer and the drafter do not fit together; this concept takes
   roughly 0.3 x the 4070's part per window, a few percent. The guess rate is the first lever (shorter drafts in
   pipelined mode, vanilla's launch threshold `STRATA_PIPELINE_THETA`); the drafter on the 4070 and the prompt chunks
   keep their value on their own.
+- Report 0140, `--mtp-max-t 2`: wrong guesses 39-50%, but fewer tokens per window (1.6-1.8); 0100's pipeline still
+  -10% against serial with 15 workers, about even with 4. In serial, MTP 2 costs about 4-10% per token against MTP 4.
+  A cheap-miss pipeline at about 50% right guesses saves about half of the 4070's ~4 ms per window, while the shorter
+  draft gives up about as much: the decode case for steps 2-3 is weak. In serial mode the drafter stays on the
+  critical path wherever it runs; on the 4070 it would gain its speed difference and give the R9700 about 1 GB for
+  experts (the R9700's layers take 12.4-14.9 ms against about 10 ms fully resident: misses are its largest cost).
 
 ## What we have to do
 

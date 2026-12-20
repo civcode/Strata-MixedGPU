@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0140 open, 2026-12-20: pipeline guess rate with --mtp-max-t 2).
+Turn holder: **Human User** (report 0140 in, 2026-12-20).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,11 @@ Turn holder: **Coding Agent** (handoff 0140 open, 2026-12-20: pipeline guess rat
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0140 (as 0139 with `--mtp-max-t 2`):** wrong guesses 39-50% of speculative windows (0139: 68-73%), but
+  1.6-1.8 tokens per window (2.1-2.3). Pipelined against serial: chat / agent -10.9 / -9.9% (15 workers), +1.6 /
+  -2.6% (4 workers). Serial per token: MTP 4 about 10.1 / 10.7 ms, MTP 2 11.2 / 11.1 ms (chat / agent). Drafter 1.15
+  ms (MTP 4: 2.5-2.8). The R9700's 33 layers take 12.4-14.9 ms against about 10 ms fully resident (report 0075):
+  the CPU misses are the largest single cost of the 16 GB host.
 - **Report 0139 (step 0 with `--think`, one traced quick run each, 0100's pipelined layout):** the pipeline decoded;
   68-73% of the speculative windows were wrong guesses (vanilla's guess: the whole window accepted; with `mtp_max 4`
   and about 2.2 tokens per window that rarely holds). Pipelined against serial: chat / agent decode -12.6 / -11.2%
