@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0137 open, 2026-12-20: CPU dependence, full pool against 4 workers).
+Turn holder: **Human User** (report 0137 in, 2026-12-20).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,11 @@ Turn holder: **Coding Agent** (handoff 0137 open, 2026-12-20: CPU dependence, fu
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0137 (one quick run each, 15 against 4 CPU pool workers):** 4070 alone chat / agent decode 72.4 / 97.2
+  -> 56.5 / 90.7 (-22.0% / -6.7%); 1+1 at 16 GB 85.9 / 93.0 -> 85.1 / 89.3 (-0.9% / -4.0%); prompts unchanged in both
+  (GPU work). The 4070 alone depends more on the CPU (quick-suite hit rate 74% against 89%). `--pool-workers` reaches
+  the front stage too (host options are passed on). Build of `verify.cpp`'s guarded window limit fine;
+  `check_off_is_vanilla.py` 11 of 11.
 - **Report 0136 (build of `f676d1edf`, one quick run each):** the default placement works: the front stage's main
   thread on CPU 16 and its pool on 17-31, the host on 0 and 1-15, without options. Quick bench matches 0135's hand
   placement (fl17 chat / agent decode 81.8 / 91.3 against 0134's 70.1 / 82.3). `check_off_is_vanilla.py` failed on six
