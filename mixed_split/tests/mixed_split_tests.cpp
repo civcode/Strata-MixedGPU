@@ -955,8 +955,93 @@ void test_prefill_ahead() {
     if (backend.calls != want) for (const std::string& c : backend.calls) std::fprintf(stderr, "  call: %s\n", c.c_str());
 }
 
+// The drafter on the front stage (handoff 0144): its calls beside a prompt chunk in flight, the draft's reply, the
+// chain's outputs in the shared slot, the status before the hello, the floor after session operations.
+void test_drafter_link() {
+    Pair s;
+    test::BookBackend backend;
+    int rc = -1;
+    std::string serr;
+    std::thread worker([&] { rc = serve_front(s.worker, backend, serr); });
+    SharedRegion region;   // the engine's eight slots: ..., the drafter's rows (6) and the chain's outputs (7)
+    std::string err;
+    CHECK(SharedRegion::create({8 * sizeof(float) * 16, 64, 4096, 8 * sizeof(float) * 16, 64, 4096, 4096, sizeof(DraftChainSlot)},
+                               region, err));
+    RemoteFrontStage front(s.host, 5000);
+    CHECK(front.hello(test_identity(), region, err));
+    const int32_t c0[3] = {1, 2, 3}, c1[2] = {4, 5}, nx[3] = {2, 3, 4};
+    CHECK(front.prefill_start(c0, 3, 0, 0, err));
+    CHECK(front.prefill_wait(0, err));
+    CHECK(front.prefill_start(c1, 2, 3, 1, err));          // chunk 1 ahead, while chunk 0's final rows go to the drafter
+    CHECK(front.mtp_prefill(1, 3, 0, 5, nx, err));         // ... from buffer 0: the chunk in flight stays
+    CHECK(front.prefill_wait(1, err));
+    CHECK(!front.mtp_prefill(3, 3, 0, 5, nx, err));        // no such source (refused on the host)
+    CHECK(!front.mtp_prefill(0, kDraftRows + 1, 0, 5, nx, err));
+    DraftCall d;
+    d.T = 3;
+    d.p = 5;
+    d.a = 1;
+    d.tokens = {7, 8, 9};
+    d.max_drafts = 3;
+    DraftOut out;
+    CHECK(front.mtp_draft(d, out, err));
+    CHECK(out.n_drafts == 2 && out.drafts == std::vector<int32_t>({107, 108}) && out.probs.size() == 2 && out.probs[1] == 0.5f);
+    d.a = 3;                                               // past the window (refused on the host)
+    CHECK(!front.mtp_draft(d, out, err));
+    DraftCall c;
+    c.T = 2;
+    c.p = 7;
+    c.a = 1;
+    c.tokens = {10, 11};
+    c.force = {40};
+    c.n_out = 3;
+    c.n_early = 3;
+    c.seq = 9;
+    CHECK(front.mtp_chain(c, err));
+    const auto* slot = static_cast<const DraftChainSlot*>(region.slot(7));
+    int32_t tok[kDraftMaxOut] = {};
+    float prob[kDraftMaxOut] = {};
+    int landed = 0;
+    bool done = false;
+    CHECK(chain_read(slot, 9, 0, tok, prob, landed, done));
+    CHECK(landed == 3 && done && tok[0] == 40 && tok[1] == 211 && tok[2] == 212 && prob[2] == 0.25f);
+    CHECK(!chain_read(slot, 8, 0, tok, prob, landed, done));   // another chain's number
+    CHECK(front.mtp_kv_restore(5, err));
+    CHECK(!front.broken());
+    CHECK(front.shutdown(err));
+    worker.join();
+    CHECK(rc == 0);
+    const std::vector<std::string> want = {"attach", "pf_start 3 0 0 3", "pf_wait 0", "pf_start 2 3 1 5", "mtp_prefill 1 3 0 5 4",
+                                           "pf_wait 1", "mtp_draft 3 5 1 3", "mtp_chain 2 3 1 9", "mtp_kv_restore 5"};
+    CHECK(backend.calls == want);
+    if (backend.calls != want) for (const std::string& x : backend.calls) std::fprintf(stderr, "  call: %s\n", x.c_str());
+
+    {   // the drafter's status, the one frame the worker sends first
+        Pair t;
+        bool loaded = false;
+        int max_t = 0;
+        std::string why;
+        CHECK(send_drafter_status(t.worker, true, 8, "", err));
+        CHECK(recv_drafter_status(t.host, 1000, loaded, max_t, why, err) && loaded && max_t == 8);
+        CHECK(send_drafter_status(t.worker, false, 0, "short of VRAM", err));
+        CHECK(recv_drafter_status(t.host, 1000, loaded, max_t, why, err) && !loaded && why == "short of VRAM");
+        Frame f;   // anything else first is refused
+        f.op = Op::Reply;
+        CHECK(send_frame(t.worker, f, -1, 1000, err));
+        CHECK(!recv_drafter_status(t.host, 1000, loaded, max_t, why, err));
+        CHECK(!recv_drafter_status(t.host, 50, loaded, max_t, why, err));   // nothing sent: a timeout
+    }
+    bool cleared = false;   // the floor: fresh after a restored state, from 0 on a new sequence, kept otherwise
+    CHECK(drafter_floor_after(SessionOp::Unpark, 900, 0, cleared) == 900 && cleared);
+    CHECK(drafter_floor_after(SessionOp::Restore, 300, 900, cleared) == 300 && cleared);
+    CHECK(drafter_floor_after(SessionOp::Reset, 0, 300, cleared) == 0 && !cleared);
+    CHECK(drafter_floor_after(SessionOp::Snapshot, 500, 300, cleared) == 300 && !cleared);
+    CHECK(drafter_floor_after(SessionOp::Park, 500, 300, cleared) == 300 && !cleared);
+}
+
 int main(int argc, char** argv) {
     test_front_placement();
+    test_drafter_link();
     test_token_key();
     test_pipelined_link();
     test_prefill_ahead();

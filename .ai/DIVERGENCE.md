@@ -81,6 +81,18 @@ What `generate.cpp` adds:
   launch site so it also forces lookup guesses. No link change. Explicit local splits and the multi-host-card path
   still use 0077's attachment. All engine changes are guarded by `STRATA_MIXED_SPLIT`.
 - **Pipelined front commits** (report 0143): the front queues `pl_commit_async` behind the window and the snapshot event without joining the pool runner. The next run, undo or session operation still joins and checks it. In c3 the host keeps servicing HIP until the confirmed window raises its ready word before sending a speculative successor; otherwise the next `PlRun` would block on the same runner. No protocol or default change.
+- **The MTP drafter on the front stage** (report 0144, opt-in: `STRATA_MTP_STAGE0=1` with one host card; link protocol
+  5). `mtp.hpp` / `mtp.cpp`: a remote mode of `MtpDrafter` (`set_remote`): `load`, `bind` and the graph preparations
+  do nothing, `bind_bytes` is 0, and `prefill`, `draft` / `draft_long`, `chain_launch` / `chain_outputs_ready` /
+  `chain_poll` and `kv_restore` go to a `Remote`. On the front, `keep_binding` (bound before its expert cache) and
+  `set_chain_publish` (a host function after each chain output). `generate.cpp`: the host forwards `--mtp` and
+  `--front-drafter`, waits for the front's drafter status before its own VRAM plan and keeps the drafter if the front
+  could not load it; `MixedSplitDrafter` copies the rows off the HIP card into slot 6 (window rows) or the prompt row
+  buffer the chunk came through, then calls `MtpPrefill` / `MtpDraft` / `MtpChain` / `MtpKvRestore`; chain outputs
+  return through slot 7. The front loads the drafter with its cell floor on, gathers the draft head from a temporary
+  output head, runs the chain's stream at the default priority (`STRATA_MTP_PRIORITY` unset there), and raises the
+  floor to the restored position after `Restore` / `Unpark` (the drafter's K/V is not saved with checkpoints or parks
+  yet). The host's parks and restores pass no drafter K/V (`mtp_kv`). Unset or `0`: unchanged.
 - **Timing** (`STRATA_SPLIT_TIMING`, logging only): GPU events for the front stage's window, the link round trips, the
   host's wait on the ready word and each local stage's window. With c3, the HIP wait and graph timings are recorded
   only for confirmed windows.

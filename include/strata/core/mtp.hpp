@@ -192,6 +192,32 @@ public:
     const int32_t* chain_tok() const { return chain_tok_; }
     const float* chain_prob() const { return chain_prob_; }
 
+#if defined(STRATA_MIXED_SPLIT)
+    // ---- MIXED SPLIT (handoff 0144): the drafter in the front process (STRATA_MTP_STAGE0=1).  On the host this
+    // drafter loads nothing: `load` and `bind` keep only the row pointers, and the calls the loops make (prefill,
+    // draft / draft_long, chain_launch / chain_outputs_ready / chain_poll, kv_restore) go to `Remote`, which copies the
+    // rows into the shared memory and asks the front stage's drafter.  Its K/V lives in the front process.
+    struct Remote {
+        virtual ~Remote() = default;
+        virtual bool prefill(const float* R_rows, const int32_t* next_tokens, int64_t n, int64_t cell0, int64_t prompt_len,
+                             std::string& err) = 0;
+        virtual bool draft(const float* rows, int T, const int32_t* tokens, int64_t p, int a, int max_drafts, float min_p,
+                           int32_t* drafts, float* probs, int* n_drafts, std::string& err) = 0;
+        virtual bool chain_launch(const float* rows, int T, const int32_t* tokens, int64_t p, int a, const int32_t* force,
+                                  int n_force, int n_out, int n_early, std::string& err) = 0;
+        /// the outputs landed (into tok / prob from `from` on) and whether the chain has ended; false: an error
+        virtual bool chain_read(int from, int32_t* tok, float* prob, int& landed, bool& done, std::string& err) = 0;
+        virtual void kv_restore(int64_t upto) = 0;
+    };
+    void set_remote(Remote* r, int max_t) { remote_ = r; max_t_ = max_t; }
+    bool remote() const { return remote_ != nullptr; }
+    /// The front process: `bind` ran already (before the expert cache was sized); a later bind keeps it.
+    void keep_binding() { keep_bind_ = true; }
+    /// The front process: a host function on the drafter's stream after each chain output, in order (`last`: the
+    /// final one), so the host reads the outputs from the shared memory as they land.
+    using ChainPublish = void (*)(void* user, int j, int32_t tok, float prob, bool last);
+    void set_chain_publish(ChainPublish fn, void* user) { publish_ = fn; publish_user_ = user; }
+#endif
     double ms_draft = 0, ms_prefill = 0;
     double ms_src = 0;      ///< the host time spent staging the source rows (a cross-card copy when the drafter is on another card)
     int64_t n_src = 0;
@@ -372,6 +398,16 @@ private:
     float* head_logits_ = nullptr;
     float* dummy_inj_ = nullptr;
     int64_t cap_ = 0, attn_scratch_floats_ = 0;
+#if defined(STRATA_MIXED_SPLIT)
+    Remote* remote_ = nullptr;
+    bool keep_bind_ = false;
+    ChainPublish publish_ = nullptr;
+    void* publish_user_ = nullptr;
+    struct PublishArg { MtpDrafter* d = nullptr; int j = 0; bool last = false; };
+    PublishArg pub_[16];
+    static void publish_cb(void* arg);
+    bool remote_chain_read(std::string& err, bool& done);
+#endif
 };
 
 }  // namespace strata::core

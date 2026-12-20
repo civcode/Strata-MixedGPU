@@ -117,6 +117,66 @@ bool send_reply(int fd, uint64_t seq, bool ok, const std::string& text, std::str
     return send_frame(fd, r, -1, -1, err);
 }
 
+bool send_reply_bytes(int fd, uint64_t seq, std::vector<uint8_t>&& bytes, std::string& err) {
+    Frame r;
+    r.op = Op::Reply;
+    r.seq = seq;
+    r.a = 0;
+    r.payload = std::move(bytes);
+    return send_frame(fd, r, -1, -1, err);
+}
+
+// MtpDraft / MtpChain payloads (see Op)
+std::vector<uint8_t> encode_draft(const DraftCall& c, bool chain) {
+    const size_t n = chain ? 16 + 4 * (c.tokens.size() + c.force.size()) : 8 + 4 * c.tokens.size();
+    std::vector<uint8_t> out(n);
+    uint8_t* p = out.data();
+    if (chain) {
+        put<int32_t>(p, (int32_t) c.force.size());
+        put<int32_t>(p, c.n_out);
+        put<int32_t>(p, c.n_early);
+        put<uint32_t>(p, c.seq);
+    } else {
+        put<int32_t>(p, c.max_drafts);
+        put<float>(p, c.min_p);
+    }
+    for (int32_t t : c.tokens) put<int32_t>(p, t);
+    if (chain) for (int32_t t : c.force) put<int32_t>(p, t);
+    return out;
+}
+
+bool decode_draft(const Frame& f, bool chain, DraftCall& c, std::string& why) {
+    c.T = (int) f.a;
+    c.p = f.b;
+    c.a = (int) f.c;
+    if (f.a < 1 || f.a > kDraftRows || f.c < 0 || f.c >= f.a || f.b < 0) { why = "bad drafter window"; return false; }
+    const uint8_t* p = f.payload.data();
+    size_t need = chain ? 16 : 8;
+    if (f.payload.size() < need) { why = "short drafter call"; return false; }
+    int32_t n_force = 0;
+    if (chain) {
+        n_force = get<int32_t>(p);
+        c.n_out = get<int32_t>(p);
+        c.n_early = get<int32_t>(p);
+        c.seq = get<uint32_t>(p);
+        if (n_force < 0 || n_force > kDraftMaxOut || c.n_out < 1 || c.n_out > kDraftMaxOut || n_force > c.n_out || c.n_early < 0 ||
+            c.n_early > c.n_out) {
+            why = "bad drafter chain";
+            return false;
+        }
+    } else {
+        c.max_drafts = get<int32_t>(p);
+        c.min_p = get<float>(p);
+    }
+    need += 4 * (size_t) (c.T + n_force);
+    if (f.payload.size() != need) { why = "bad drafter call size"; return false; }
+    c.tokens.resize((size_t) c.T);
+    for (int32_t& t : c.tokens) t = get<int32_t>(p);
+    c.force.resize((size_t) n_force);
+    for (int32_t& t : c.force) t = get<int32_t>(p);
+    return true;
+}
+
 } // namespace
 
 bool LinkIdentity::valid(std::string& why) const {
@@ -269,7 +329,8 @@ int serve_loop(int fd, FrontBackend& backend, std::string& err, bool greeted, Li
         }
         if (!greeted) return fatal("an operation before the hello");
         bool ok = false;
-        if (f.op != Op::PfStart && f.op != Op::PfWait) pf_pending = -1;   // (the backend waits for the chunk first)
+        if (f.op != Op::PfStart && f.op != Op::PfWait && !drafter_op(f.op)) pf_pending = -1;   // (the backend waits for the chunk first)
+        std::vector<uint8_t> reply_bytes;   // an answer with data (MtpDraft)
         switch (f.op) {
         case Op::Run: {
             const int64_t T = f.a, pos0 = f.b;
@@ -386,6 +447,49 @@ int serve_loop(int fd, FrontBackend& backend, std::string& err, bool greeted, Li
             images.shrink_to_fit();
             break;
         }
+        case Op::MtpPrefill: {   // (a window or a chunk in flight stays: the drafter is beside them)
+            const int64_t n = f.a, cell0 = f.b, src = f.c;
+            if (n < 1 || cell0 < 0 || cell0 + n > id.max_context || src < 0 || src > 2 || (src == 0 && n > kDraftRows) ||
+                f.payload.size() != 8 + (size_t) n * sizeof(int32_t)) {
+                e = "bad drafter rows";
+                break;
+            }
+            const uint8_t* p = f.payload.data();
+            const int64_t prompt_len = get<int64_t>(p);
+            std::vector<int32_t> nxt((size_t) n);
+            std::memcpy(nxt.data(), p, (size_t) n * sizeof(int32_t));
+            ok = backend.mtp_prefill((int) src, n, cell0, prompt_len, nxt.data(), e);
+            break;
+        }
+        case Op::MtpDraft: {
+            DraftCall c;
+            if (!decode_draft(f, false, c, e)) break;
+            if (c.p + c.T > id.max_context) { e = "bad drafter window"; break; }
+            DraftOut out;
+            ok = backend.mtp_draft(c, out, e);
+            if (ok) {
+                const size_t k = out.drafts.size();
+                if (out.probs.size() != k || k > (size_t) kDraftMaxOut) { ok = false; e = "the drafter returned a bad count of drafts"; break; }
+                reply_bytes.resize(8 + 8 * k);
+                uint8_t* p = reply_bytes.data();
+                put<int32_t>(p, out.n_drafts);
+                put<int32_t>(p, (int32_t) k);
+                for (int32_t t : out.drafts) put<int32_t>(p, t);
+                for (float v : out.probs) put<float>(p, v);
+            }
+            break;
+        }
+        case Op::MtpChain: {
+            DraftCall c;
+            if (!decode_draft(f, true, c, e)) break;
+            if (c.p + c.T + c.n_out > id.max_context) { e = "bad drafter window"; break; }
+            ok = backend.mtp_chain(c, e);
+            break;
+        }
+        case Op::MtpKvRestore:
+            if (f.a < 0 || f.a > id.max_context) { e = "bad drafter position"; break; }
+            ok = backend.mtp_kv_restore(f.a, e);
+            break;
         case Op::Shutdown:
             if (!send_reply(fd, f.seq, true, "", err)) return 1;
             return 0;
@@ -393,6 +497,10 @@ int serve_loop(int fd, FrontBackend& backend, std::string& err, bool greeted, Li
             return fatal("unknown operation");
         }
         if (!ok && e.empty()) e = "the front stage failed without a message";
+        if (ok && !reply_bytes.empty()) {
+            if (!send_reply_bytes(fd, f.seq, std::move(reply_bytes), err)) return 1;
+            continue;
+        }
         if (!send_reply(fd, f.seq, ok, ok ? "" : e, err)) return 1;
     }
 }
@@ -507,7 +615,7 @@ bool decode_images(const std::vector<uint8_t>& bytes, const LinkIdentity& id, Fr
     return true;
 }
 
-bool RemoteFrontStage::call(Frame& req, int pass_fd, std::string& err) {
+bool RemoteFrontStage::call(Frame& req, int pass_fd, std::string& err, std::vector<uint8_t>* reply) {
     if (broken_) { err = broken_why_; return false; }
     auto broke = [&](const std::string& why) {
         broken_ = true;
@@ -528,6 +636,7 @@ bool RemoteFrontStage::call(Frame& req, int pass_fd, std::string& err) {
         if (err.empty()) err = "the front stage failed without a message";
         return false;
     }
+    if (reply != nullptr) *reply = std::move(rep.payload);
     return true;
 }
 
@@ -675,6 +784,99 @@ bool RemoteFrontStage::prefill_wait(int buf, std::string& err) {
     f.op = Op::PfWait;
     f.c = buf;
     return call(f, -1, err);
+}
+
+bool RemoteFrontStage::mtp_prefill(int src, int64_t n, int64_t cell0, int64_t prompt_len, const int32_t* next_tokens, std::string& err) {
+    if (!greeted_) { err = "front link: no hello yet"; return false; }
+    if (n < 1 || next_tokens == nullptr || src < 0 || src > 2 || (src == 0 && n > kDraftRows) ||
+        8 + (size_t) n * sizeof(int32_t) > kLinkMaxPayload) {
+        err = "front link: bad drafter rows";
+        return false;
+    }
+    Frame f;
+    f.op = Op::MtpPrefill;
+    f.a = n;
+    f.b = cell0;
+    f.c = src;
+    f.payload.resize(8 + (size_t) n * sizeof(int32_t));
+    uint8_t* p = f.payload.data();
+    put<int64_t>(p, prompt_len);
+    std::memcpy(p, next_tokens, (size_t) n * sizeof(int32_t));
+    return call(f, -1, err);
+}
+
+bool RemoteFrontStage::mtp_draft(const DraftCall& c, DraftOut& out, std::string& err) {
+    if (!greeted_) { err = "front link: no hello yet"; return false; }
+    if (c.T < 1 || c.T > kDraftRows || (int) c.tokens.size() != c.T || c.a < 0 || c.a >= c.T) { err = "front link: bad drafter window"; return false; }
+    Frame f;
+    f.op = Op::MtpDraft;
+    f.a = c.T;
+    f.b = c.p;
+    f.c = c.a;
+    f.payload = encode_draft(c, false);
+    std::vector<uint8_t> rep;
+    if (!call(f, -1, err, &rep)) return false;
+    const uint8_t* p = rep.data();
+    const int32_t n = rep.size() >= 8 ? get<int32_t>(p) : 0;
+    const int32_t k = rep.size() >= 8 ? get<int32_t>(p) : -1;
+    if (k < 0 || k > kDraftMaxOut || rep.size() != 8 + 8 * (size_t) k) {
+        broken_ = true;
+        broken_why_ = err = "front link: a drafter reply of the wrong size";
+        return false;
+    }
+    out.n_drafts = n;
+    out.drafts.resize((size_t) k);
+    out.probs.resize((size_t) k);
+    for (int32_t& t : out.drafts) t = get<int32_t>(p);
+    for (float& v : out.probs) v = get<float>(p);
+    return true;
+}
+
+bool RemoteFrontStage::mtp_chain(const DraftCall& c, std::string& err) {
+    if (!greeted_) { err = "front link: no hello yet"; return false; }
+    if (c.T < 1 || c.T > kDraftRows || (int) c.tokens.size() != c.T || c.a < 0 || c.a >= c.T || c.n_out < 1 ||
+        c.n_out > kDraftMaxOut || (int) c.force.size() > c.n_out || c.n_early < 0 || c.n_early > c.n_out) {
+        err = "front link: bad drafter chain";
+        return false;
+    }
+    Frame f;
+    f.op = Op::MtpChain;
+    f.a = c.T;
+    f.b = c.p;
+    f.c = c.a;
+    f.payload = encode_draft(c, true);
+    return call(f, -1, err);
+}
+
+bool RemoteFrontStage::mtp_kv_restore(int64_t upto, std::string& err) {
+    if (!greeted_) { err = "front link: no hello yet"; return false; }
+    Frame f;
+    f.op = Op::MtpKvRestore;
+    f.a = upto;
+    return call(f, -1, err);
+}
+
+bool send_drafter_status(int fd, bool loaded, int max_t, const std::string& why, std::string& err) {
+    Frame f;
+    f.op = Op::MtpStatus;
+    f.a = loaded ? 1 : 0;
+    f.b = kLinkProtocol;
+    f.c = max_t;
+    f.payload.assign(why.begin(), why.end());
+    return send_frame(fd, f, -1, -1, err);
+}
+
+bool recv_drafter_status(int fd, int timeout_ms, bool& loaded, int& max_t, std::string& why, std::string& err) {
+    Frame f;
+    const Recv r = recv_frame(fd, f, nullptr, timeout_ms, err);
+    if (r == Recv::Eof) { err = "front link: the front stage worker closed the socket before it said where the drafter is"; return false; }
+    if (r != Recv::Ok) return false;
+    if (f.op != Op::MtpStatus) { err = "front link: expected the drafter's status first"; return false; }
+    if (f.b != (int64_t) kLinkProtocol) { err = "front link: protocol version mismatch"; return false; }
+    loaded = f.a == 1;
+    max_t = (int) f.c;
+    why.assign(f.payload.begin(), f.payload.end());
+    return true;
 }
 
 bool RemoteFrontStage::shutdown(std::string& err) {
