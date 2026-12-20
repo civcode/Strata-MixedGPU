@@ -7854,6 +7854,9 @@ int main(int argc, char** argv) {
             base_bytes = bytes;
             return table.load(o.pack, base, bytes, err, &sk) &&
                    (o.native_dense_gguf.empty() ||
+#if defined(STRATA_MIXED_SPLIT)
+                    (shared_mixed_stages && lo == hi) ||
+#endif
                     dense.load(o.native_dense_gguf, table, err, o.native_ple_key, lo, hi));
         };
         const int64_t before = trim_prefix[(size_t) g.n_layers];
