@@ -1,7 +1,7 @@
 # Concept: a faster 1+1 (one NVIDIA card, one AMD card)
 
 Status: concept (Chat AI with the Human User, 2026-12-20; rewritten after reports 0133 to 0140, replacing
-`PIPELINE_1PLUS1.md`). Measured numbers name their report; "estimate" marks the rest.
+`PIPELINE_1PLUS1.md`; option A chosen by the Human User, 2026-12-20). Measured numbers name their report; "estimate" marks the rest.
 
 ## Goal
 
@@ -46,75 +46,68 @@ the tokens are known, and the 4070 already reads chunk k+1 while the R9700 reads
 - **Quick-bench decode numbers of pipelined configs before report 0139 were serial decode:** without `--think` the
   model card's `presence_penalty 1.5` makes vanilla decode serially (report 0138). Development runs use `--think`.
 
-## Options
+## The way: the 4070 as pipeline stage 0 (option A, chosen)
 
-### A. Layer pipeline with guessing (`--pipeline-windows`): measured, shelved
+Vanilla's own multi-card decode, carried across the process boundary: while the R9700 (stage 1) verifies window K, the
+4070 (stage 0) computes window K+1, with the draft layer on the 4070 (vanilla puts it on the first card for exactly
+this: its chain then no longer shares the last card with the window). Prompt reading keeps the read-ahead that already
+overlaps the cards.
 
-- With one AMD card the engine uses report 0100's layout: a two-layer stage (15-16) carved off the R9700 so that
-  vanilla's loop sees two local stages. That layout costs by itself: 768-token prompt chunks (16K / 32K prompts -40 /
-  -52%), a split expert cache, decode -11 to -13% even without guessing (reports 0138, 0139).
-- The guesses: vanilla guesses the whole window accepted. Wrong in 68-73% of guessed windows with MTP 4, 39-50% with
-  MTP 2, which carries fewer tokens per window (reports 0139, 0140).
-- A clean version (the 4070 as a pipeline stage of its own, no split on the R9700, guessed work only on the 4070)
-  would remove the layout's costs, but at about half the guesses right it saves about half of the 4070's ~4 ms a
-  window, and shorter drafts give up about as much. **Not pursued for decode.**
-
-### B. The drafter on the 4070: small
-
-- In serial mode the drafter stays on the critical path wherever it runs; on the 4070 it gains only its speed
-  difference. Its real value: about 1 GB (835-1,100 MiB draft layer + 178 MiB subset head) freed on the R9700, about
-  500 more expert slots (+9%), fewer misses. Room on the 4070: about 1,700 MiB free at 15 front layers.
-- Cheap check before any code: the same quick run with the R9700 given about 1 GB more (host reserve 16550 -> about
-  15550). If decode does not rise clearly, B is not worth its code (front process loads and runs the drafter; the link
-  carries hidden rows and drafts; the drafter's state in every park, restore and checkpoint).
-
-### C. Expert split: both cards on every layer (candidate for real parallelism)
-
-- Each layer is mostly experts (512). The 4070 holds a share of every layer's experts, the R9700 the rest; per layer
-  both compute their share **at the same time**, and the two partial sums are added. No guessing, both cards busy on
-  every token, and together they hold more of each layer's experts.
-- **Vanilla has this for cards of one make:** `strata-split` (`docs/SPLIT_ENGINE.md`, from sFNX). The cards exchange
-  the layer sums through page-locked host memory with ordinary loads and stores, no peer access, the same mechanism
-  our hand-off uses. Measured by vanilla on 2x RTX A6000 against the layer split: code edit 195 -> 377-394 tok/s,
-  prose 93 -> 139-146, agent loop 112-119 -> 165. Same sources build for CUDA and HIP.
-- **What stands between it and 1+1:**
-  - **Fit:** it needs all routed experts in the cards' VRAM. IQ3_XXS's experts are about 40.9 GB (the arena, report
-    0118). 1+1 at 16 GB (about 32 GB together) cannot hold them; 1+1 at 32 GB (about 48 GB) is tight; 1+2 (about 80
-    GB) fits. A mixed version for 1+1 at 16 GB would need CPU misses inside the split, which `strata-split` does not
-    have.
-  - **Two makes, two processes:** one CUDA process and one HIP process, a sum exchange in every layer (48 a window),
-    across the process boundary. Its cost decides everything; on one make, vanilla's measurements show it is
-    affordable.
-  - **Uneven shares:** the cards differ in speed and memory; `strata-split` assumes identical cards.
-  - **Context:** `strata-split` runs up to 131,072; on AMD with i-quant files (IQ3) its tiles are a first, untuned
-    version.
-- **Estimate:** if the exchange costs about 10-20 us, 48 exchanges cost about 1-2 ms a window, against the 3-5 ms of
-  misses and the 4070's idle three quarters.
-
-### D. Several conversations at once
-
-The 4070 runs one request's window while the R9700 runs another's: real parallelism without guessing, but it raises
-only the combined tok/s of several requests, not a single request's. Not the goal here.
-
-## Next steps
-
-| Step | What | Tier |
+| | RTX 4070 Ti SUPER (front process, CUDA) | R9700 (host process, HIP) |
 | --- | --- | --- |
-| 1 | **B's cheap check:** 1+1 at 16 GB with about 1 GB more host room, quick bench `--think`, against the same config at 16550. | 2 |
-| 2 | **Read `strata-split`** (`src/split`, `docs/SPLIT_ENGINE.md`): how a layer is shared, how and how often sums are exchanged, what a card's share needs (weights, KV, drafter), whether shares can be uneven and whether misses could be computed on the CPU. A written summary, no code. | 1 |
-| 3 | **Sync probe:** a small CUDA program and a small HIP program that pass a flag and a 2,560-float row back and forth through one shared page-locked mapping (as `shared_region.hpp`), many times; the round-trip time on this machine. | 1 build, 2 run |
-| 4 | **Baseline on one make:** `--split-engine on` on the two R9700s with a file that fits, against their layer split, quick bench `--think`: what the expert split gives on this host. | 2 |
-| 5 | Decide on C (1+1 at 32 GB or 1+2 first, where the experts fit) with steps 2-4 in hand. | - |
+| Pipeline stage | stage 0 | stage 1 |
+| Layers | 0-14, all their experts (7,680) | 15-47 and the head, one undivided stage and expert cache |
+| Drafter | the MTP draft layer with the CJK subset head | none |
+| Guessed work | the next window and its drafts | none: only confirmed windows |
+| Prompt reading | chunk k+1 while the R9700 reads chunk k, full chunks | full chunks (`auto:16384`) |
 
-Every development iteration uses the quick bench with `--think`, the split timing and the system probe
-(`.ai/PROJECT.md`); agent runs only on the Human User's request.
+**Why it does not exist yet:** vanilla's pipeline loop pipelines the stages of its own process. The 4070 runs in the
+front process, attached to the host's first stage, so with one R9700 the host has one stage of its own and the loop
+finds nothing to pipeline. Report 0100 worked around that with a two-layer stage carved off the R9700; that is not
+parallelism, and it costs by itself (768-token prompt chunks: 16K / 32K prompts -40 / -52%; a split cache; decode -11
+to -13% without guessing; reports 0138-0139).
 
-## Open questions
+**What to expect (estimate):** window K+1 is a guess in vanilla too (the whole window accepted). Vanilla's pipeline on
+the two R9700s is worth 8.8% overall and 13.3% in tool calls against serial (report 0129). In 1+1 the 4070 holds 15
+of 48 layers, so less can overlap; with the drafter moved to the 4070 too, about +5 to +10% decode. With the drafter
+off the R9700 its about 1 GB goes to expert slots (report 0141, part 1, measures what that is worth). Guess rates
+measured in 0100's layout: 27-32% right with MTP 4, 50-61% with MTP 2 (reports 0139, 0140).
 
-- Is 1+1 at 16 GB the target of C at all, or 1+1 at 32 GB and 1+2, where the experts fit?
-- Does the sum exchange of `strata-split` per layer need the whole hidden state or only the experts' partial sums, and
-  how often per window (once per layer, or per expert phase)?
-- Can the MTP drafter and the head stay on one card in an expert split (as `strata-split` does), and what crosses for
-  them?
-- Prompt reading in C: `strata-split` reads prompts on all cards at once (vanilla: 8K / 32K / 114K first token 4.6 /
-  14.8 / 37.2 s -> 2.50 / 9.4 / 34.0 s on 2x A6000); our read-ahead already overlaps the cards.
+## Steps
+
+Every engine change inside `#if defined(STRATA_MIXED_SPLIT)`; vanilla's pipeline loop, verifier and drafter reused
+wherever possible; no new config structures. Drafter placement uses vanilla's existing switch, `STRATA_MTP_STAGE0`:
+in a mixed split, "the first card" is the front stage.
+
+| Step | What | Tier | Proves |
+| --- | --- | --- | --- |
+| 1 | **The drafter on the front stage, serial mode first.** The front process loads the draft layer and the subset head; the link carries the final hidden rows and the draft chain; the drafter's state is part of every session operation (reset, snapshot / restore of a checkpoint, park / unpark: today the front parks "without the draft layer"); the host no longer loads it. | 1 | the same tokens as today's serial 1+1 (greedy); not slower; the R9700's freed VRAM shows as more expert slots |
+| 2 | **The 4070 as pipeline stage 0.** Vanilla's two-stage pipeline with stage 0 remote and stage 1 the host's one local stage: the guessed window runs only on the front; the host runs only confirmed windows; the undo restores the front's snapshot. 0100's two-layer stage is not used. | 1 | the serial loop's tokens (up to CPU rounding, as vanilla); with `STRATA_PIPELINE_FORCE_MISS=1` (every guess wrong) not slower than serial |
+| 3 | **Prompt path in the pipelined mode** = the serial mode's read-ahead with full chunks. | 1 | prompt tok/s at 4K-128K not below serial |
+| 4 | **Benchmark:** quick bench with `--think`, serial against pipelined, 1+1 at 16 and 32 GB, MTP 2 / 3 / 4, with `--sysprobe` and the split timing. | 2 | pipelined >= serial at every prompt length and in chat and agent decode; the gain |
+| 5 | Setup: `--pipeline-windows 2` and the drafter on the front for one AMD card, if step 4 shows it. | 1 | setup tests |
+
+Steps 1 to 3 each end in a build with the token checks and `check_off_is_vanilla.py`. Every development iteration
+uses the quick bench with `--think`, the split timing and the system probe (`.ai/PROJECT.md`); agent runs only on the
+Human User's request.
+
+## Open points (read in the source before step 1)
+
+- Vanilla's pipeline loop treats the first stage as the loop's own local objects (`.ai/SEAM.md`). Step 2 needs its
+  pipelined path with the front as stage 0 and the local stage as stage 1: how many places assume two local stages
+  (`ver_b`, the parity hand-off slots of report 0077, `pl_launch` / `pl_commit_async`, the undo)?
+- How vanilla's mtp_first copies the last stage's rows to the first card's drafter: the same rows have to cross the
+  link. Whether the subset head file (`draft_vocab.bin`) is all the front needs besides the draft layer.
+- The drafter's KV and the conversation cache: where the draft layer's state is parked and checkpointed today.
+- VRAM on the 4070 at 16 GB with 15 front layers: about 1,700 MiB free; drafter about 850-1,100 MiB plus the pipeline
+  buffers (`kPipeWindowMib` 160 + `kPipeSnapMib` 96). A 16th front layer and the drafter do not fit together.
+- Requests that decode serially in vanilla (repetition penalties, coupled draft sampling) stay serial here too; with
+  thinking off the model card's `presence_penalty 1.5` is such a case (report 0138).
+- 1+2: the same layout (front = stage 0 with the drafter, the two R9700s after it) may apply later.
+
+## Not pursued
+
+- **The all-cards split** (vanilla's `strata-split`, every card a slice of every layer): a separate engine for a narrow
+  set of machines, not vanilla's default path; on AMD with IQ3 sets vanilla itself keeps the layer split. Dropped
+  (the Human User, 2026-12-20).
+- **Several requests at once** raise combined tok/s, not a single request's.
