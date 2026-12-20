@@ -124,6 +124,12 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
 - **GPU jobs** start through the tools in `mixed_split/tools/`; benchmarks of run configs through `bench_set.py`, which
   writes `HSA_ENABLE_SDMA=0` and the MTP into each config copy and runs the after-run check. Jobs that may outlast an
   agent's command timeout are started detached through `bench_set.py` or `park_rounds.py`.
+- **Memory pressure:** long GPU jobs run in a separate transient user service (not the terminal's scope), with
+  `bench_set.py --no-thp` and a memory-pressure watchdog that stops the run cooperatively when system-wide memory PSI
+  `full avg10` stays at **40% or more for 10 seconds**. That is still before systemd-oomd's own limit (50% for 20
+  seconds), which killed report 0128's first attempt; short spikes while an arena loads and the page cache is pushed
+  out pass (report 0133 was stopped by a 3-second spike at 35.65% under the earlier 30% / 3 s). No separate
+  free-RAM check before a run; report `MemAvailable` and swap from the system probe instead.
 - **pi benchmarks:** each run's `pi-agent` folder is a working copy of pi's agent folder, with pi's npm modules (about
   1 GB) and a copy of `auth.json`. When a turn's benchmarks are finished, delete every `pi-agent` folder under
   `out/handoff-NNNN/` (`find out/handoff-NNNN -type d -name pi-agent -prune -exec rm -rf {} +`); the results next to
