@@ -32,6 +32,14 @@ through: the overlap the architecture wants, with vanilla's loop as it is.
 Everything else of c2b stays: a later stage on device 0 beside stage 0 when `front_lb > 0`, stage 1 as a full `GpuStage`
 with its own session and cache on the same card, the free-VRAM sizing after stage 0 (report 0100).
 
+**Update after a closer read (Chat AI, 2026-12-20): an empty stage 0 is more than guarded exceptions.**
+`Verifier::init` (`verify.cpp`, before the range check at 960) also requires a profile-filled VRAM expert tier for the
+stage, so an empty stage would need a placeholder cache. Stage 0 is not a `GpuStage` but the loop's own first-stage
+objects (`wt`, `ss`, the cache): the host's main session holds the PLE history (`ple_prev`, about 20 uses), the QSA
+state the verifier sizes from (`ss.qsa_states[ss.qsa_primary()]`), and, with `mtp_first`, the drafter's binding; `ss`
+is used about 100 times in `generate.cpp`. A session with no layers has no QSA state to point at. Each of these needs to
+be read and tried on the card; this is engine work that wants a build and a GPU at every step.
+
 **c3** (the loop counting the remote front as stage 0 directly) needs no empty stage but changes vanilla's scheduling
 code; kept as the fallback if an empty stage turns out to break more than the table above.
 
