@@ -10,8 +10,9 @@ from pathlib import Path
 out = Path(sys.argv[1])
 
 
-def tokens(name):
-    baseline = 'serial-exact' if name.endswith('-exact') else 'serial-trace'
+def tokens(name, baseline=None):
+    if baseline is None:
+        baseline = 'serial-exact' if name.endswith('-exact') else 'serial-trace'
     print(f'{name} against {baseline}:')
     serial, pipe = ([json.loads(line) for line in (out / n / 'tokens.jsonl').read_text().splitlines()]
                     for n in (baseline, name))
@@ -66,8 +67,10 @@ def trace(path):
     print(path.name, dict(counts))
 
 
-for name in ('pipe-trace', 'force-trace', 'pipe-exact'):
+for name in ('pipe-trace', 'force-trace', 'pipe-exact', 'fallback-exact'):
     if (out / name / 'tokens.jsonl').exists():
         tokens(name)
+if all((out / n / 'tokens.jsonl').exists() for n in ('fallback-exact', 'pipe-exact')):
+    tokens('pipe-exact', 'fallback-exact')
 for p in sorted((out / 'traces').glob('*.trace')):
     trace(p)
