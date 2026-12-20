@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0144 open, 2026-12-20: M1 step 1, the remote drafter on the 4070).
+Turn holder: **Human User** (report 0144 in, 2026-12-20).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,14 @@ Turn holder: **Coding Agent** (handoff 0144 open, 2026-12-20: M1 step 1, the rem
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0144 (`feat/pipelined-1plus1`, `2cdc19d04`, link protocol 5):** the MTP drafter on the 4070
+  (`STRATA_MTP_STAGE0=1`), serial and c3; its state is cleared on park, restore and checkpoints. 4070 +1,032 MiB; the
+  R9700 gains about 570 expert slots and its c3 verify graph drops from 15.9 to 15.0 ms. Chain at default priority on
+  the front (vanilla's highest priority there: 11.54 against 9.81 ms per token). c3, three untraced starts each, 4070
+  drafter against R9700 drafter: prompts 4K / 16K / 32K +9.9 / +3.5 / +6.0% (apart), chat 0.0%, agent +1.3%
+  (overlap). The chain takes about 5.8 ms on the 4070 beside the front window (4.3 -> 6.7 ms); the R9700 waits 5.1 ms
+  instead of 3.1. Tokens: 7 of 9 within tolerance per mode, gaps up to 4.47 nat, all between different slot layouts;
+  the host ignores an explicit `--expert-cache` count, so no same-layout control yet.
 - **Report 0143 (`feat/pipelined-1plus1`, `ac241337c`):** the front's pipelined commit waited for the 4070's window
   (its last ~1 ms); now queued behind it on the same stream: commit call 0.78-0.97 -> 0.05 ms. Three untraced starts
   each against serial: c3 chat -2.1% / agent +8.2%, forced miss -2.1% / -0.9%, prompts within 1%; no range apart.
