@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0138 open, 2026-12-20: step 0 of the pipeline concept, where a window's time goes).
+Turn holder: **Human User** (report 0138 in, 2026-12-20).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,14 @@ Turn holder: **Coding Agent** (handoff 0138 open, 2026-12-20: step 0 of the pipe
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0138 (step 0, quick bench, traced; incomplete):** the pipelined runs decoded serially: the quick suite
+  runs with thinking off, and the model card's instruct sampling (`presence_penalty 1.5`, `serve/server.py`
+  MODEL_CARD_SAMPLING) makes vanilla decode serially. So every quick-bench decode number of a pipelined config so far
+  was serial decode. Serial 1+1 window (traced, ms): front GPU 4.4-4.7, R9700 15.8-16.1, drafter 2.6-2.8 (on the
+  R9700), commit 0.1, rest 1.6-2.5, total 24-25, 2.3-2.4 tokens per window. 0100's layout without speculation: prompt
+  chunk 768 (16K / 32K prompts -39 / -50%), slots 1,024 + 4,774, chat / agent decode -11 / -13% (stage 0 0.8 ms, commit
+  0.5 ms). Pipelined front main thread landed on CPU 15 (0093's rule beside the moved pool): fixed (`f97076ead`, sibling
+  in both modes, not built).
 - **Report 0137 (one quick run each, 15 against 4 CPU pool workers):** 4070 alone chat / agent decode 72.4 / 97.2
   -> 56.5 / 90.7 (-22.0% / -6.7%); 1+1 at 16 GB 85.9 / 93.0 -> 85.1 / 89.3 (-0.9% / -4.0%); prompts unchanged in both
   (GPU work). The 4070 alone depends more on the CPU (quick-suite hit rate 74% against 89%). `--pool-workers` reaches
