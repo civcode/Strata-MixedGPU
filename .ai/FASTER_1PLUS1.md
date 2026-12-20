@@ -138,6 +138,8 @@ config structures; `check_off_is_vanilla.py` 11 of 11 after each step.
 
 ## 7. Steps
 
+The detailed roadmap with milestones, gates and risks: `.ai/ROADMAP_1PLUS1.md`.
+
 | Step | What | Tier | Done when |
 | --- | --- | --- | --- |
 | 0 | Read the pipeline loop and mtp_first: 1a or 1b, what the drafter needs on the front, where its state is saved. A written plan, no code. | 1 | the plan |

@@ -1,0 +1,143 @@
+# Implementation roadmap: a pipelined 1+1
+
+The way to the architecture in `.ai/FASTER_1PLUS1.md`: the RTX 4070 Ti SUPER as pipeline stage 0 with the MTP draft
+layer, the R9700 as stage 1 (Chat AI with the Human User, 2026-12-20). Each milestone ends at a gate: the Human User
+decides whether the next one starts. Handoffs are written per milestone, after the gate, not ahead.
+
+## Rules for every milestone
+
+- **First rule:** `HSA_ENABLE_SDMA=0` in every GPU run; GPU jobs detached through `bench_set.py`; cooperative stops only.
+- Every engine change inside `#if defined(STRATA_MIXED_SPLIT)`; vanilla's pipeline loop, verifier and drafter reused
+  wherever possible; no new config structures; `check_off_is_vanilla.py` 11 of 11 after each build.
+- The link protocol version (`kLinkProtocol`, `front_link.hpp`, now 4) rises with every message change; host and front
+  refuse a mismatch, as today.
+- Each code step: CPU tests (`mixed_split_tests`, the stub backend and mock worker) before the GPU, then a build of
+  both engines, then the token check, then the quick bench.
+- **Measuring:** quick bench with `--think` and `--sysprobe` (`.ai/PROJECT.md`); the split timing and the pipeline
+  trace where the question is where time goes; never a traced run against an untraced one. Agent runs only on the
+  Human User's request.
+- **Reference configs:** 1+1 at 16 GB (`.ai/runs/fair-4070-vs-1plus1-16gb.md`, host reserve 16550, 15 front layers,
+  vision on the CPU) and 1+1 at 32 GB; MTP 4 unless a milestone says otherwise.
+
+## M0: Plan and baseline
+
+| | |
+| --- | --- |
+| Tier | 1 (reading) and 2 (baseline runs) |
+| GPU | quick bench only |
+
+1. **Read and write a plan** (`.ai/PLAN_1PLUS1.md`), answering with file and line:
+   - Vanilla's pipeline loop (`--pipeline-windows`, `generate.cpp`): what it assumes about stage 0 being local
+     (`ver_b`, the parity hand-off slots, `pl_launch` / `pl_commit_async`, the undo, `snap_take`), and which of the two
+     designs needs less change: **a.** a zero-layer local stage 0 that only proxies the front stage (does the split
+     accept an empty stage?), or **b.** the loop taking the front calls as stage 0 directly.
+   - Vanilla's mtp_first: which rows it copies from the last stage to the drafter, when, and in what layout; what the
+     draft layer needs loaded besides its weights (subset head `draft_vocab.bin`, its KV window).
+   - Where the drafter's state is reset, checkpointed, parked and restored today, for a local stage and in the
+     conversation cache.
+   - The 0100 layout's code (`shared_mixed_stages`, `split_at.push_back(front_lb + 2)`): what stays, what goes.
+   - The link messages to add (rows in, chain out, drafter session state) and the version bump.
+   - The test plan for M1 to M3.
+2. **Baseline:** serial 1+1 at 16 GB and at 32 GB, quick bench with `--think`, three fresh starts each, untraced; plus
+   one traced start each for the window breakdown. The reference every later milestone is measured against.
+
+**Gate G0:** the Human User approves the design choice (a or b) and the plan.
+
+## M1: The drafter in the front process (serial mode)
+
+| | |
+| --- | --- |
+| Tier | 1 |
+| GPU | build, token check, quick bench |
+
+1. **Link:** messages for the final hidden rows of the accepted tokens (host to front) and the draft chain with its
+   probabilities (front to host); the version bump; CPU tests with the mock worker.
+2. **Front:** the front process loads the draft layer and subset head on the 4070 (with `STRATA_MTP_STAGE0` meaning
+   the front stage in a mixed split); a start that finds no room keeps the drafter on the host and says so in one line.
+3. **Chain:** in serial mode the host sends the rows after each commit, the front runs the chain, the host merges the
+   chain with its lookup drafts as today and verifies.
+4. **Session state:** the drafter's KV window in reset, checkpoint save / restore, park / unpark (the front's park now
+   with the draft layer); the conversation cache tests (`conversation_cache_test`, `conversation_copy_streams_test`).
+
+**Done when:** greedy tokens identical to today's serial 1+1 over the quick suite and a 32K prompt (the drafts change
+speed, not tokens); park / restore through a three-agent turn sequence without a non-finite event the old build does not
+have; the 4070's VRAM within the budget (`FASTER_1PLUS1.md` section 3); quick bench not slower than M0's baseline beyond
+its spread.
+
+**Gate G1:** the Human User looks at the numbers; M2 starts or M1 is fixed.
+
+## M2: The 4070 as pipeline stage 0
+
+| | |
+| --- | --- |
+| Tier | 1 |
+| GPU | build, token check, traced and untraced quick bench |
+
+1. The design chosen at G0: the guessed window K+1 runs only on the front stage (with its draft chain), the host's
+   local stage runs only confirmed windows; the undo restores the front's snapshot (exists, report 0077).
+2. The 0100 carved stage is not used in this mode.
+3. The pipeline trace marks which card ran a guessed window (the R9700 must never).
+
+**Done when:**
+- the pipelined loop's tokens equal the serial loop's (up to CPU rounding, as vanilla states);
+- with `STRATA_PIPELINE_FORCE_MISS=1` (every guess wrong) decode is not slower than serial: the principle's hard test;
+- the trace shows no guessed window on the R9700;
+- with normal guesses, decode at least equal to serial in chat and agent turns.
+
+**Gate G2.**
+
+## M3: Prompt reading in pipelined mode
+
+| | |
+| --- | --- |
+| Tier | 1 |
+| GPU | build, quick bench with `--long 64k,128k` |
+
+The pipelined mode reads prompts the serial way: the front stage reads chunk k+1 while the R9700 reads chunk k, full
+chunks (`auto:16384`), no loan from a small stage.
+
+**Done when:** prompt tok/s at 4K, 16K, 32K, 64K and 128K not below serial (M0 baseline), and the same first tokens.
+
+**Gate G3.**
+
+## M4: Measure and tune
+
+| | |
+| --- | --- |
+| Tier | 2 |
+| GPU | quick bench, three fresh starts per variant, alternating |
+
+1. Serial against pipelined, 1+1 at 16 GB and 32 GB, MTP 2, 3 and 4, with the system probe (energy per token) and,
+   in one extra traced start per variant, the guess rates.
+2. If a guess rate is low: vanilla's launch threshold (`STRATA_PIPELINE_THETA`, with `STRATA_PIPELINE_DEBUG=1`).
+3. Both CPU cases: the full pool and 4 workers.
+
+**Done when:** a table the Human User can decide from: the gain per variant, against the spread.
+
+**Gate G4:** the Human User decides the defaults for one AMD card (pipelined or not, which MTP depth), or stops here and
+keeps serial.
+
+## M5: Defaults, documentation, agent runs
+
+| | |
+| --- | --- |
+| Tier | 1, then 2 on request |
+
+1. `setup.py`: the chosen defaults for one AMD card (today it writes `--pipeline-windows 0` there); setup tests.
+2. `.ai/DIVERGENCE.md`, the MixedGPU documentation, `.ai/STATUS.md`.
+3. Agent runs (pi), only when the Human User asks for them.
+
+## Later
+
+- **1+2:** the front stage with the drafter as stage 0, the two R9700s after it (`FASTER_1PLUS1.md` section 8).
+
+## Risks and what stops a milestone
+
+| Risk | Where it shows | What then |
+| --- | --- | --- |
+| Vanilla's loop needs two local stages in more places than expected | M0's reading | the plan says so; design b, or the Human User decides |
+| The 4070 has no room for the drafter beside 15 layers | M1's start | the fallback keeps the drafter on the host; M2 without the chain overlap, or 14 front layers |
+| The rows' round trip per window costs more than the chain saves | M1's quick bench, split timing | measure the link; send rows with the commit instead of a message of their own |
+| Drafter state lost or stale after park / restore | M1's cache tests, non-finite events | fix before M2; no pipelined runs on a cache that is not proven |
+| A wrong guess still costs R9700 time | M2's FORCE_MISS run, the trace | M2 is not done; find the cost |
+| The gain stays inside the spread | M4 | serial stays the default; the code stays behind `--pipeline-windows` |
