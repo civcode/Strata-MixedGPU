@@ -5143,7 +5143,7 @@ int main(int argc, char** argv) {
 #if defined(STRATA_MIXED_SPLIT)
     if (shared_mixed_stages) {
         // Do not enter vanilla's restricted split_same path: each stage has its own session, cache and verifiers.
-        split_at.push_back(front_lb + 2);
+        split_at.push_back(front_lb);
         split_devs.push_back(0);
         o.layer_split = std::to_string(split_at.front());
     }
@@ -6304,7 +6304,11 @@ int main(int argc, char** argv) {
     mem_mark("the pack weights");
 
     strata::core::NativeDense native_dense;
+#if defined(STRATA_MIXED_SPLIT)
+    if (!o.native_dense_gguf.empty() && !(shared_mixed_stages && split_at[0] == front_lb)) {
+#else
     if (!o.native_dense_gguf.empty()) {
+#endif
         if (!native_dense.load(o.native_dense_gguf, wt, err, o.native_ple_key)) {
             std::fprintf(stderr, "strata generate: native dense projections: %s\n", err.c_str());
             return 1;
