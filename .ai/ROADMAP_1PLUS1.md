@@ -19,29 +19,13 @@ decides whether the next one starts. Handoffs are written per milestone, after t
 - **Reference configs:** 1+1 at 16 GB (`.ai/runs/fair-4070-vs-1plus1-16gb.md`, host reserve 16550, 15 front layers,
   vision on the CPU) and 1+1 at 32 GB; MTP 4 unless a milestone says otherwise.
 
-## M0: Plan and baseline
+## M0: Plan (done)
 
-| | |
-| --- | --- |
-| Tier | 1 (reading) and 2 (baseline runs) |
-| GPU | quick bench only |
-
-1. **Read and write a plan** (`.ai/PLAN_1PLUS1.md`), answering with file and line:
-   - Vanilla's pipeline loop (`--pipeline-windows`, `generate.cpp`): what it assumes about stage 0 being local
-     (`ver_b`, the parity hand-off slots, `pl_launch` / `pl_commit_async`, the undo, `snap_take`), and which of the two
-     designs needs less change: **a.** a zero-layer local stage 0 that only proxies the front stage (does the split
-     accept an empty stage?), or **b.** the loop taking the front calls as stage 0 directly.
-   - Vanilla's mtp_first: which rows it copies from the last stage to the drafter, when, and in what layout; what the
-     draft layer needs loaded besides its weights (subset head `draft_vocab.bin`, its KV window).
-   - Where the drafter's state is reset, checkpointed, parked and restored today, for a local stage and in the
-     conversation cache.
-   - The 0100 layout's code (`shared_mixed_stages`, `split_at.push_back(front_lb + 2)`): what stays, what goes.
-   - The link messages to add (rows in, chain out, drafter session state) and the version bump.
-   - The test plan for M1 to M3.
-2. **Baseline:** serial 1+1 at 16 GB and at 32 GB, quick bench with `--think`, three fresh starts each, untraced; plus
-   one traced start each for the window breakdown. The reference every later milestone is measured against.
-
-**Gate G0:** the Human User approves the design choice (a or b) and the plan.
+`.ai/PLAN_1PLUS1.md` (Chat AI, 2026-12-20, from the source and the design notes of 0095 and 0099-0101): the pipeline as
+a **zero-layer stage 0** on the host (c2a), vanilla's loop unchanged; the drafter in the front process as a **remote
+drafter** (option A of `.ai/design/drafter-placement.md`); the open reads listed there. No separate baseline run (the
+Human User, 2026-12-20): reports 0135 and 0139-0141 are the reference, and each milestone's check runs serial beside
+the new mode in the same session.
 
 ## M1: The drafter in the front process (serial mode)
 
@@ -61,8 +45,8 @@ decides whether the next one starts. Handoffs are written per milestone, after t
 
 **Done when:** greedy tokens identical to today's serial 1+1 over the quick suite and a 32K prompt (the drafts change
 speed, not tokens); park / restore through a three-agent turn sequence without a non-finite event the old build does not
-have; the 4070's VRAM within the budget (`FASTER_1PLUS1.md` section 3); quick bench not slower than M0's baseline beyond
-its spread.
+have; the 4070's VRAM within the budget (`FASTER_1PLUS1.md` section 3); quick bench not slower than serial 1+1 in the
+same session beyond its spread.
 
 **Gate G1:** the Human User looks at the numbers; M2 starts or M1 is fixed.
 
@@ -96,7 +80,7 @@ its spread.
 The pipelined mode reads prompts the serial way: the front stage reads chunk k+1 while the R9700 reads chunk k, full
 chunks (`auto:16384`), no loan from a small stage.
 
-**Done when:** prompt tok/s at 4K, 16K, 32K, 64K and 128K not below serial (M0 baseline), and the same first tokens.
+**Done when:** prompt tok/s at 4K, 16K, 32K, 64K and 128K not below serial in the same session, and the same first tokens.
 
 **Gate G3.**
 
