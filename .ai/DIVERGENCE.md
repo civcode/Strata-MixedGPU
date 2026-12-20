@@ -43,7 +43,8 @@ What `generate.cpp` adds:
   adds PlRun, PlCommit and PlUndo, with a hand-off buffer and ready word per parity. Vanilla's scheduling, guessing and
   undo logic is unchanged. The front worker defaults to a different host core from the host's first/last choice, so
   its window runner does not compete with the host pipeline on one CPU (report 0093). An explicit
-  `--front-arg --host-core --front-arg first|last|sibling` overrides it; serial mode is unchanged.
+  `--front-arg --host-core --front-arg first|last|sibling` overrides it. Since report 0135 the serial mode and the
+  front stage's CPU pool are placed too (next section).
 - **Asynchronous front window** (report 0077): the front stage answers a window call once its window is launched.
   Vanilla's `Verifier::run` runs to its end on a helper thread (`mixed_split/front_runner.hpp`), every later call waits for
   it, and the first R9700 waits on the ready word on its GPU.
@@ -149,6 +150,20 @@ host's (`--host-core`: host first or sibling -> front last; host last -> front f
 pin to CPU 0; when the front stage's expert cache was a little short of full (pipelining keeps 234 MiB out of it), its
 window graph needed CPU service and the two contended: the front window took 43 ms instead of 4, and IQ3_XXS
 pipelined decode fell to 26 tok/s (report 0093: 108.7 / 102.7 tok/s after, short / long).
+
+## Since report 0135: the front stage's threads off the host's logical CPUs, serial mode and the pool too
+
+Without explicit front-stage options, the host now starts the front stage with (`mixed_split/front_placement.hpp`,
+`generate.cpp` at the worker launch, inside `STRATA_MIXED_SPLIT`):
+- `--host-core sibling` in serial mode (the first core's SMT sibling; the host's main thread is on the first core).
+  Pipelined mode keeps the 0093 rule. A host that is itself on `sibling` keeps today's layout.
+- `--pool-cores <the SMT siblings of the host's pool cores>`, in both modes. None if a core has no free sibling (SMT
+  off) or the host's pool cores are unknown.
+`--front-arg --host-core` / `--front-arg --pool-cores` override each. Before, in serial 1+1 both processes put their
+main thread on CPU 0 and their pool on CPUs 1-15 (report 0135 from report 0134's logs); pool workers spin for 20 ms
+after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning threads shared each logical CPU. Report
+0135, one 10-minute pi session each with the placement given by hand: 17 front layers +21.5% effective (100.4 against
+82.6), 15 front layers +1.9%.
 
 ## Known differences in output
 

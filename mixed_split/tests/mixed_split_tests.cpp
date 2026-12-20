@@ -1,3 +1,5 @@
+#include <cstdlib>
+#include <fstream>
 // CPU tests of the mixed-split seam: shared hand-off memory, the front link, and the worker process.
 // Usage: mixed_split_tests <absolute path of mixed_split_mock_worker>
 
@@ -61,6 +63,32 @@ void test_front_placement() {
     CHECK(front_pipeline_host_core(2, "sibling", {}) == "last");
     CHECK(front_pipeline_host_core(2, "first", {"--host-core", "sibling"}).empty());
     CHECK(front_pipeline_host_core(2, "first", {"--pool-workers", "4"}) == "last");
+    // serial (report 0135): the first core's sibling, unless the host is there or the front stage is placed
+    CHECK(front_host_core(0, "", {}) == "sibling");
+    CHECK(front_host_core(-1, "first", {}) == "sibling");
+    CHECK(front_host_core(0, "last", {}) == "sibling");
+    CHECK(front_host_core(0, "sibling", {}).empty());
+    CHECK(front_host_core(0, "", {"--host-core", "first"}).empty());
+    CHECK(front_host_core(2, "", {}) == "last");
+    // the pool on the host pool cores' SMT siblings, from a sysfs copy
+    char tmpl[] = "/tmp/front_placement_XXXXXX";
+    const std::string root = ::mkdtemp(tmpl);
+    auto put = [&](int cpu, const char* list) {
+        const std::string d = root + "/devices/system/cpu/cpu" + std::to_string(cpu) + "/topology";
+        CHECK(std::system(("mkdir -p '" + d + "'").c_str()) == 0);
+        std::ofstream(d + "/thread_siblings_list") << list << "\n";
+    };
+    put(1, "1,17"); put(2, "2,18"); put(3, "3,19");
+    CHECK(front_pool_cores({1, 2, 3}, {}, root) == "17,18,19");
+    CHECK(front_pool_cores({1, 2, 3}, {"--pool-cores", "4-6"}, root).empty());
+    CHECK(front_pool_cores({}, {}, root).empty());
+    put(4, "4");                                    // SMT off on that core: nowhere to move
+    CHECK(front_pool_cores({1, 4}, {}, root).empty());
+    put(5, "5-6"); put(6, "5-6");                   // both siblings in the host's pool: no free sibling
+    CHECK(front_pool_cores({5, 6}, {}, root).empty());
+    CHECK(front_pool_cores({7}, {}, root).empty());  // unreadable
+    CHECK(parse_cpu_list("3,19-20") == std::vector<int>({3, 19, 20}));
+    CHECK(std::system(("rm -rf '" + root + "'").c_str()) == 0);
 }
 
 void test_shared_region() {

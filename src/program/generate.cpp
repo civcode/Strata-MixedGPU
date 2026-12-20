@@ -4978,16 +4978,33 @@ int main(int argc, char** argv) {
         }
         wa.push_back("--front-stage");
         wa.push_back(std::to_string(o.front_layers));
-        // The front runner inherits its process's host-core pin. Keep it off the host's spinning pipeline core;
-        // an explicit --front-arg --host-core remains authoritative, and serial mixed mode is unchanged.
+        // The front stage's threads off the host's logical CPUs (front_placement.hpp): its main thread (pipelined: the
+        // other end of the CPU, report 0093; serial: the first core's SMT sibling, report 0135) and its CPU expert pool
+        // (the SMT siblings of the host's pool cores, report 0135).  An explicit --front-arg --host-core / --pool-cores
+        // remains authoritative.
         std::string hc = o.host_core;
         if (hc.empty()) if (const char* e = std::getenv("STRATA_HOST_CORE")) hc = e;
-        const std::string front_hc = strata::mixed_split::front_pipeline_host_core(o.pipeline_windows, hc, o.front_args);
+        const std::string front_hc = strata::mixed_split::front_host_core(o.pipeline_windows, hc, o.front_args);
         if (!front_hc.empty()) {
             wa.push_back("--host-core");
             wa.push_back(front_hc);
-            std::fprintf(stderr, "strata serve: mixed split: front pipeline host core %s (override with --front-arg --host-core)\n",
+            std::fprintf(stderr, "strata serve: mixed split: front host core %s (override with --front-arg --host-core)\n",
                          front_hc.c_str());
+        }
+        if (hc != "sibling") {   // (a host on the first core's sibling keeps today's layout: that sibling is its own)
+            std::vector<int> host_pool;
+            std::string pc = o.pool_cores, perr;
+            if (pc.empty())
+                if (const char* e = std::getenv("STRATA_POOL_CORES")) pc = e;
+            if (pc.empty()) host_pool = strata::kernels::cpu::detect_cpu_topology(true, o.pool_affinity).worker_cores;
+            else if (!strata::kernels::cpu::parse_pool_cores(pc, host_pool, perr)) host_pool.clear();
+            const std::string front_pc = strata::mixed_split::front_pool_cores(host_pool, o.front_args);
+            if (!front_pc.empty()) {
+                wa.push_back("--pool-cores");
+                wa.push_back(front_pc);
+                std::fprintf(stderr, "strata serve: mixed split: front pool cores %s, the SMT siblings of the host's "
+                                     "(override with --front-arg --pool-cores)\n", front_pc.c_str());
+            }
         }
         for (const std::string& a : o.front_args) wa.push_back(a);
         std::string werr;
