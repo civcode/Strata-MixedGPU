@@ -73,6 +73,17 @@ class Units(unittest.TestCase):
 
 
 class Sampling(unittest.TestCase):
+    def test_igpu_skipped(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            for card, labels in (("card1", ["vddgfx"]), ("card4", ["vddgfx", "vddnb"])):
+                dev = root / 'class' / 'drm' / card / 'device'
+                write(dev / 'vendor', '0x1002\n')
+                for i, lab in enumerate(labels):
+                    write(dev / 'hwmon' / 'hwmon1' / f'in{i}_label', lab + '\n')
+                write(dev / 'hwmon' / 'hwmon1' / 'power1_average', '1000000\n')
+            self.assertEqual([c[0].split(':')[1] for c in sp.amd_cards(root)], ['card1'])
+
     def test_sample_and_report(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)

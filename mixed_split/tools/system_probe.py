@@ -171,6 +171,13 @@ def read_pss_mib(pid, proc=PROC):
 
 # ---------------------------------------------------------------- GPUs
 
+def read_text(path):
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return None
+
+
 def amd_cards(sys_root=SYS):
     """[(name, device dir, power file)] for every AMD card; power1_average, else power1_input."""
     out = []
@@ -186,8 +193,11 @@ def amd_cards(sys_root=SYS):
                 continue
         except OSError:
             continue
+        hw = sorted((dev / "hwmon").glob("hwmon*")) if (dev / "hwmon").is_dir() else []
+        if any("vddnb" in (read_text(f) or "") for h in hw for f in h.glob("in*_label")):
+            continue          # the processor's built-in graphics (an APU's northbridge rail), not a card
         power = None
-        for h in sorted((dev / "hwmon").glob("hwmon*")) if (dev / "hwmon").is_dir() else []:
+        for h in hw:
             for f in ("power1_average", "power1_input"):
                 if (h / f).exists():
                     power = h / f
