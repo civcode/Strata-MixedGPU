@@ -112,6 +112,11 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   Human User asks for one run per configuration, one run is enough. Never compare a traced run with an untraced one.
   **The MTP drafter in every benchmark** (`"drafting": "mtp"`; the Human User, 2026-12-17): check the drafter the
   engine reports.
+- **Quick benches for development run with `--think`** (`--bench "... --think"`; the Human User, 2026-12-20). Without
+  it the suite runs thinking off, the server then adds the model card's instruct sampling (`presence_penalty 1.5`), and
+  a pipelined config decodes serially (report 0138): earlier quick-bench decode numbers of pipelined configs were
+  serial decode, and none is comparable with a `--think` run. Prompt numbers are unaffected. Published benchmarks: open
+  (the community benchmark's default is without `--think`); the Human User decides.
 - **Development iterations use the quick bench** (`bench_set.py --tool quick`: fixed prompts, chat and agent decode),
   with `STRATA_SPLIT_TIMING` where the question is where a window's time goes, and the system probe for per-card
   utilisation and power. **Agent runs (pi sessions) only when the Human User asks for them explicitly**, once the
