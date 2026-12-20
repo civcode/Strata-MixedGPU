@@ -5,8 +5,8 @@ Status: concept (Chat AI with the Human User, 2026-12-20; rewritten after report
 
 ## Goal
 
-One agent, answered faster by an RTX 4070 Ti SUPER and an R9700 together than by either card alone, through **real
-parallelism**: both cards working at the same time on the work of the same request.
+**Higher tok/s** (decode and prompt reading) from an RTX 4070 Ti SUPER and an R9700 together than from either card
+alone, through **real parallelism**: both cards working at the same time on the same request's tokens.
 
 **Principle: parallel work is never slower than serial.** Where it is, the implementation adds a cost; the cost is
 removed, not worked around.
@@ -93,8 +93,8 @@ the tokens are known, and the 4070 already reads chunk k+1 while the R9700 reads
 
 ### D. Several conversations at once
 
-The 4070 runs one agent's window while the R9700 runs another's: real parallelism without guessing, but only with
-several agents at once. Not the goal here.
+The 4070 runs one request's window while the R9700 runs another's: real parallelism without guessing, but it raises
+only the combined tok/s of several requests, not a single request's. Not the goal here.
 
 ## Next steps
 
