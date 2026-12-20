@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0136 open, 2026-12-20: build and quick check of the default front-stage placement).
+Turn holder: **Human User** (report 0136 in, 2026-12-20).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,12 @@ Turn holder: **Coding Agent** (handoff 0136 open, 2026-12-20: build and quick ch
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0136 (build of `f676d1edf`, one quick run each):** the default placement works: the front stage's main
+  thread on CPU 16 and its pool on 17-31, the host on 0 and 1-15, without options. Quick bench matches 0135's hand
+  placement (fl17 chat / agent decode 81.8 / 91.3 against 0134's 70.1 / 82.3). `check_off_is_vanilla.py` failed on six
+  files: five were the upstream backports, one `verify.cpp`'s window-limit constant. Fixed after the report
+  (`7357a3a45`): the check's reference includes the cherry-picked backports, and each window-limit use has a guarded
+  vanilla `#else`; 11 of 11. `verify.cpp` change not built yet.
 - **Report 0135 (short check, one quick run and one 10-minute pi session each):** confirmed that in serial 1+1 both
   processes put their main thread on CPU 0 and their pool on CPUs 1-15. With the front stage on the SMT siblings
   (`--front-arg --host-core sibling`, `--front-arg --pool-cores 17-31`): fl17 pi effective 100.4 against 82.6
