@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0143 open, 2026-12-20: c3, the commit wait and a three-start measurement).
+Turn holder: **Human User** (report 0143 in, 2026-12-20).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,13 @@ Turn holder: **Coding Agent** (handoff 0143 open, 2026-12-20: c3, the commit wai
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0143 (`feat/pipelined-1plus1`, `ac241337c`):** the front's pipelined commit waited for the 4070's window
+  (its last ~1 ms); now queued behind it on the same stream: commit call 0.78-0.97 -> 0.05 ms. Three untraced starts
+  each against serial: c3 chat -2.1% / agent +8.2%, forced miss -2.1% / -0.9%, prompts within 1%; no range apart.
+  Traced per token: serial 10.47 ms, c3 9.88, forced miss 10.22. The R9700's graph still 1.2-1.4 ms longer than serial
+  (the MTP chain beside it): M1. Tokens within tolerance against the same layout; against `--pipeline-windows 0` up to
+  1.54 nat with forced misses (different slot counts). Unchecked: a race between the front's worker thread and the
+  queued commit on one verifier (read as separate fields).
 - **Report 0142 (M2, partial; branch `feat/pipelined-1plus1`, `9dfb39579`, not merged):** c2a stopped at startup
   (dense loader, a compulsory-miss cache for the empty stage); **c3 built**: the pipelined loop sends stage 0 straight
   to the front worker, one HIP stage with two verifiers, prompt chunks stay 16,384. Trace: all guessed windows on the
