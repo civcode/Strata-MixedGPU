@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0141 open, 2026-12-20: 1 GB more host room; strata-split on the two R9700s).
+Turn holder: **Human User** (report 0141 in, 2026-12-20).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,10 @@ Turn holder: **Coding Agent** (handoff 0141 open, 2026-12-20: 1 GB more host roo
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0141:** 1,000 MiB more host room in 1+1 at 16 GB: +559 expert slots (6,506), decode unchanged (two starts
+  each). `strata-split` built for 2x R9700 but its rule refuses this model (experts IQ2_XS / IQ2_XXS, unreadable for
+  it; too big for two cards). **Architecture chosen (the Human User):** `.ai/FASTER_1PLUS1.md`, the 4070 as pipeline
+  stage 0 with the drafter, the R9700 as stage 1; the all-cards split dropped.
 - **Concept rewritten (2026-12-20):** `.ai/FASTER_1PLUS1.md` replaces `PIPELINE_1PLUS1.md`. The layer pipeline with
   guessing is shelved for decode; the drafter on the 4070 is small (its value: about 1 GB for the R9700's experts);
   the candidate for real parallelism is an expert split (both cards on every layer, as vanilla's `strata-split` on
