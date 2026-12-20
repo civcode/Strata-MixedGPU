@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0134 open, 2026-12-20: 1+1 at 16 GB with the corrected host reserve, 15 / 16 / 17 front layers).
+Turn holder: **Human User** (report 0134 in, 2026-12-20).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,13 @@ Turn holder: **Coding Agent** (handoff 0134 open, 2026-12-20: 1+1 at 16 GB with 
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0134 (1+1 at 16 GB, host reserve 16550 = the 4070's 300 MiB rule, 15 / 16 / 17 front layers, three pi
+  sessions each):** the host kept 4,096 resident KV in all three; the ~450 MiB went to expert slots (5,947 against
+  5,692). Front slots 7,680 / 8,192 / 8,489 (16 layers: all experts; 17: not all). pi effective: fl15 103.8, fl16
+  102.6 (overlap), fl17 82.6 (-20%, apart); prompt 32K-128K fl17 +4 to +7%. Keep 15 (setup's value). CPU package
+  about 95 W throughout (16 threads at 100%); GPU+CPU about 4.3-4.5 J/token. Merged: `.ai/PIPELINE_1PLUS1.md` (concept:
+  front stage as pipeline stage 0 with the drafter), the 16 GB reserve rule in the fair configs, the watchdog at 40% /
+  10 s in `PROJECT.md`.
 - **Report 0133 (partial; the memory-pressure watchdog stopped the third `nv-fair` start, PSI full 35.65%; third round
   and the 16 / 17 front-layer runs not run):** prompt bench, 1+1 at 16 GB against the 4070 alone with identical
   speculation: +139% at 4K, +21% at 16K, +44 to +45% at 32K-128K (ranges apart); chat / agent decode -4.6 / -7.1%
