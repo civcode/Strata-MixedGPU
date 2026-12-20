@@ -63,7 +63,10 @@ same session beyond its spread.
 3. The pipeline trace marks which card ran a guessed window (the R9700 must never).
 
 **Done when:**
-- the pipelined loop's tokens equal the serial loop's (up to CPU rounding, as vanilla states);
+- the pipelined loop's tokens equal the serial loop's **on the same layout** (the same expert slots: the pipelined
+  config with `STRATA_PIPELINE_SWITCH` `pw=0`), up to the near-tie tolerance of `.ai/RC.md`. Against a
+  `--pipeline-windows 0` start the slot counts differ and larger gaps are an expert-layout effect, not a pipeline
+  fault (the Human User, 2026-12-20; reports 0142, 0143);
 - with `STRATA_PIPELINE_FORCE_MISS=1` (every guess wrong) decode is not slower than serial: the principle's hard test;
 - the trace shows no guessed window on the R9700;
 - with normal guesses, decode at least equal to serial in chat and agent turns.
