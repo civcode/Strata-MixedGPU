@@ -398,7 +398,10 @@ def tokens_of(system_path):
                 if '"history"' in line:
                     hist = json.loads(line).get("history")
             if isinstance(hist, list):
-                return sum((r.get("generated") or r.get("completion_tokens") or 0) for r in hist)
+                # the server's request history: engine_generated (what the GPUs produced, also for a disconnected
+                # request), else output_tokens; generated / completion_tokens in older formats
+                return sum((r.get("engine_generated") or r.get("output_tokens") or r.get("generated")
+                            or r.get("completion_tokens") or 0) for r in hist)
     return None
 
 

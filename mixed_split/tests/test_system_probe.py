@@ -108,7 +108,7 @@ class Sampling(unittest.TestCase):
             self.assertEqual(last['mem']['used'], 40000)
             self.assertTrue(any(r['cpu_w'] for r in rows))
             # a run's phases next to it give joules per token
-            write(d / 'results' / 'r1' / 'phases.jsonl', json.dumps({'history': [{'generated': 500}, {'generated': 500}]}))
+            write(d / 'results' / 'r1' / 'phases.jsonl', json.dumps({'history': [{'engine_generated': 520, 'output_tokens': 518}, {'output_tokens': 480}]}))
             text = sp.report({'r1': str(out)})
             self.assertIn('generated tokens | 1000', text)
             self.assertIn('J per token (GPUs)', text)
