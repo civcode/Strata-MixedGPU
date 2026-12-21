@@ -11,7 +11,8 @@ when it was recorded).  Changes to each request:
   - `--sampling greedy` (the default, for profiling): temperature 0, top_p 1, top_k / min_p / typical_p / seed
     removed, seed 0, so the tokens are the same in every run;  `recorded` keeps the agent's settings;
   - `max_tokens` (and `max_completion_tokens`) = the tokens the request generated when recorded, so each request
-    decodes about as much as it did then;
+    decodes about as much as it did then; for a cancelled stream without usage, use its recorded chunk count as an
+    approximate cap; chunks need not be exactly one token each;
   - `stream: true` with usage, so time to first token and Strata's timings come back.
 Pauses: by default the replay waits between requests as long as the agent did (its tool runs; Strata's expert cache
 adapts then); `--no-pauses` drops them, `--pause-scale` scales them.
@@ -45,6 +46,8 @@ def load(recording):
 def prepare(r: dict, sampling: str) -> bytes:
     body = json.loads(r['request'])
     gen = (r.get('usage') or {}).get('completion_tokens')
+    if not gen and r.get('client_cancelled'):
+        gen = sum((r.get('chunks') or {}).get(k, 0) for k in ('reasoning', 'content', 'tool_calls'))
     if gen:
         body['max_tokens'] = int(gen)
         if 'max_completion_tokens' in body:
