@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0148 in, 2026-12-21).
+Turn holder: **Coding Agent** (handoff 0149 open, 2026-12-21: the guess gate, tokens and replays at 16 GB).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the

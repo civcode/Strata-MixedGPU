@@ -267,6 +267,16 @@ def session(name: str, cfg: Path, args: list, res: Path, sdma_on: bool = False) 
                                             str(res / "session"), "--url", "{url}", *args])
 
 
+def replay(name: str, cfg: Path, args: list, res: Path, sdma_on: bool = False) -> int:
+    """A recorded agent session replayed (mixed_split/tools/replay_session.py run): the same requests in the same order
+    for every config, greedy by default; `args` are the recording, then its options (e.g. --limit 30)."""
+    if not args:
+        print(f"{name}: --tool replay needs the recording as the first --bench argument", file=sys.stderr)
+        return 2
+    return served(name, cfg, res, sdma_on, [python(), str(ROOT / "mixed_split" / "tools" / "replay_session.py"), "run",
+                                            args[0], str(res / "replay"), "--url", "{url}", *args[1:]])
+
+
 def pi_agent_dir(src: Path, dst: Path, port: int) -> Path:
     """A copy of pi's agent folder (~/.pi/agent) for the benchmark: models.json, settings.json and auth.json only (no
     sessions), with every local baseUrl (127.0.0.1 or localhost) pointed at this tool's server port. The user's own
@@ -421,9 +431,11 @@ def main() -> int:
     ap.add_argument("--pi-count", type=int, default=1,
                     help="--tool pi: this many pi agents at once against one server (each in its own project copy)")
     ap.add_argument("--pi-args", default="", help="--tool pi: more options for pi, e.g. '--thinking high'")
-    ap.add_argument("--tool", choices=["quick", "standard", "session", "pi"], default="quick",
+    ap.add_argument("--tool", choices=["quick", "standard", "session", "replay", "pi"], default="quick",
                     help="quick: tools/strata_bench.py; standard: strata bench run (docs/BENCHMARK_PROTOCOL.md); "
-                         "session: the synthetic agent session (mixed_split/tools/agent_session.py run)")
+                         "session: the synthetic agent session (mixed_split/tools/agent_session.py run); "
+                         "replay: a recorded session (mixed_split/tools/replay_session.py run; --bench \"RECORDING "
+                         "[options]\")")
     ap.add_argument("--serve-from-checkout", action="store_true",
                     help="quick check and pi: start each run's server from its own CHECKOUT (serve/server.py or "
                          "terminal/serve/server.py) and measure it with this checkout's tools/strata_bench.py --url; "
@@ -528,6 +540,7 @@ def main() -> int:
                              checkout if a.serve_from_checkout else ROOT, a.pi_count) if a.tool == "pi" else
                   standard(name, cfg, args, res, name in on) if a.tool == "standard" else
                   session(name, cfg, args, res, name in on) if a.tool == "session" else
+                  replay(name, cfg, args, res, name in on) if a.tool == "replay" else
                   quick_served(name, cfg, args, res, name in on, checkout) if a.serve_from_checkout else
                   bench(cfg, args, res, name in on))
         except Interrupted as e:
