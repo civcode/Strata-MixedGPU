@@ -95,8 +95,8 @@ What `generate.cpp` adds:
   output head, runs the chain's stream at the default priority (`STRATA_MTP_PRIORITY` unset there), and raises the
   floor to the restored position after `Restore` / `Unpark` (the drafter's K/V is not saved with checkpoints or parks
   yet). The host's parks and restores pass no drafter K/V (`mtp_kv`). Unset or `0`: unchanged.
-- **The guess gate** (opt-in: `STRATA_MIXED_CHAIN_GATE=1`, c3 only; link protocol 6). In the pipelined loop, after a
-  wrong guess the drafter's chain is launched for A's drafts only (`S_mtp - 1` outputs). Once A's size is known, the
+- **The guess gate** (opt-in: `STRATA_MIXED_CHAIN_GATE=1`, c3 only; link protocol 6). In the pipelined loop, a chain
+  started fresh (after a wrong guess, or after a window that launched none) is launched for A's drafts only (`S_mtp - 1` outputs). Once A's size is known, the
   chain drafts on for B (`MtpDrafter::chain_extend`, up to `A.T - 1 + S_mtp` outputs) only when B could launch: A
   accepted whole with a chance of at least theta (`STRATA_PIPELINE_THETA`, 0.2; B's own chance is that times its
   bonus's, so below theta vanilla never launches B and its drafts were wasted). The windows launched are the same as

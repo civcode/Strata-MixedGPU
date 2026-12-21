@@ -21771,7 +21771,8 @@ int main(int argc, char** argv) {
                 int chain_n = 0;
                 int64_t pl_spec = 0, pl_on = 0, pl_undo = 0, pl_gate = 0, pl_fm = 0;
 #if defined(STRATA_MIXED_SPLIT)
-                // MIXED SPLIT, the guess gate (STRATA_MIXED_CHAIN_GATE=1): after a wrong guess the chain stops at A's
+                // MIXED SPLIT, the guess gate (STRATA_MIXED_CHAIN_GATE=1): a chain started fresh (after a wrong guess
+                // or a window that launched none) stops at A's
                 // drafts.  Once A's size is known it drafts on for B only when B could launch: A accepted whole with a
                 // chance of at least theta (B.p_on is that chance times its bonus's, so below theta B never launches and
                 // its drafts were work for nothing - on the front stage's card, beside A's own layers there)
@@ -22492,8 +22493,8 @@ int main(int argc, char** argv) {
                                  (long long) pl_on, (long long) pl_undo, (long long) pl_gate, theta);
 #if defined(STRATA_MIXED_SPLIT)
                     if (mixed_gate)
-                        std::fprintf(stderr, "strata pipeline: guess gate: after a wrong guess the chain drafted on for B %lld "
-                                             "times, stopped at A's drafts %lld times (theta %.2f)\n",
+                        std::fprintf(stderr, "strata pipeline: guess gate: of the chains started fresh (no guess carried on), %lld "
+                                             "drafted on for B, %lld stopped at A's drafts (theta %.2f)\n",
                                      (long long) gate_on, (long long) gate_off, theta);
 #endif
                     std::fprintf(stderr, "strata pipeline classes: fresh %.0f windows %.2f ms %.2f tok | speculative %.0f "
