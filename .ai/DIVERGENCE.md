@@ -107,6 +107,12 @@ What `generate.cpp` adds:
   for has landed (the front's `done` word is set at the first length already). `STRATA_DECODE_TIMING` prints the
   gate's counts per request. `STRATA_MIXED_FRONT_PRIO=1` (CUDA): the front stage's window stream at the middle
   priority, above the drafter's chain (default priority there). Unset: unchanged.
+- **The drafter on the front stage with more host cards (1+2)** (opt-in: `STRATA_MIXED_FRONT_DRAFTER=1`, any number of
+  host cards; `STRATA_MTP_STAGE0=1` keeps vanilla's meaning, the host's first card, when there are two). Vanilla's
+  `mtp_first` is off then (the drafter is not on a host card; if the front stage cannot load it, the host keeps it on
+  the last card). `MixedSplitDrafter` copies the rows from the last stage's card (`rows_dev`), with a copy stream per
+  card. The guess gate (`STRATA_MIXED_CHAIN_GATE=1`) works in every mixed pipeline: 1+1's c3 and the multi-stage loop
+  of 1+2. Unset: unchanged.
 - **Timing** (`STRATA_SPLIT_TIMING`, logging only): GPU events for the front stage's window, the link round trips, the
   host's wait on the ready word and each local stage's window. With c3, the HIP wait and graph timings are recorded
   only for confirmed windows.

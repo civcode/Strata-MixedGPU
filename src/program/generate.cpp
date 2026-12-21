@@ -2043,7 +2043,8 @@ struct MixedSplitDrafter final : strata::core::MtpDrafter::Remote {
     int max_t = 0;
     uint32_t seq = 0;
     int n_want = 0;                                            ///< the chain's outputs (chain_extend raises it)
-    cudaStream_t copy = nullptr;
+    int rows_dev = 0;                                          ///< the card of the rows it copies: the last stage's
+    cudaStream_t copy_on[8] = {};                              ///< a copy stream per such card
     std::chrono::steady_clock::time_point chain_t0;
     bool ready(std::string& err) const {
         if (host == nullptr || host->link == nullptr || rows_h == nullptr || chain == nullptr) {
@@ -2054,6 +2055,11 @@ struct MixedSplitDrafter final : strata::core::MtpDrafter::Remote {
     }
     bool copy_rows(const float* dev, int64_t n, float* dst, std::string& err) {
         return host->timed(n > strata::mixed_split::kDraftRows ? MixedSplitHost::kTMtpPromptRows : MixedSplitHost::kTMtpRows, [&] {
+            // the card the rows are on (the last stage's: rows_dev), its own copy stream
+            const int d = rows_dev;
+            if (d < 0 || d >= 8) { err = "mixed split: the drafter's rows are on an unexpected card"; return false; }
+            const strata::core::OnDevice on(d);
+            cudaStream_t& copy = copy_on[d];
             if (copy == nullptr && cudaStreamCreateWithFlags(&copy, cudaStreamNonBlocking) != cudaSuccess) {
                 err = "mixed split: the drafter's copy stream";
                 return false;
@@ -5103,11 +5109,15 @@ int main(int argc, char** argv) {
     bool front_pipe = false;   // the front stage of a host with --pipeline-windows: a verifier per window parity (set below)
     MixedSplitHost mixed_host;
     // STRATA_MTP_STAGE0=1 with one host card: the drafter on the front stage (handoff 0144; vanilla reads the switch as
-    // "the drafter on the first card", which in a mixed split is the front stage's).  The front stage says before the
-    // hello whether it could load it; if not, the host keeps it.
+    // "the drafter on the first card", which in a mixed split is the front stage's).  With more host cards it keeps
+    // vanilla's meaning (the host's first card); STRATA_MIXED_FRONT_DRAFTER=1 asks for the front stage's with any number.
+    // The front stage says before the hello whether it could load it; if not, the host keeps it.
     const bool front_drafter_wanted = [&] {
+        if (o.mtp.empty() || o.spec < 2 || front_lb < 2) return false;
+        const char* ef = std::getenv("STRATA_MIXED_FRONT_DRAFTER");
+        if (ef != nullptr) return std::atoi(ef) != 0;
         const char* e0 = std::getenv("STRATA_MTP_STAGE0");
-        return single_mixed_host && !o.mtp.empty() && o.spec >= 2 && e0 != nullptr && std::atoi(e0) != 0;
+        return single_mixed_host && e0 != nullptr && std::atoi(e0) != 0;
     }();
     MixedSplitDrafter mixed_drafter;
     mixed_drafter.host = &mixed_host;
@@ -7168,6 +7178,9 @@ int main(int argc, char** argv) {
     // source rows are copied over once per chain (stage_source_R), the draft head's rows once at load.
     const bool mtp_first = [&] {
         if (!mtp_first_ok || o.pipeline_windows < 2 || stages.empty() || batch_blocks_pw) return false;
+#if defined(STRATA_MIXED_SPLIT)
+        if (front_drafter_wanted) return false;   // the front stage's (kept on the last card if it does not load there)
+#endif
         const char* e = std::getenv("STRATA_MTP_STAGE0");
         if (e != nullptr) return std::atoi(e) != 0;   // 0 keeps the drafter on the last card, 1 asks for the first
         return mtp_first_default_on();
@@ -13302,6 +13315,9 @@ int main(int argc, char** argv) {
                 mixed_drafter.rows_h = (float*) region->slot(6);
                 mixed_drafter.chain = mixed_chain_h;
                 mixed_drafter.row_floats = (int64_t) g.hc * g.n_embd;
+                int here = 0;
+                if (cudaGetDevice(&here) != cudaSuccess) here = 0;
+                mixed_drafter.rows_dev = stages.empty() ? here : stages.back()->dev;   // (1+2: the last host card)
             }
             std::fprintf(stderr, "strata serve: mixed split: shared hand-off memory %.1f MiB (%d window rows, %lld prompt rows), %s\n",
                          (double) region->bytes() / 1048576.0, mixed_id.max_rows, (long long) mixed_rows_cap,
@@ -21777,7 +21793,7 @@ int main(int argc, char** argv) {
                 // chance of at least theta (B.p_on is that chance times its bonus's, so below theta B never launches and
                 // its drafts were work for nothing - on the front stage's card, beside A's own layers there)
                 static const bool mixed_gate_env = [] { const char* v = std::getenv("STRATA_MIXED_CHAIN_GATE"); return v != nullptr && std::atoi(v) != 0; }();
-                const bool mixed_gate = mixed_decode_pipe && mixed_gate_env;
+                const bool mixed_gate = front_lb >= 2 && mixed_gate_env;   // 1+1's c3 and the host-card stages (1+2)
                 bool chain_gate = false;   // the chain in flight is held at A's drafts until the gate decides
                 int64_t gate_on = 0, gate_off = 0;
 #endif
