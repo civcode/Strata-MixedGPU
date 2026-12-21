@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0154 open, 2026-12-21: 1+2 with the drafter on the 4070: all experts on the 4070, 14 front layers, the pool's spin off; one replay each).
+Turn holder: **Chat AI** (report 0154 in, 2026-12-21; next: the Human User decides).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,15 @@ Turn holder: **Coding Agent** (handoff 0154 open, 2026-12-21: 1+2 with the draft
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0154 (1+2 with the drafter on the 4070, one replay of `session-0151` each, `c3` first and last; 0152's
+  builds):** against `c3` (mean 144.46 decode, 1,719.7 prompt): `c3df` (all 7,680 experts on the 4070, 159 MiB free,
+  1,024-token front chunk) -3.7% / -3.2%; `c3d14` (14 front layers, auto cache 6,905 of 7,168: still 263 short, front
+  pool 73-75%) -7.9% / +2.6% (two runs); `c3dn` (`STRATA_POOL_SPIN_US=0`) -7.3% / -9.3% (prompt one run). The CPU
+  experts cost about half of `c3d`'s loss; the rest comes with the drafter on the 4070 (4070 50-54% busy against
+  37-38%, drafts accepted 77.5-78.1% against 81.3-82.2%; not separated). The spin costs no tok/s: without it CPU 48% ->
+  8.7%, package 102 -> 64 W. **For 1+2 the drafter stays on the last R9700 (`c3`).** Report 0153's long-prompt bug
+  with the drafter on the 4070: fixed on `chat/front-link-long-prompt` (`aea8877ab`, link lock and slot 8; link tests
+  pass; engine not built yet).
 - **Report 0153 (1+2 `c3` with the drafter on the 4070, `c3d`, and as `c3d` with layer 31 on the first R9700,
   `c3ds`; `2b29d2187`; `session-0151` replayed whole, two each):** engine decode `c3` 143.9, `c3d` 133.3 (-7.4%),
   `c3ds` 136.2 (-5.4%) tok/s; prompts 1,685 / 1,575 / 1,593 (-6.5% / -5.5%); ranges apart. Moving the drafter
