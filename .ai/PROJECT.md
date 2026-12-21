@@ -41,6 +41,15 @@ link of the NVIDIA card, ROCm's `core-X.Y` folder) are test points, not design a
    with its own libraries (`check_launch.py`).
 7. Numerical differences between CUDA and HIP are low priority.
 
+## The target (Human User, 2026-12-21)
+
+- **Mixed split 1+1, at 16 GB and 32 GB on the AMD card, clearly outperforms the 4070 alone.** In general a mixed split
+  must beat a single card in every case: prompt reading and decode, chat and agent work, on the same CPU settings.
+- Where the model fits on one card, the split must not lose either (fall back to one card, as vanilla's
+  `split_skip_if_fits` does).
+- Status 2026-12-21: prompt reading is ahead at 16 GB (+21 to +139%, report 0133); agent decode is still behind the
+  4070 alone (pi effective 4070 112.4, 1+1 16 GB 103.8–108.9 in reports 0133–0146, different nights).
+
 ## The second route: any order, any mix (Human User, 2026-12-18)
 
 - **Goal:** every process a full stage of the loop, whatever the vendor (front stage on CUDA or HIP, any order), so
@@ -120,8 +129,10 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
 - **Development iterations use the quick bench** (`bench_set.py --tool quick`: fixed prompts, chat and agent decode),
   with `STRATA_SPLIT_TIMING` where the question is where a window's time goes, and the system probe for per-card
   utilisation and power. **Agent runs (pi sessions) only when the Human User asks for them explicitly**, once the
-  development has converged (the Human User, 2026-12-20). GPU power and utilisation show where a card idles; they are
-  not the target, since wasted or waiting work also draws power.
+  development has converged (the Human User, 2026-12-20). GPU power and utilisation show how busy each card is: more
+  power is not a cost (the Human User, 2026-12-21: energy per token is not his concern), it is a sign of better
+  scheduling, as long as tok/s rises with it (wasted or waiting work also draws power: report 0146's c3 drew more
+  at equal tok/s).
 
 ## Safety in every turn with GPU runs
 
