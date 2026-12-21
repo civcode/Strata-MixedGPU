@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0150 open, 2026-12-21: the 4070 alone against `c3r` and `g4` on the same replay).
+Turn holder: **Chat AI** (report 0150 in, 2026-12-21).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,13 @@ Turn holder: **Coding Agent** (handoff 0150 open, 2026-12-21: the 4070 alone aga
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0150 (the same 36-request replay, two each, alternating; 0149's builds):** engine decode `nv` (4070 alone)
+  94.9, `c3r` 109.2, `g4` 108.1 tok/s; prompts 1,652 / 2,807 / 2,874 tok/s. 1+1 against the 4070 alone: decode +15.0%
+  (`c3r`) / +13.9% (`g4`), prompts +69.9% / +74.0%; `g4` against `c3r` -1.0% / +2.4%. Every difference is outside the
+  two-run spreads (decode 0.1-1.1%, prompts under 0.2%). This replay disagrees with the live pi sessions (0133 against
+  0146-0148: 1+1 16 GB 2-4% behind in decode), which were different nights, builds and work. `g4-np` not run.
+  While decoding: 4070 alone 170 W / 100%; `c3r` R9700 284 W / 98%, 4070 84 W / 28%; `g4` R9700 217 W / 90%, 4070
+  129 W / 47%.
 - **Report 0149 (the guess gate, `13ec5348b`; 16 GB, 15 front layers; one 36-request replay each):** tokens gate on
   against off 7 exact, 2 near, 0 over. Engine decode: `c3r` 108.1, `c3n` 105.2, `g2` 107.4, `g4` 109.3, `g6` 107.7
   tok/s (gate +2.1 to +3.9% against `c3n`, -0.6 to +1.1% against `c3r`; repeat spread about ±2%). Prompts +4.0 to

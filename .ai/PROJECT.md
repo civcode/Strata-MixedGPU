@@ -50,7 +50,8 @@ link of the NVIDIA card, ROCm's `core-X.Y` folder) are test points, not design a
   `split_skip_if_fits` does).
 - Status 2026-12-21: prompt reading is ahead at 16 GB (+21 to +139%, report 0133). Agent decode (pi effective 35/65)
   against the 4070 alone (112.4, report 0133, another night): 1+1 16 GB 107.5-110.4 (behind), 32 GB 118.7-120.8
-  (+6-7%, not yet clearly ahead; report 0147). Qwen4 and other models that fit on one card are out of scope for now.
+  (+6-7%, not yet clearly ahead; report 0147). On the same replay (report 0150) 1+1 16 GB is ahead: decode +14-15%,
+  prompts +70-74%. Qwen4 and other models that fit on one card are out of scope for now.
 
 ## The second route: any order, any mix (Human User, 2026-12-18)
 
