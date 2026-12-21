@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Human User** (report 0146 in, 2026-12-21).
+Turn holder: **Coding Agent** (handoff 0147 open, 2026-12-21: 16 front layers at 32 and 16 GB, serial and c3, with a 32 GB reference at 15).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
