@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0146 open, 2026-12-21: one hour, 1+1 at 16 GB, serial and c3, quick bench and 10-minute pi).
+Turn holder: **Human User** (report 0146 in, 2026-12-21).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,11 @@ Turn holder: **Coding Agent** (handoff 0146 open, 2026-12-21: one hour, 1+1 at 1
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0146 (1+1 at 16 GB, one quick start and one 10-minute pi session each, report 0145's build):** against
+  serial, c3 with the R9700 drafter: pi thinking 0.0%, tool calls +0.5%, effective +0.4%, GPU energy per token +19.7%;
+  c3 with the 4070 drafter: thinking -9.9%, tool calls -1.2%, effective -3.7%, energy +21.9%, 4K / 16K prompts +6.7 /
+  +3.7%. Average power serial / c3r / c3n: R9700 229 / 263 / 199 W, 4070 69 / 87 / 140 W. The pipeline gives no gain
+  on agent work at 16 GB; its wrong guesses cost energy.
 - **Report 0145 (`feat/pipelined-1plus1`, `012602f81`, `8a1ee942a`):** tokens: with the host's slots pinned
   (`STRATA_MIXED_PIN_HOST_SLOTS=1`) and the expert residents frozen (`--adapt-swaps 0`) all 18 probes within tolerance
   (serial and c3, 4070 drafter against R9700 drafter); with normal adaptive swaps 3 over. The gaps come from the cache's
