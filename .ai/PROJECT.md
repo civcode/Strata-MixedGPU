@@ -123,6 +123,11 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   state a larger budget; Chat AI tells the Human User when it hands it over.
 - Benchmarks: at least 3 runs per variant in alternating order, each from a fresh start; median and spread. Where the
   Human User asks for one run per configuration, one run is enough. Never compare a traced run with an untraced one.
+- **Replays of a recording (the Human User, 2026-12-21):** one run per config, with the reference config first and
+  last in the session (it shows drift). A replay averages over its requests: in reports 0150-0153 two runs of a config
+  differed by about 1% (up to 6%), and one run gave every conclusion of 5% or more. A second run of a config and its
+  reference only where the two land within about 3% of each other; differences that small are not compared across
+  sessions (`c3`: 145.8 in report 0152, 143.9 in 0153).
   **The MTP drafter in every benchmark** (`"drafting": "mtp"`; the Human User, 2026-12-17): check the drafter the
   engine reports.
 - **Quick benches for development run with `--think`** (`--bench "... --think"`; the Human User, 2026-12-20). Without

@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0153 in, 2026-12-21; next: the follow-up the Human User decides).
+Turn holder: **Coding Agent** (handoff 0154 open, 2026-12-21: 1+2 with the drafter on the 4070: all experts on the 4070, 14 front layers, the pool's spin off; one replay each).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
