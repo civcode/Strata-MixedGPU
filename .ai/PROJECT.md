@@ -44,7 +44,8 @@ link of the NVIDIA card, ROCm's `core-X.Y` folder) are test points, not design a
 ## The target (Human User, 2026-12-21)
 
 - **Mixed split 1+1, at 16 GB and 32 GB on the AMD card, clearly outperforms the 4070 alone.** In general a mixed split
-  must beat a single card in every case: prompt reading and decode, chat and agent work, on the same CPU settings.
+  must beat a single card in every case, on the same CPU settings. An all-over improvement is faster prompt reading
+  with decode on par (the Human User, 2026-12-21); on par = inside one session's spread (report 0123: about 1-3%).
 - Where the model fits on one card, the split must not lose either (fall back to one card, as vanilla's
   `split_skip_if_fits` does).
 - Status 2026-12-21: prompt reading is ahead at 16 GB (+21 to +139%, report 0133). Agent decode (pi effective 35/65)
