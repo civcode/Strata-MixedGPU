@@ -125,6 +125,19 @@ keeps serial.
   R9700 for room), replays of `session-0151`, one each, the best two repeated (about 55 minutes); config only. The
   aim: balance the two cards and close report 0151's decode gap (`g4` -4.5% against the 4070 alone).
 
+- **Three benchmark recordings, overnight** (the Human User, 2026-12-21: marked for later). Three pi sessions of 30
+  minutes each, the identical benchmark prompt (`.ai/runs/pi-sysgpu/prompt.md`), recorded on the 4070 alone with the
+  Human User's full pi setup (`bench_set.py --pi-agent-copy full`, extensions, skills, global `AGENTS.md`; without
+  `--no-extensions`), project folders outside the repository (`--pi-work-base`). One defined task, three trajectories:
+  three reproducible sets for `--tool replay`, each replayed whole or as a slice (`--limit N`) to fit the time. The
+  results per config: one value per recording and their mean, and whether all three point the same way. Recording
+  needs internet (web tools, FetchContent); the replays do not. Then: the 4070 alone, `c3r`, `g4` and the layer sweep
+  (above) on those sets.
+  **Fixed 10-minute slices** (the Human User, 2026-12-21): per recording an early, a middle and a late slice of about
+  10 minutes on the 4070 alone (`replay_session.py slice REC --minutes 10 [--start M]`), listed in `.ai/DATA.md` with
+  their exact `--start` and `--limit`. Development runs one fixed slice, always the same; a decision uses every slice
+  or the whole sets overnight.
+
 ## Risks and what stops a milestone
 
 | Risk | Where it shows | What then |
