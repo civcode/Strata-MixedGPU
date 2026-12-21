@@ -132,3 +132,17 @@ Power / utilisation while decoding: system-probe samples aligned to `/metrics` g
 No replay non-finite logits, window failures, chain failures or CPU hog warnings. Minimum MemAvailable 46,718–50,989 MiB, peak swap used 559–565 MiB, no memory watchdog stop. Sequential transient services (`bench_set.py --sysprobe --no-thp`), `HSA_ENABLE_SDMA=0` in configs and environment, cooperative shutdown and memory PSI ≥40% for 10 s watchdog. 27 starts including token controls, **71 min 44 s** including startup and checks (75-min limit). All after-run checks normal, scoped kernel excerpts empty, no GPU jobs left running. Token starts also had no non-finite, window, or chain failure; 116 reported driver pauses, longest 2,785 ms.
 
 Evidence under `out/handoff-0152/`: effective configs, outputs and check logs per start; `tokens.txt`, `trace-analysis.txt`, `trace-power.txt`, `summary.txt`, `replay-summary.md` (`replay_session.py summary`) and `sys.md` (`system_probe.py report`). Inputs: `model-iq3_xxs`, `pack-iq3_xxs`, `mtp-rt`, `mmproj`, `session-0151` in `.ai/DATA.md`; same expert profile as 0133 (`out/handoff-0127/mixed/data/expert-profile.bin`), and the nine token inputs from 0145 as archived by 0149.
+
+## Follow-up reference — one quick bench per config
+
+Added after the handoff closed at the user's request: “on second thought, please add the results to the report”. These starts are separate from the handoff budget and the full-replay results above.
+
+One fresh start each, in order `2x1`, `m`, `c3`, using the same engines and configs, `--runs 1 --long 64k,128k --think`, greedy sampling and MTP. Both long prompts were uncached: 64,080 and 128,015 input tokens. Parentheses are time to first token, not pure prompt time.
+
+| Config | 64K prompt tok/s (TTFT) | 128K prompt tok/s (TTFT) | Short chat decode tok/s (median) | Agent follow-up decode tok/s (median) |
+|---|---:|---:|---:|---:|
+| `2x1` (two R9700s) | 5,477.2 (11.74 s) | 5,791.7 (22.17 s) | 100.6 | 109.9 |
+| `m` | 5,199.1 (12.37 s) | 5,361.6 (23.94 s) | 113.8 | 123.4 |
+| `c3` | 5,169.2 (12.44 s) | 5,366.3 (24.00 s) | 124.2 | 131.9 |
+
+`2x1` read both long prompts fastest in this pass. `m` and `c3` were within 0.6% of each other at both lengths. The chat and agent tests used pipelined decode; each start logged one penalty fallback during setup, before the measured chat. These are single-start reference numbers, not repeat spreads. No failed benchmark requests or non-finite logits; all three after-run checks were normal. Raw results and logs: `out/handoff-0152/reference-quick/`.
