@@ -71,9 +71,14 @@ Turn holder: **Coding Agent** (handoff 0152 open, 2026-12-21: 1+2 with the 4070 
 - **Note from handoff 0152, before its report (the Human User, 2026-12-21):** run `replay-c32` (the second replay of
   `c3`: 1+2 with the 4070 as a pipeline stage of its own, `STRATA_MIXED_C3=1`, drafter on the last R9700) of
   `session-0151` reached, by `phase_tps.py`: overall 145.41 tok/s (23,585 tokens in 162.2 s), thinking 123.92 (8,369 in
-  67.5 s), tool calls 160.77 (15,177 in 94.4 s). The Human User: his best figures recorded so far. One greedy replay;
-  report 0152 puts it next to `2x`, `m` and `c3g` and the other `c3` run. For scale, the same recording in report 0151:
-  4070 alone 112-113 tok/s overall, 1+1 `g4` 106.
+  67.5 s), tool calls 160.77 (15,177 in 94.4 s). The Human User: very close to his best manual recording, a live
+  15-minute pi session on 1+2 (`--spec 5`, `--mtp-max-t 2`, `--mtp-window 16k`, `--layer-split auto`;
+  `HSA_ENABLE_SDMA=0`, `HIP_FORCE_DEV_KERNARG=0`, `GPU_MAX_HW_QUEUES=4`): 63 requests, engine decode 146.18 tok/s
+  (94,066 tokens in 643.5 s, drafts accepted 83.6%); phases overall 146.03, thinking 115.58 (24,040 in 208.0 s),
+  answering 98.44 (618), tool calls 162.77 (64,482 in 396.1 s). The replay against it: overall -0.4%, thinking +7.2%,
+  tool calls -1.2% (other work and sampling: live and sampled against a greedy replay of another session). One
+  greedy replay; report 0152 puts it next to `2x`, `m` and `c3g` and the other `c3` run. For scale, the same
+  recording in report 0151: 4070 alone 112-113 tok/s overall, 1+1 `g4` 106.
 - **Report 0151 (the pi benchmark session recorded on the 4070 alone, `session-0151`, 49 requests; replayed whole, two
   each, alternating):** engine decode `nv` 112.3, `c3r` 102.0 (spread 6.1%), `g4` 107.2 tok/s; prompts 553 / 1,248 /
   1,265 tok/s. Against the 4070 alone: decode -9.2% (`c3r`) / -4.5% (`g4`), prompts +126% / +129%. Same contexts as
