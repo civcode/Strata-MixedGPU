@@ -81,6 +81,7 @@ What `generate.cpp` adds:
   launch site so it also forces lookup guesses. No link change. Explicit local splits and the multi-host-card path
   still use 0077's attachment. All engine changes are guarded by `STRATA_MIXED_SPLIT`.
 - **Pipelined front commits** (report 0143): the front queues `pl_commit_async` behind the window and the snapshot event without joining the pool runner. The next run, undo or session operation still joins and checks it. In c3 the host keeps servicing HIP until the confirmed window raises its ready word before sending a speculative successor; otherwise the next `PlRun` would block on the same runner. No protocol or default change.
+- **Pinned host slots for layout comparisons** (0145): on a mixed host with a ranked native profile, `STRATA_MIXED_PIN_HOST_SLOTS=1` also limits the ranked prefix to the explicit `--expert-cache N`. The byte budget and free-room checks still apply. Auto and the front are unchanged.
 - **The MTP drafter on the front stage** (report 0144, opt-in: `STRATA_MTP_STAGE0=1` with one host card; link protocol
   5). `mtp.hpp` / `mtp.cpp`: a remote mode of `MtpDrafter` (`set_remote`): `load`, `bind` and the graph preparations
   do nothing, `bind_bytes` is 0, and `prefill`, `draft` / `draft_long`, `chain_launch` / `chain_outputs_ready` /

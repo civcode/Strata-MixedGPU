@@ -9763,7 +9763,15 @@ int main(int argc, char** argv) {
         const size_t keep_free = ((size_t) o.vram_reserve_mib << 20) + (size_t) pipe_first;
         size_t free_room = free_b > keep_free ? free_b - keep_free : 0;
         const uint64_t cap = std::min<uint64_t>(budget, (uint64_t) free_room);
+#if defined(STRATA_MIXED_SPLIT)
+        // Same-layout tests: an explicit host count is a ranked-prefix limit as well as a byte budget.
+        const char* pin = std::getenv("STRATA_MIXED_PIN_HOST_SLOTS");
+        const bool pin_host = front_lb > 0 && !auto_cache && pin && std::strcmp(pin, "1") == 0;
+#endif
         for (const auto& pr : profile) {
+#if defined(STRATA_MIXED_SPLIT)
+            if (pin_host && sized_slots.size() >= (size_t) o.expert_cache) break;
+#endif
             const uint64_t b = (uint64_t) strata::core::ExpertCache::slot_stride((int64_t) nib::slot_bytes(pr.first), slot_guard);
             if (used + b > cap) break;
             used += b;
