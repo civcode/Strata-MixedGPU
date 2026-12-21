@@ -120,8 +120,10 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
 - **Development iterations use the quick bench** (`bench_set.py --tool quick`: fixed prompts, chat and agent decode),
   with `STRATA_SPLIT_TIMING` where the question is where a window's time goes, and the system probe for per-card
   utilisation and power. **Agent runs (pi sessions) only when the Human User asks for them explicitly**, once the
-  development has converged (the Human User, 2026-12-20). GPU power and utilisation show where a card idles; they are
-  not the target, since wasted or waiting work also draws power.
+  development has converged (the Human User, 2026-12-20). GPU power and utilisation show how busy each card is: more
+  power is not a cost (the Human User, 2026-12-21: energy per token is not his concern), it is a sign of better
+  scheduling, as long as tok/s rises with it (wasted or waiting work also draws power: report 0146's c3 drew more
+  at equal tok/s).
 
 ## Safety in every turn with GPU runs
 
