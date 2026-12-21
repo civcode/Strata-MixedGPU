@@ -9,16 +9,19 @@
 #include "strata/mixed_split/front_stage.hpp"
 #include "strata/mixed_split/shared_region.hpp"
 
+#include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <vector>
 
 namespace strata::mixed_split {
 
-constexpr uint32_t kLinkProtocol = 6;   // 2: Images; 3: PlRun / PlCommit / PlUndo, a hand-off per window parity;
+constexpr uint32_t kLinkProtocol = 7;   // 2: Images; 3: PlRun / PlCommit / PlUndo, a hand-off per window parity;
                                         // 4: PfStart / PfWait, two prompt row buffers; 5: the drafter on the front stage
                                         // (MtpStatus, MtpPrefill, MtpDraft, MtpChain, MtpKvRestore; slots 6 and 7);
-                                        // 6: MtpChainExtend (the guess gate)
+                                        // 6: MtpChainExtend (the guess gate); 7: slot 8, the drafter's prompt rows
+                                        // of its own (MtpPrefill source 3: several host cards)
 constexpr uint32_t kLinkMagic = 0x314c4653;          // "SFL1"
 constexpr size_t kLinkMaxPayload = size_t(16) << 20; // tokens of one prompt chunk, with room to spare
 
@@ -113,7 +116,9 @@ int serve_front_greeted(int fd, FrontBackend& backend, const LinkIdentity& id, s
 /// The host's side: a FrontStage whose calls travel to the worker.
 class RemoteFrontStage final : public FrontStage {
 public:
-    /// `fd` is borrowed.  `timeout_ms` bounds every wait for a reply (< 0: no limit).
+    /// `fd` is borrowed.  `timeout_ms` bounds every wait for a reply (< 0: no limit).  Calls may come from several
+    /// threads (a layer split's last host stage sends the drafter's prompt rows from its own thread): each call's
+    /// request and reply are one exchange under a lock.
     RemoteFrontStage(int fd, int timeout_ms) : fd_(fd), timeout_ms_(timeout_ms) {}
 
     /// Identity and hand-off memory; must succeed before any other call.
@@ -139,15 +144,16 @@ public:
     bool shutdown(std::string& err);
 
     /// A transport or protocol error has closed the link; every later call fails with the same message.
-    bool broken() const { return broken_; }
+    bool broken() const { return broken_.load(); }
 
 private:
     int fd_;
     int timeout_ms_;
     uint64_t seq_ = 0;
     bool greeted_ = false;
-    bool broken_ = false;
-    std::string broken_why_;
+    std::atomic<bool> broken_{false};
+    std::string broken_why_;   // (written under mu_, or at the hello before any other call)
+    std::mutex mu_;            // one request and its reply at a time
     bool call(Frame& req, int pass_fd, std::string& err, std::vector<uint8_t>* reply = nullptr);
 };
 

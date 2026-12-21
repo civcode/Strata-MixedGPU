@@ -449,7 +449,7 @@ int serve_loop(int fd, FrontBackend& backend, std::string& err, bool greeted, Li
         }
         case Op::MtpPrefill: {   // (a window or a chunk in flight stays: the drafter is beside them)
             const int64_t n = f.a, cell0 = f.b, src = f.c;
-            if (n < 1 || cell0 < 0 || cell0 + n > id.max_context || src < 0 || src > 2 || (src == 0 && n > kDraftRows) ||
+            if (n < 1 || cell0 < 0 || cell0 + n > id.max_context || src < 0 || src > 3 || (src == 0 && n > kDraftRows) ||
                 f.payload.size() != 8 + (size_t) n * sizeof(int32_t)) {
                 e = "bad drafter rows";
                 break;
@@ -620,6 +620,7 @@ bool decode_images(const std::vector<uint8_t>& bytes, const LinkIdentity& id, Fr
 }
 
 bool RemoteFrontStage::call(Frame& req, int pass_fd, std::string& err, std::vector<uint8_t>* reply) {
+    std::lock_guard<std::mutex> lk(mu_);   // a request and its reply are one exchange (calls from several threads)
     if (broken_) { err = broken_why_; return false; }
     auto broke = [&](const std::string& why) {
         broken_ = true;
@@ -792,7 +793,7 @@ bool RemoteFrontStage::prefill_wait(int buf, std::string& err) {
 
 bool RemoteFrontStage::mtp_prefill(int src, int64_t n, int64_t cell0, int64_t prompt_len, const int32_t* next_tokens, std::string& err) {
     if (!greeted_) { err = "front link: no hello yet"; return false; }
-    if (n < 1 || next_tokens == nullptr || src < 0 || src > 2 || (src == 0 && n > kDraftRows) ||
+    if (n < 1 || next_tokens == nullptr || src < 0 || src > 3 || (src == 0 && n > kDraftRows) ||
         8 + (size_t) n * sizeof(int32_t) > kLinkMaxPayload) {
         err = "front link: bad drafter rows";
         return false;
@@ -824,6 +825,7 @@ bool RemoteFrontStage::mtp_draft(const DraftCall& c, DraftOut& out, std::string&
     const int32_t n = rep.size() >= 8 ? get<int32_t>(p) : 0;
     const int32_t k = rep.size() >= 8 ? get<int32_t>(p) : -1;
     if (k < 0 || k > kDraftMaxOut || rep.size() != 8 + 8 * (size_t) k) {
+        std::lock_guard<std::mutex> lk(mu_);
         broken_ = true;
         broken_why_ = err = "front link: a drafter reply of the wrong size";
         return false;
@@ -897,6 +899,7 @@ bool RemoteFrontStage::shutdown(std::string& err) {
     Frame f;
     f.op = Op::Shutdown;
     const bool ok = call(f, -1, err);
+    std::lock_guard<std::mutex> lk(mu_);
     if (!broken_) { broken_ = true; broken_why_ = "front link: closed by shutdown"; }
     return ok;
 }

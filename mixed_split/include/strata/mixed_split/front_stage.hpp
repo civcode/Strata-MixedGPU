@@ -197,7 +197,9 @@ public:
 
     // ---- the MTP drafter on the front stage (see DraftCall).  None of these ends a window or a prompt chunk in flight.
     /// MtpDrafter::prefill: the draft layer's K/V for cells [cell0, cell0 + n) from the rows in source `src` and
-    /// `next_tokens` (the token at cell + 1).  Returns when the rows have been read.
+    /// `next_tokens` (the token at cell + 1).  Returns when the rows have been read.  Sources: 0 the drafter's rows
+    /// (slot 6), 1 and 2 the prompt row buffers (slots 2 and 5: one host card, called on the thread that reads
+    /// the prompt), 3 the drafter's own prompt rows (slot 8: several host cards, from the last stage's thread).
     virtual bool mtp_prefill(int src, int64_t n, int64_t cell0, int64_t prompt_len, const int32_t* next_tokens, std::string& err) {
         (void) src; (void) n; (void) cell0; (void) prompt_len; (void) next_tokens;
         err = "this front stage has no drafter";

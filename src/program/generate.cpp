@@ -2038,6 +2038,8 @@ struct MixedSplitHost {
 struct MixedSplitDrafter final : strata::core::MtpDrafter::Remote {
     MixedSplitHost* host = nullptr;
     float* rows_h = nullptr;                                   ///< slot 6
+    float* prompt_rows_h = nullptr;                            ///< slot 8 (several host cards), else null
+    int64_t prompt_rows_cap = 0;                               ///< its rows
     strata::mixed_split::DraftChainSlot* chain = nullptr;      ///< slot 7
     int64_t row_floats = 0;                                    ///< hc * n_embd
     int max_t = 0;
@@ -2076,7 +2078,13 @@ struct MixedSplitDrafter final : strata::core::MtpDrafter::Remote {
         if (!ready(err)) return false;
         int src = 0;
         float* dst = rows_h;
-        if (n > strata::mixed_split::kDraftRows) {   // a prompt chunk: into the buffer its front rows came through
+        if (n > strata::mixed_split::kDraftRows && prompt_rows_h != nullptr) {
+            // several host cards: the last stage reports its chunk from its own thread while the first reads the next
+            // chunks (the prompt row buffers are theirs): the drafter's own slot, over the link's lock
+            if (n > prompt_rows_cap) { err = "mixed split: a prompt chunk larger than the drafter's prompt rows"; return false; }
+            dst = prompt_rows_h;
+            src = 3;
+        } else if (n > strata::mixed_split::kDraftRows) {   // a prompt chunk: into the buffer its front rows came through
             const int b = host->pf_used;
             if (b < 0 || b == host->pf_buf || n > host->pf_cap) {
                 err = "mixed split: no free prompt row buffer for the drafter's rows";
@@ -13240,7 +13248,7 @@ int main(int argc, char** argv) {
         float* mixed_rows_h = nullptr;        // slot 2 (host address: the prompt path copies to / from it)
         float* mixed_rows_b_h = nullptr;      // slot 5: the second prompt row buffer (a chunk read ahead, MixedSplitHost::prefill)
         // slots 6 and 7 (protocol 5): the drafter's rows and its chain's outputs (the drafter on the front stage)
-        const float* mixed_src_d[3] = {nullptr, nullptr, nullptr};   // the drafter's sources as the device sees them: slot 6, 2, 5
+        const float* mixed_src_d[4] = {nullptr, nullptr, nullptr, nullptr};   // the drafter's sources as the device sees them: slot 6, 2, 5, 8
         strata::mixed_split::DraftChainSlot* mixed_chain_h = nullptr;
         int64_t mixed_rows_cap = 0;
         strata::mixed_split::LinkIdentity mixed_id;
@@ -13259,9 +13267,12 @@ int main(int argc, char** argv) {
             std::string he;
             if (front_lb > 0) {
                 mixed_rows_cap = o.prefill_chunk;
+                // slot 8: the drafter's prompt rows of its own, needed only with the drafter on the front stage and
+                // several host cards (the last stage sends them from its own thread); a token slot otherwise
+                const size_t own_rows_b = mtp_remote && !stages.empty() ? (size_t) mixed_rows_cap * DB : 64;
                 if (!strata::mixed_split::SharedRegion::create({(size_t) mixed_id.max_rows * HB, 64, (size_t) mixed_rows_cap * DB, (size_t) mixed_id.max_rows * HB, 64,
                                                            (size_t) mixed_rows_cap * DB, (size_t) strata::mixed_split::kDraftRows * DB,
-                                                           sizeof(strata::mixed_split::DraftChainSlot)},
+                                                           sizeof(strata::mixed_split::DraftChainSlot), own_rows_b},
                                                           mixed_host.region, he)) {
                     std::fprintf(stderr, "strata serve: mixed split: %s\n", he.c_str());
                     return 1;
@@ -13285,11 +13296,11 @@ int main(int argc, char** argv) {
                 if (got != mixed_id)
                     why = got.model_fingerprint != mixed_id.model_fingerprint ? "the two engines did not load the same model files"
                                                                             : "the two engines differ in the model's shape, the split layer or the context";
-                else if (mixed_region.slots() != 8 || mixed_region.slot_bytes(0) != (size_t) mixed_id.max_rows * HB || mixed_region.slot_bytes(1) < 4 ||
+                else if (mixed_region.slots() != 9 || mixed_region.slot_bytes(0) != (size_t) mixed_id.max_rows * HB || mixed_region.slot_bytes(1) < 4 ||
                          mixed_region.slot_bytes(2) < DB || mixed_region.slot_bytes(3) != (size_t) mixed_id.max_rows * HB || mixed_region.slot_bytes(4) < 4 ||
                          mixed_region.slot_bytes(5) != mixed_region.slot_bytes(2) ||
                          mixed_region.slot_bytes(6) < (size_t) strata::mixed_split::kDraftRows * DB ||
-                         mixed_region.slot_bytes(7) < sizeof(strata::mixed_split::DraftChainSlot))
+                         mixed_region.slot_bytes(7) < sizeof(strata::mixed_split::DraftChainSlot) || mixed_region.slot_bytes(8) < 64)
                     why = "the hand-off memory has another layout";
                 if (!strata::mixed_split::front_accept_reply(strata::mixed_split::kWorkerSocketFd, seq, why.empty(), why, he) || !why.empty()) {
                     std::fprintf(stderr, "strata serve: front stage: %s\n", why.empty() ? he.c_str() : why.c_str());
@@ -13318,6 +13329,7 @@ int main(int argc, char** argv) {
             mixed_src_d[0] = (const float*) dev_of(6);
             mixed_src_d[1] = (const float*) dev_of(2);
             mixed_src_d[2] = (const float*) dev_of(5);
+            mixed_src_d[3] = (const float*) dev_of(8);
             mixed_chain_h = (strata::mixed_split::DraftChainSlot*) region->slot(7);
             if (front_lb > 0) {   // the host's side of a drafter on the front stage (used only with mtp.remote())
                 mixed_drafter.rows_h = (float*) region->slot(6);
@@ -13326,6 +13338,10 @@ int main(int argc, char** argv) {
                 int here = 0;
                 if (cudaGetDevice(&here) != cudaSuccess) here = 0;
                 mixed_drafter.rows_dev = stages.empty() ? here : stages.back()->dev;   // (1+2: the last host card)
+                if (region->slot_bytes(8) >= (size_t) mixed_rows_cap * DB && mixed_rows_cap > 0 && !stages.empty()) {
+                    mixed_drafter.prompt_rows_h = (float*) region->slot(8);
+                    mixed_drafter.prompt_rows_cap = mixed_rows_cap;
+                }
             }
             std::fprintf(stderr, "strata serve: mixed split: shared hand-off memory %.1f MiB (%d window rows, %lld prompt rows), %s\n",
                          (double) region->bytes() / 1048576.0, mixed_id.max_rows, (long long) mixed_rows_cap,
@@ -17153,6 +17169,10 @@ int main(int argc, char** argv) {
                 fb.f_mtp_prefill = [&, mtp_idle](int src, int64_t n, int64_t cell0, int64_t prompt_len, const int32_t* nx, std::string& e) -> bool {
                     if (!mtp_idle(e)) return false;
                     if (src > 0 && n > mixed_rows_cap) { e = "drafter rows past the prompt row buffer"; return false; }
+                    if (src == 3 && (size_t) n * (size_t) (g.hc * g.n_embd) * sizeof(float) > mixed_region.slot_bytes(8)) {
+                        e = "drafter rows past the drafter's prompt rows";   // (the host set slot 8 up for one host card)
+                        return false;
+                    }
                     const auto t0 = std::chrono::steady_clock::now();
                     mtp.set_prompt_len(prompt_len);
                     bool batched = false;

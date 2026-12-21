@@ -113,6 +113,13 @@ What `generate.cpp` adds:
   the last card). `MixedSplitDrafter` copies the rows from the last stage's card (`rows_dev`), with a copy stream per
   card. The guess gate (`STRATA_MIXED_CHAIN_GATE=1`) works in every mixed pipeline: 1+1's c3 and the multi-stage loop
   of 1+2. Unset: unchanged.
+  **Prompts of 32K and more (report 0153, fixed on `chat/front-link-long-prompt`):** with several host cards the layer
+  split's last stage reports each prompt chunk from its own thread (`next_->run_impl` under `std::async`), so the
+  drafter's rows went over the front link while the first stage sent the next chunks: two threads on one unlocked
+  socket (`front link: a reply out of order`), and the rows were written into the prompt row buffer the next chunk
+  reuses. Now every link call is one locked exchange (`RemoteFrontStage::mu_`), and with several host cards the
+  drafter's prompt rows have a slot of their own (slot 8, `MtpPrefill` source 3; link protocol 7). One host card:
+  unchanged (slot 8 is a 64-byte placeholder; the rows still go through the prompt row buffers on the one thread).
 - **c3 with several host cards** (opt-in: `STRATA_MIXED_C3=1`, a mixed split with more than one host card and
   `--pipeline-windows 2`; `.ai/design/c3-several-host-cards.md`). The decode loop runs the front process as front stage 0
   (`queue_remote`, `mixed_host.pl_commit`, PlUndo) and the host's stages but the last as front stages 1 .. n-1

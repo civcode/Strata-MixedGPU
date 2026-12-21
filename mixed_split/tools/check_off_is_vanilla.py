@@ -87,7 +87,11 @@ def backports(ref):
     """This branch's upstream backports since REF, oldest first (.ai/DIVERGENCE.md: cherry-picked with -x)."""
     out = subprocess.run(['git', '-C', str(REPO), 'log', '--reverse', '--format=%H', '--grep',
                           'cherry picked from commit', f'{ref}..HEAD'], text=True, capture_output=True, check=True)
-    return out.stdout.split()
+    # only picks that change an engine source (src/, include/: what is compared); a pick between this fork's own
+    # branches of repository files (AGENTS.md removed, 26862cfa6) is no backport and may not apply to vanilla
+    return [h for h in out.stdout.split()
+            if subprocess.run(['git', '-C', str(REPO), 'show', '--name-only', '--format=', h, '--', 'src', 'include'],
+                              text=True, capture_output=True, check=True).stdout.strip()]
 
 
 def reference_tree(ref, picks):

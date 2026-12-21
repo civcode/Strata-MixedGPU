@@ -955,6 +955,51 @@ void test_prefill_ahead() {
     if (backend.calls != want) for (const std::string& c : backend.calls) std::fprintf(stderr, "  call: %s\n", c.c_str());
 }
 
+// Report 0153: with several host cards the last stage sends the drafter's prompt rows (source 3, slot 8) from its own
+// thread while the first stage reads the next chunks over the same link.  Every call must get its own reply.
+void test_link_two_threads() {
+    Pair s;
+    test::BookBackend backend;
+    int rc = -1;
+    std::string serr;
+    std::thread worker([&] { rc = serve_front(s.worker, backend, serr); });
+    SharedRegion region;   // nine slots: slot 8 the drafter's prompt rows of its own
+    std::string err;
+    CHECK(SharedRegion::create({8 * sizeof(float) * 16, 64, 4096, 8 * sizeof(float) * 16, 64, 4096, 4096, sizeof(DraftChainSlot),
+                                4096}, region, err));
+    RemoteFrontStage front(s.host, 5000);
+    CHECK(front.hello(test_identity(), region, err));
+    constexpr int kChunks = 400;
+    std::atomic<int> bad_a{0}, bad_b{0};
+    std::thread last_stage([&] {   // the drafter's rows, chunk by chunk
+        const int32_t nx[3] = {2, 3, 4};
+        std::string e;
+        for (int i = 0; i < kChunks; ++i)
+            if (!front.mtp_prefill(3, 3, 3 * i, 3 * kChunks, nx, e)) bad_b++;
+    });
+    {   // the first stage: the next chunks, read ahead and waited for
+        const int32_t c[3] = {1, 2, 3};
+        std::string e;
+        for (int i = 0; i < kChunks; ++i) {
+            if (!front.prefill_start(c, 3, 3 * i, i & 1, e)) bad_a++;
+            if (!front.prefill_wait(i & 1, e)) bad_a++;
+        }
+    }
+    last_stage.join();
+    CHECK(bad_a.load() == 0 && bad_b.load() == 0);
+    CHECK(!front.broken());
+    if (front.broken() || bad_a.load() || bad_b.load()) std::fprintf(stderr, "  two threads: %d / %d failed calls\n", bad_a.load(), bad_b.load());
+    CHECK(front.shutdown(err));
+    worker.join();
+    CHECK(rc == 0);
+    int n_pf = 0, n_mtp = 0;
+    for (const std::string& c : backend.calls) {
+        if (c.rfind("pf_start", 0) == 0) n_pf++;
+        if (c.rfind("mtp_prefill 3 ", 0) == 0) n_mtp++;
+    }
+    CHECK(n_pf == kChunks && n_mtp == kChunks);
+}
+
 // The drafter on the front stage (handoff 0144): its calls beside a prompt chunk in flight, the draft's reply, the
 // chain's outputs in the shared slot, the status before the hello, the floor after session operations.
 void test_drafter_link() {
@@ -975,7 +1020,7 @@ void test_drafter_link() {
     CHECK(front.prefill_start(c1, 2, 3, 1, err));          // chunk 1 ahead, while chunk 0's final rows go to the drafter
     CHECK(front.mtp_prefill(1, 3, 0, 5, nx, err));         // ... from buffer 0: the chunk in flight stays
     CHECK(front.prefill_wait(1, err));
-    CHECK(!front.mtp_prefill(3, 3, 0, 5, nx, err));        // no such source (refused on the host)
+    CHECK(!front.mtp_prefill(4, 3, 0, 5, nx, err));        // no such source (refused on the host)
     CHECK(!front.mtp_prefill(0, kDraftRows + 1, 0, 5, nx, err));
     DraftCall d;
     d.T = 3;
@@ -1047,6 +1092,7 @@ void test_drafter_link() {
 int main(int argc, char** argv) {
     test_front_placement();
     test_drafter_link();
+    test_link_two_threads();
     test_token_key();
     test_pipelined_link();
     test_prefill_ahead();
