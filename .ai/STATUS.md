@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0149 open, 2026-12-21: the guess gate, tokens and replays at 16 GB).
+Turn holder: **Chat AI** (report 0149 in, 2026-12-21).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,13 @@ Turn holder: **Coding Agent** (handoff 0149 open, 2026-12-21: the guess gate, to
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0149 (the guess gate, `13ec5348b`; 16 GB, 15 front layers; one 36-request replay each):** tokens gate on
+  against off 7 exact, 2 near, 0 over. Engine decode: `c3r` 108.1, `c3n` 105.2, `g2` 107.4, `g4` 109.3, `g6` 107.7
+  tok/s (gate +2.1 to +3.9% against `c3n`, -0.6 to +1.1% against `c3r`; repeat spread about ±2%). Prompts +4.0 to
+  +5.3% with the 4070 drafter. The gate stopped 249 / 535 / 1,295 of 4,287 fresh chains at theta 0.2 / 0.4 / 0.6;
+  rolled-back guesses 3,046 -> 1,101. Gate and front priority were tested together. While decoding the R9700 is at
+  98% / 286 W with its own drafter and about 90% / 218 W with the 4070's at the same tok/s: it now waits about 10% of
+  the time. The log label was corrected (`072388d3b`, every fresh chain).
 - **Report 0148 (16 GB, 16 front layers, serial and c3 with and without `STRATA_SPEC_COST=1`; one start and one
   10-minute pi session each):** the cost-aware window gives no measurable gain (effective +2.7% serial, -2.9% c3).
   c3 against serial +4.1% (0147: +2.7%). Against the 4070 alone (0133): c3 -1.0%, ser-cost -2.3%, c3-cost -3.9%,
