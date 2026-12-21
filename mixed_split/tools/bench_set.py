@@ -319,12 +319,13 @@ def stop_group(p, name: str) -> None:
 
 
 def pi_session(name: str, cfg: Path, res: Path, sdma_on: bool, prompt: str, template: Path | None, agent_dir: Path,
-               minutes: float, pi_args: list, root: Path = ROOT, count: int = 1) -> int:
+               minutes: float, pi_args: list, root: Path = ROOT, count: int = 1, record: Path | None = None) -> int:
     """The pi coding agent (`pi --mode json -p PROMPT`) in a fresh project folder for `minutes`, against a server
     started from the config, with phase_probe.py sampling the server's telemetry; then pi is stopped (it is a client,
     not a GPU process) and the server cooperatively.  `count` > 1 (the Human User, 2026-12-19): that many pi agents at
     once, each in its own copy of the project (work-1, work-2, ...), so the server serves their conversations in turns
-    and parks and restores them; pi-N.jsonl / pi-N.err per agent."""
+    and parks and restores them; pi-N.jsonl / pi-N.err per agent.  `record`: pi talks to the server through
+    record_proxy.py (port PORT + 1), which writes the session into that folder, for replay_session.py."""
     import shutil
     import phase_probe
     names = [""] if count <= 1 else [f"-{i}" for i in range(1, count + 1)]
@@ -336,10 +337,34 @@ def pi_session(name: str, cfg: Path, res: Path, sdma_on: bool, prompt: str, temp
             shutil.copytree(template, work, symlinks=True)
         else:
             work.mkdir(parents=True)
-    agent = pi_agent_dir(agent_dir, res / "pi-agent", PORT)
+    agent = pi_agent_dir(agent_dir, res / "pi-agent", PORT + 1 if record else PORT)
 
     def client(url, env):
         env = dict(env, PI_CODING_AGENT_DIR=str(agent))
+        proxy = None
+        if record:                                       # not a GPU process: SIGINT, then wait
+            import socket
+            plog = open(res / "record-proxy.log", "w", encoding="utf-8")
+            proxy = subprocess.Popen([sys.executable, str(Path(__file__).resolve().parent / "record_proxy.py"),
+                                      "--listen", str(PORT + 1), "--upstream", url, "--out", str(record)],
+                                     stdout=plog, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                     start_new_session=True)
+            listening = False
+            for _ in range(100):
+                try:
+                    socket.create_connection(("127.0.0.1", PORT + 1), timeout=1).close()
+                    listening = True
+                    break
+                except OSError:
+                    if proxy.poll() is not None:
+                        break
+                    time.sleep(0.1)
+            if not listening:
+                if proxy.poll() is None:
+                    proxy.terminate()
+                    proxy.wait(timeout=30)
+                print(f"{name}: the recording proxy did not start (record-proxy.log)", file=sys.stderr)
+                return 2
         smp = phase_probe.Sampler(url, str(res / "phases.jsonl"))
         smp.start()
         t0 = time.time()
@@ -370,6 +395,14 @@ def pi_session(name: str, cfg: Path, res: Path, sdma_on: bool, prompt: str, temp
                 stop_group(p, name)
             for f in files:
                 f.close()
+            if proxy is not None:
+                import signal
+                proxy.send_signal(signal.SIGINT)
+                try:
+                    proxy.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    proxy.terminate()
+                    proxy.wait(timeout=30)
         smp.stop()
         agents = [{"agent": n.lstrip("-") or "1", "pi_exit": p.returncode if ended[i] is not None else None,
                    "ended_on_its_own_min": ended[i]} for i, (n, p) in enumerate(zip(names, procs))]
@@ -423,6 +456,9 @@ def main() -> int:
     ap.add_argument("--bench", default="--runs 5 --long 64k,128k",
                     help="options of the benchmark tool (default for the quick check: %(default)s)")
     ap.add_argument("--pi-prompt", type=Path, help="--tool pi: a file with the prompt")
+    ap.add_argument("--pi-record", type=Path, default=None, metavar="DIR",
+                    help="--tool pi: record the session (mixed_split/tools/record_proxy.py) into DIR, for --tool replay; "
+                         "it holds the prompts and tool output, so keep DIR outside the repository")
     ap.add_argument("--pi-template", type=Path, help="--tool pi: a folder copied as each run's fresh project folder")
     ap.add_argument("--pi-agent-dir", type=Path, default=Path.home() / ".pi" / "agent",
                     help="--tool pi: pi's agent folder to copy (models.json, settings.json, auth.json; default "
@@ -537,7 +573,8 @@ def main() -> int:
         try:
             rc = (pi_session(name, cfg, res, name in on, a.pi_prompt.read_text(encoding="utf-8"), a.pi_template,
                              a.pi_agent_dir, a.pi_minutes, shlex.split(a.pi_args),
-                             checkout if a.serve_from_checkout else ROOT, a.pi_count) if a.tool == "pi" else
+                             checkout if a.serve_from_checkout else ROOT, a.pi_count,
+                             a.pi_record.expanduser().resolve() if a.pi_record else None) if a.tool == "pi" else
                   standard(name, cfg, args, res, name in on) if a.tool == "standard" else
                   session(name, cfg, args, res, name in on) if a.tool == "session" else
                   replay(name, cfg, args, res, name in on) if a.tool == "replay" else
