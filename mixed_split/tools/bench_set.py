@@ -277,12 +277,21 @@ def replay(name: str, cfg: Path, args: list, res: Path, sdma_on: bool = False) -
                                             args[0], str(res / "replay"), "--url", "{url}", *args[1:]])
 
 
-def pi_agent_dir(src: Path, dst: Path, port: int) -> Path:
+def pi_agent_dir(src: Path, dst: Path, port: int, full: bool = False) -> Path:
     """A copy of pi's agent folder (~/.pi/agent) for the benchmark: models.json, settings.json and auth.json only (no
-    sessions), with every local baseUrl (127.0.0.1 or localhost) pointed at this tool's server port. The user's own
-    folder is not changed."""
+    sessions), with every local baseUrl (127.0.0.1 or localhost) pointed at this tool's server port. `full`: the whole
+    folder (extensions and their packages, skills, the global AGENTS.md: the setup as the user runs it) but its
+    sessions; pi's own installation (install/) is linked, not copied. The user's own folder is not changed."""
     import re
     import shutil
+    if full:
+        if dst.exists():
+            raise SystemExit(f"{dst} exists: every run starts from a fresh agent folder")
+        shutil.copytree(src, dst, symlinks=True, ignore_dangling_symlinks=True,
+                        ignore=lambda d, names: [n for n in names if Path(d) == src and n in ("sessions", "install")])
+        (dst / "sessions").mkdir(exist_ok=True)
+        if (src / "install").exists():
+            (dst / "install").symlink_to(src / "install", target_is_directory=True)
     dst.mkdir(parents=True, exist_ok=True)
     for f in ("models.json", "settings.json", "auth.json"):
         if (src / f).exists():
@@ -320,7 +329,7 @@ def stop_group(p, name: str) -> None:
 
 def pi_session(name: str, cfg: Path, res: Path, sdma_on: bool, prompt: str, template: Path | None, agent_dir: Path,
                minutes: float, pi_args: list, root: Path = ROOT, count: int = 1, record: Path | None = None,
-               work_base: Path | None = None) -> int:
+               work_base: Path | None = None, agent_full: bool = False) -> int:
     """The pi coding agent (`pi --mode json -p PROMPT`) in a fresh project folder for `minutes`, against a server
     started from the config, with phase_probe.py sampling the server's telemetry; then pi is stopped (it is a client,
     not a GPU process) and the server cooperatively.  `count` > 1 (the Human User, 2026-12-19): that many pi agents at
@@ -349,7 +358,7 @@ def pi_session(name: str, cfg: Path, res: Path, sdma_on: bool, prompt: str, temp
         else:
             work.mkdir(parents=True)
         (res / f"work{n}").symlink_to(work, target_is_directory=True)
-    agent = pi_agent_dir(agent_dir, res / "pi-agent", PORT + 1 if record else PORT)
+    agent = pi_agent_dir(agent_dir, res / "pi-agent", PORT + 1 if record else PORT, agent_full)
 
     def client(url, env):
         env = dict(env, PI_CODING_AGENT_DIR=str(agent))
@@ -475,6 +484,9 @@ def main() -> int:
     ap.add_argument("--pi-agent-dir", type=Path, default=Path.home() / ".pi" / "agent",
                     help="--tool pi: pi's agent folder to copy (models.json, settings.json, auth.json; default "
                          "%(default)s); its local baseUrl is pointed at this tool's server")
+    ap.add_argument("--pi-agent-copy", choices=["minimal", "full"], default="minimal",
+                    help="--tool pi: minimal (models.json, settings.json, auth.json) or full (the whole agent folder: "
+                         "extensions, skills, the global AGENTS.md; run without --no-extensions)")
     ap.add_argument("--pi-minutes", type=float, default=15, help="--tool pi: stop pi after this many minutes")
     ap.add_argument("--pi-count", type=int, default=1,
                     help="--tool pi: this many pi agents at once against one server (each in its own project copy)")
@@ -590,7 +602,7 @@ def main() -> int:
                              a.pi_agent_dir, a.pi_minutes, shlex.split(a.pi_args),
                              checkout if a.serve_from_checkout else ROOT, a.pi_count,
                              a.pi_record.expanduser().resolve() if a.pi_record else None,
-                             a.pi_work_base) if a.tool == "pi" else
+                             a.pi_work_base, a.pi_agent_copy == "full") if a.tool == "pi" else
                   standard(name, cfg, args, res, name in on) if a.tool == "standard" else
                   session(name, cfg, args, res, name in on) if a.tool == "session" else
                   replay(name, cfg, args, res, name in on) if a.tool == "replay" else
