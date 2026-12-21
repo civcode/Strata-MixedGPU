@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0147 open, 2026-12-21: 16 front layers at 32 and 16 GB, serial and c3, with a 32 GB reference at 15).
+Turn holder: **Chat AI** (report 0147 in, 2026-12-21).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,13 @@ Turn holder: **Coding Agent** (handoff 0147 open, 2026-12-21: 16 front layers at
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0147 (16 front layers at 32 and 16 GB, serial and c3, R9700 drafter; one start and one 10-minute pi
+  session each):** pi effective 35/65: 32 GB serial 118.7, c3 120.8; 16 GB serial 107.5, c3 110.4. c3 against serial
+  +1.8% (32 GB) / +2.7% (16 GB), inside one session's spread, at +30-40 W on the R9700 and +30 W on the 4070 while
+  writing. The 16th front layer: nothing measurable at 16 GB (-1.3% / +1.0% against 0146). 16 GB against 32 GB: -9%
+  effective, prompts -31% (4K) / -12% (32K). Utilisation while writing: R9700 81-91%, 4070 21-32%. The 32 GB 15-layer
+  pi session is unusable (pi probed the machine). Against the 4070 alone (report 0133, another night, effective
+  112.4): 1+1 32 GB about +6-7%, 16 GB about -2 to -4%.
 - **Report 0146 (1+1 at 16 GB, one quick start and one 10-minute pi session each, report 0145's build):** against
   serial, c3 with the R9700 drafter: pi thinking 0.0%, tool calls +0.5%, effective +0.4%, GPU energy per token +19.7%;
   c3 with the 4070 drafter: thinking -9.9%, tool calls -1.2%, effective -3.7%, energy +21.9%, 4K / 16K prompts +6.7 /

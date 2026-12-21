@@ -47,8 +47,9 @@ link of the NVIDIA card, ROCm's `core-X.Y` folder) are test points, not design a
   must beat a single card in every case: prompt reading and decode, chat and agent work, on the same CPU settings.
 - Where the model fits on one card, the split must not lose either (fall back to one card, as vanilla's
   `split_skip_if_fits` does).
-- Status 2026-12-21: prompt reading is ahead at 16 GB (+21 to +139%, report 0133); agent decode is still behind the
-  4070 alone (pi effective 4070 112.4, 1+1 16 GB 103.8–108.9 in reports 0133–0146, different nights).
+- Status 2026-12-21: prompt reading is ahead at 16 GB (+21 to +139%, report 0133). Agent decode (pi effective 35/65)
+  against the 4070 alone (112.4, report 0133, another night): 1+1 16 GB 107.5-110.4 (behind), 32 GB 118.7-120.8
+  (+6-7%, not yet clearly ahead; report 0147). Qwen4 and other models that fit on one card are out of scope for now.
 
 ## The second route: any order, any mix (Human User, 2026-12-18)
 
