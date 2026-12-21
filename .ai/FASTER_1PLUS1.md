@@ -154,7 +154,8 @@ agent runs only on the Human User's request.
 
 ## 8. Later
 
-- **1+2:** the same layout, the front with the drafter as stage 0 and the two R9700s after it.
+- **1+2:** the same layout, the front with the drafter as stage 0 and the two R9700s after it. Findings and open
+  questions for 1+2 (its prompt reading slower than 2x R9700, a third window): `.ai/design/parallel-1plus2.md`.
 
 ## 9. Not pursued
 
