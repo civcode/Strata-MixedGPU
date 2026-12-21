@@ -2078,7 +2078,13 @@ bool MtpDrafter::chain_launch(int T, const int32_t* tokens, int64_t p, int a, co
     h_row_[0] = a;
     h_row_[1] = 0;
     std::atomic_thread_fence(std::memory_order_seq_cst);
+#if defined(STRATA_MIXED_SPLIT)
+    if (stage_mark_) stage_mark_(stage_ctx_, cs_, false);
+#endif
     if (!stage_source_R(T, err)) return false;
+#if defined(STRATA_MIXED_SPLIT)
+    if (stage_mark_) stage_mark_(stage_ctx_, cs_, true);
+#endif
     chain_early_ = std::max(0, std::min(n_early, n_out));
     bool ok = cudaGraphLaunch(round_exec_[T], cs_) == cudaSuccess;
     if (ok && chain_early_ >= 1) ok = cudaEventRecord(ev_step_[0], cs_) == cudaSuccess;

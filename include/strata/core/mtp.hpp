@@ -215,6 +215,9 @@ public:
     void keep_binding() { keep_bind_ = true; }
     /// The front process: a host function on the drafter's stream after each chain output, in order (`last`: the
     /// final one), so the host reads the outputs from the shared memory as they land.
+    // Diagnostic events around the shared rows -> device copy on the front chain stream.
+    using StageMark = void (*)(void*, cudaStream_t, bool);
+    void set_chain_stage_mark(StageMark fn, void* ctx) { stage_mark_ = fn; stage_ctx_ = ctx; }
     using ChainPublish = void (*)(void* user, int j, int32_t tok, float prob, bool last);
     void set_chain_publish(ChainPublish fn, void* user) { publish_ = fn; publish_user_ = user; }
 #endif
@@ -401,6 +404,8 @@ private:
 #if defined(STRATA_MIXED_SPLIT)
     Remote* remote_ = nullptr;
     bool keep_bind_ = false;
+    StageMark stage_mark_ = nullptr;
+    void* stage_ctx_ = nullptr;
     ChainPublish publish_ = nullptr;
     void* publish_user_ = nullptr;
     struct PublishArg { MtpDrafter* d = nullptr; int j = 0; bool last = false; };

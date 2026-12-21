@@ -16669,7 +16669,7 @@ int main(int argc, char** argv) {
             enum { kFPrefill, kFImages, kFSteer, kFReset, kFSession, kFN };
             MixedSplitSum f_op[kFN];
             // --front-drafter (handoff 0144): each chain on this GPU, and the drafter's calls here (count, ms)
-            MixedSplitGpuSpan f_chain_gpu;
+            MixedSplitGpuSpan f_chain_gpu, f_chain_rows_gpu;
             MixedSplitSum f_mtp_chain_ms, f_mtp_draft_ms, f_mtp_pf_ms, f_mtp_rows_ms;
             MixedSplitPlMark* const f_mark[2] = {mixed_split_pl_mark(mixed_flag_h), mixed_split_pl_mark(mixed_flag_b_h)};
             for (MixedSplitPlMark* m : f_mark) { m->pos0.store(-1); m->end_ns.store(0); }
@@ -16742,6 +16742,12 @@ int main(int argc, char** argv) {
                                  (long long) (f_undo_busy - f_undo_busy0));
                 f_pl_right.mark(); f_pl_wrong.mark(); f_undo_wait.mark(); f_pl_run_ms.mark(); f_pl_commit_ms.mark();
                 f_undo_busy0 = f_undo_busy;
+                f_chain_rows_gpu.collect();
+                if (f_chain_rows_gpu.sum.n_new()) {
+                    std::fprintf(stderr, "strata serve: front chain shared rows to device %.3f ms (%lld)\n",
+                                 f_chain_rows_gpu.sum.avg_new(), (long long) f_chain_rows_gpu.sum.n_new());
+                    f_chain_rows_gpu.sum.mark();
+                }
                 f_chain_gpu.collect();
                 if (f_chain_gpu.sum.n_new() > 0 || f_mtp_draft_ms.n_new() > 0 || f_mtp_pf_ms.n_new() > 0 || f_mtp_rows_ms.n_new() > 0)
                     std::fprintf(stderr, "strata serve: front stage timing (STRATA_SPLIT_TIMING), the drafter %s: chain GPU %.3f ms (%lld), "
@@ -16819,12 +16825,18 @@ int main(int argc, char** argv) {
                 if (!f_pv[q]->pl_launch(T, tokens, pos0, e)) return false;
                 if (mixed_split_timing()) f_plg[q].mark(mixed_pl_stream, true);
                 strata::core::Verifier* const v = f_pv[q];
-                const bool ok = runner.start([&, v, q](const std::function<void()>& launched, std::string& je) {
+                const bool ok = runner.start([&, v, q, t0, pos0](const std::function<void()>& launched, std::string& je) {
                     launched();
                     for (;;) {   // the window served and polled to its end (the pipelined loop's pump)
                         if (v->service(win_pool_fn, win_pool_user, je) < 0) return false;
                         if (v->done(je)) {
-                            if (mixed_split_timing()) f_mark[q]->end_ns.store(mixed_split_now_ns(), std::memory_order_release);
+                            if (mixed_split_timing()) {
+                                const auto end = mixed_split_now_ns();
+                                f_mark[q]->end_ns.store(end, std::memory_order_release);
+                                if (pipe_dbg_env("STRATA_PIPELINE_TRACE"))
+                                    std::fprintf(stderr, "front span W %lld %lld %lld\n", (long long) pos0,
+                                                 (long long) std::chrono::duration_cast<std::chrono::nanoseconds>(t0.time_since_epoch()).count(), (long long) end);
+                            }
                             if (!v->pl_finish(nullptr, je)) return false;
                             if (drive.d.failed) { je = "the front stage's expert pool failed"; return false; }
                             return true;
@@ -17046,8 +17058,14 @@ int main(int argc, char** argv) {
                 }
                 mtp.set_window_R(f_mtp_rows);
                 mtp.set_source_R(mixed_src_d[0]);
+                if (mixed_split_timing()) mtp.set_chain_stage_mark([](void* u, cudaStream_t stream, bool end) {
+                    static_cast<MixedSplitGpuSpan*>(u)->mark(stream, end);
+                }, &f_chain_rows_gpu);
                 mtp.set_chain_publish([](void* u, int j, int32_t tok, float prob, bool last) {
+                    const bool trace = last && mixed_split_timing() && pipe_dbg_env("STRATA_PIPELINE_TRACE");
+                    const auto end = trace ? mixed_split_now_ns() : 0;
                     strata::mixed_split::chain_publish(static_cast<strata::mixed_split::DraftChainSlot*>(u), j, tok, prob, last);
+                    if (trace) std::fprintf(stderr, "front span E %lld\n", (long long) end);
                 }, mixed_chain_h);
                 if (!mtp.prepare_prefill(pe) || (front_pipe && !mtp.prepare_chain(pe))) {
                     std::fprintf(stderr, "strata serve: front stage: the drafter's graphs: %s\n", pe.c_str());
@@ -17102,7 +17120,11 @@ int main(int argc, char** argv) {
                     if (!mtp_idle(e)) return false;
                     const auto t0 = std::chrono::steady_clock::now();
                     strata::mixed_split::chain_begin(mixed_chain_h, c.seq);
-                    if (mixed_split_timing()) f_chain_gpu.mark(mtp.stream(), false);
+                    if (mixed_split_timing()) {
+                        if (pipe_dbg_env("STRATA_PIPELINE_TRACE"))
+                            std::fprintf(stderr, "front span C %lld\n", (long long) mixed_split_now_ns());
+                        f_chain_gpu.mark(mtp.stream(), false);
+                    }
                     if (!mtp.chain_launch(c.T, c.tokens.data(), c.p, c.a, c.force.data(), (int) c.force.size(), c.n_out, c.n_early, e)) {
                         strata::mixed_split::chain_fail(mixed_chain_h);
                         return false;
