@@ -138,6 +138,14 @@ keeps serial.
   their exact `--start` and `--limit`. Development runs one fixed slice, always the same; a decision uses every slice
   or the whole sets overnight.
 
+- **The two R9700s swapped, with heat and fan** (the Human User, 2026-12-21: marked for later). One R9700 runs
+  hotter and turns its fan up. 1+2 `c3` with the host cards in both orders (`"gpu": [1, 0]` and `"gpu_order":
+  "as_given"` against the usual order), the same replay slice, order A, B, B, A, each started with both junctions near
+  idle. Per physical card (PCI address) and position: edge, junction and memory temperature (average, peak), power
+  (average, peak, cap), fan duty and RPM, graphics clock while busy (throttling), busy %, plus tok/s; each card's PCIe
+  link speed and width. The hot card hot in both positions: physical (place in the case, cooler, fan curve); heat
+  that moves with the position: the stage's work. Report 0152/0153: the second R9700 limits `c3`'s decode.
+
 ## Risks and what stops a milestone
 
 | Risk | Where it shows | What then |
