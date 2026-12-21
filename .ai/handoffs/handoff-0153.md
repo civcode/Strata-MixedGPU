@@ -47,13 +47,18 @@ drafter on the 4070, and against that with one layer moved from the second R9700
    verdict to the next last-stage launch, as in report 0152.
 4. **Replays** of `session-0151` (whole), `bench_set.py --tool replay --sysprobe --no-thp`, in this order: `c3`, `c3d`,
    `c3ds`, `c3ds`, `c3d`, `c3`.
-5. `replay_session.py summary`; `system_probe.py report`.
+5. **Quick bench** (the Human User, 2026-12-21): one call per config, in the order `c3`, `c3d`, `c3ds`:
+   `bench_set.py --tool quick --bench "--long 64k,128k --think" --sysprobe --no-thp` (the default runs, 3; the default
+   prompt lengths plus 64K and 128K).
+6. `replay_session.py summary`; `system_probe.py report`.
 
 ## Hardware Test Budget
-70 minutes of GPU runs. If it runs short, drop the second `c3` first.
+95 minutes of GPU runs (70 for tasks 2-4, about 25 for the quick bench). If it runs short, drop the second `c3`
+replay first; keep the quick bench.
 
 ## Completion Criteria
-- The token comparison with its control, the two traces, and six replays; or where the set stopped and why.
+- The token comparison with its control, the two traces, six replays and three quick benches; or where the set stopped
+  and why.
 
 ## Reporting
 - Per start: layer plan, drafter's card, expert slots and VRAM per card, the log lines asked for.
@@ -62,4 +67,7 @@ drafter on the 4070, and against that with one layer moved from the second R9700
 - Per replay: wall time, engine decode tok/s, prompt tok/s, phase table, drafts accepted, generated tokens, pipeline
   and gate counts. Per config: mean, both values, spread. In percent: `c3d` and `c3ds` against `c3`, `c3ds` against
   `c3d`; outside both spreads or not. Also against report 0152's `m` and `2x` (another day; say so).
+- Quick bench per config: prompt tok/s per length (median and range of the three runs; 64K and 128K included), chat and
+  agent decode; in percent `c3d` and `c3ds` against `c3`, and against report 0152's single-start 64K / 128K values
+  (`2x` 5,477 / 5,792, `m` 5,199 / 5,362, `c3` 5,169 / 5,366; another day).
 - Power and utilisation per card while decoding; non-finite events, window failures, pauses.
