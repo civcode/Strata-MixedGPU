@@ -180,6 +180,15 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
   0074 traced it to layer 14, the front stage's last layer, where a covered layer's FFN write happens in another kernel.
   The likely cause is a rounding difference; not confirmed bit by bit.
 
+## Repository files
+
+- **`AGENTS.md` removed** (the Human User, 2026-12-21). pi and other coding agents read every `AGENTS.md` from their
+  working folder up: vanilla's (installing and contributing to upstream Strata) reached the pi benchmark's agent as
+  project instructions while its project folder was under `out/` (report 0151's recording). The links to it in
+  vanilla's `CONTRIBUTING.md`, `README.upstream.md`, the translated READMEs and `docs/` now point at a missing file;
+  upstream's copy is at https://github.com/Niko1221/Strata/blob/main/AGENTS.md. The handoff agents' rules are in
+  `.ai/WORKFLOW.md` and `.ai/PROJECT.md`.
+
 ## Vanilla findings (upstream candidates, not caused by this branch)
 
 - **HIP first copy stream:** on gfx1201 with ROCm 10.1, the first conversation copy stream and event take about
