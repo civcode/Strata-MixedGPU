@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0148 open, 2026-12-21: 16 GB serial and c3, with and without the cost-aware MTP window).
+Turn holder: **Chat AI** (report 0148 in, 2026-12-21).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,12 @@ Turn holder: **Coding Agent** (handoff 0148 open, 2026-12-21: 16 GB serial and c
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0148 (16 GB, 16 front layers, serial and c3 with and without `STRATA_SPEC_COST=1`; one start and one
+  10-minute pi session each):** the cost-aware window gives no measurable gain (effective +2.7% serial, -2.9% c3).
+  c3 against serial +4.1% (0147: +2.7%). Against the 4070 alone (0133): c3 -1.0%, ser-cost -2.3%, c3-cost -3.9%,
+  ser -4.9%. The same configs as 0147 moved -5.6% / +5.0% in thinking between nights: live pi sessions follow different
+  trajectories (thinking 73 to 326 s), so differences below about 6% in thinking and 2-3% in tool calls are not
+  findings. While writing, the R9700 is 96-98% busy, the 4070 22-35%.
 - **Report 0147 (16 front layers at 32 and 16 GB, serial and c3, R9700 drafter; one start and one 10-minute pi
   session each):** pi effective 35/65: 32 GB serial 118.7, c3 120.8; 16 GB serial 107.5, c3 110.4. c3 against serial
   +1.8% (32 GB) / +2.7% (16 GB), inside one session's spread, at +30-40 W on the R9700 and +30 W on the 4070 while
