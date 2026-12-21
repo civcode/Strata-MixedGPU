@@ -2,7 +2,7 @@
 """Replay a recorded agent session (record_proxy.py) against a freshly started Strata server, and summarise runs.
 
     replay_session.py run RECORDING OUT_DIR [--url http://127.0.0.1:8081] [--sampling greedy|recorded]
-        [--no-pauses | --pause-scale X] [--limit N] [--sample-s 30]
+        [--no-pauses | --pause-scale X] [--start M] [--limit N] [--sample-s 30]
     replay_session.py summary OUT_DIR [OUT_DIR ...] [--markdown FILE]
 
 `run` sends the recording's chat-completion requests in order, each with its recorded body, so every replay reads the
@@ -103,7 +103,8 @@ def phases(chunks):
 
 
 def cmd_run(a):
-    recs = load(a.recording)[: a.limit or None]
+    allr = load(a.recording)
+    recs = allr[a.start: a.start + a.limit if a.limit else None]   # --start: the first one reads its context cold
     if not recs:
         raise SystemExit('replay_session: no chat-completion requests in ' + a.recording)
     out = Path(a.out)
@@ -211,6 +212,24 @@ def cmd_summary(a):
     return 0
 
 
+def cmd_slice(a):
+    """The requests that took `minutes` while recording (server time plus the pauses a replay keeps), from --start: the
+    --limit for a replay of about that length on the recording's own config (faster configs finish sooner)."""
+    recs = load(a.recording)
+    t, n = 0.0, 0
+    for i in range(a.start, len(recs)):
+        r = recs[i]
+        gap = (r.get('t_start') or 0) - (recs[i - 1].get('t_end') or 0) if i > a.start else 0.0
+        step = max(0.0, (r.get('t_end') or 0) - (r.get('t_start') or 0)) + max(0.0, gap)
+        if n and t + step > 60.0 * a.minutes:
+            break
+        t += step
+        n += 1
+    print(f'{a.recording}: {len(recs)} requests; from --start {a.start}: --limit {n} took {t / 60.0:.1f} min while '
+          f'recording')
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -221,15 +240,21 @@ def main():
     r.add_argument('--sampling', choices=('greedy', 'recorded'), default='greedy')
     r.add_argument('--no-pauses', action='store_true')
     r.add_argument('--pause-scale', type=float, default=1.0)
+    r.add_argument('--start', type=int, default=0, help='skip the first M requests (a slice from the middle; its first '
+                   'request reads its whole context, as after a restart)')
     r.add_argument('--limit', type=int, default=0)
     r.add_argument('--sample-s', type=float, default=30)
     r.add_argument('--rss-match', default=r'strata|server\.py|front')
     r.add_argument('--api-key-env', default=None)
+    c = sub.add_parser('slice', help='the --limit for a replay of about N minutes')
+    c.add_argument('recording')
+    c.add_argument('--minutes', type=float, default=10)
+    c.add_argument('--start', type=int, default=0)
     s = sub.add_parser('summary')
     s.add_argument('dirs', nargs='+')
     s.add_argument('--markdown')
     a = ap.parse_args()
-    return cmd_run(a) if a.cmd == 'run' else cmd_summary(a)
+    return cmd_run(a) if a.cmd == 'run' else cmd_slice(a) if a.cmd == 'slice' else cmd_summary(a)
 
 
 if __name__ == '__main__':
