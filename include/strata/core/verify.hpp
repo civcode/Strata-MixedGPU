@@ -236,6 +236,9 @@ public:
         std::function<bool(int n_keep, std::string& err)> pl_commit;
     };
     void set_front(FrontCalls calls) { front_ = std::move(calls); }
+    /// `pl_launch` / `pl_commit` forwarded (true, the default) or not: the decode loop's c3 with several host cards
+    /// runs the front stage as its own pipeline stage and turns them off for the loop (the prompt's windows keep them)
+    void set_front_pl(bool on) { front_pl_on_ = on; }
     /// MIXED SPLIT, STRATA_SPLIT_TIMING (logging only): called on this stage's stream just before (`after` false) and
     /// just after (true) its window graph is launched, so events recorded there time the window on the GPU.
     void set_launch_mark(std::function<void(cudaStream_t cs, bool after)> f) { launch_mark_ = std::move(f); }
@@ -630,6 +633,7 @@ private:
     void* next_user_ = nullptr;
 #if defined(STRATA_MIXED_SPLIT)
     FrontCalls front_;                   ///< set_front
+    bool front_pl_on_ = true;            ///< set_front_pl
     std::function<void(cudaStream_t, bool)> launch_mark_;   ///< set_launch_mark
 #endif
     bool ple_stage() const { return lb_ <= 1 && 1 < le_; }   ///< holds layer 1, where the PLE block runs

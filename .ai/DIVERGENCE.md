@@ -113,6 +113,13 @@ What `generate.cpp` adds:
   the last card). `MixedSplitDrafter` copies the rows from the last stage's card (`rows_dev`), with a copy stream per
   card. The guess gate (`STRATA_MIXED_CHAIN_GATE=1`) works in every mixed pipeline: 1+1's c3 and the multi-stage loop
   of 1+2. Unset: unchanged.
+- **c3 with several host cards** (opt-in: `STRATA_MIXED_C3=1`, a mixed split with more than one host card and
+  `--pipeline-windows 2`; `.ai/design/c3-several-host-cards.md`). The decode loop runs the front process as front stage 0
+  (`queue_remote`, `mixed_host.pl_commit`, PlUndo) and the host's stages but the last as front stages 1 .. n-1
+  (`pl_rem`: `VF`, `pl_snaps`, `pl_stream` and the PLE history are mapped to host stages); vanilla's scheduling, guesses,
+  commits and undo otherwise. `Verifier::set_front_pl(false)` turns off the first host stage's forwarding to the front
+  stage for the loop (0077's `FrontCalls::pl_launch` / `pl_commit`); the prompt's windows and the serial loop keep it.
+  Unset: unchanged.
 - **Timing** (`STRATA_SPLIT_TIMING`, logging only): GPU events for the front stage's window, the link round trips, the
   host's wait on the ready word and each local stage's window. With c3, the HIP wait and graph timings are recorded
   only for confirmed windows.
