@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0153 open, 2026-12-21: 1+2 `c3` with the drafter on the 4070, and one layer moved off the second R9700).
+Turn holder: **Chat AI** (report 0153 in, 2026-12-21; next: the follow-up the Human User decides).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,20 @@ Turn holder: **Coding Agent** (handoff 0153 open, 2026-12-21: 1+2 `c3` with the 
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0153 (1+2 `c3` with the drafter on the 4070, `c3d`, and as `c3d` with layer 31 on the first R9700,
+  `c3ds`; `2b29d2187`; `session-0151` replayed whole, two each):** engine decode `c3` 143.9, `c3d` 133.3 (-7.4%),
+  `c3ds` 136.2 (-5.4%) tok/s; prompts 1,685 / 1,575 / 1,593 (-6.5% / -5.5%); ranges apart. Moving the drafter
+  relieved the second R9700 (82% -> 54% busy, 250 -> 130 W; speculative window -0.4-0.5 ms) but the 4070 became the
+  limit (38% -> 54% busy), the last stage's launch spacing stayed 9.1-9.2 ms, and fewer guesses held (77.5-78.6%
+  against 80.8-82.1%). The drafter's 1,272 MiB leave the 4070 6,881 of its 7,680 experts: the missing 799 go to the
+  front process's CPU pool, whose 15 workers then spin through the whole decode (whole machine 48% against 5-6.5%,
+  CPU package 102 W against 49 W); with all 7,680 on the 4070 the pool is idle. Quick bench: in `c3d` and `c3ds`
+  every prompt of 32K or more failed (`front link: a reply out of order` after the front's drafter prompt K/V, then
+  an engine restart); 4K/16K worked (+7% at 16K against `c3`). Not seen in 1+1 `g4` (0149's long suite). `c3` 64K /
+  128K 5,146 / 5,177 tok/s. Tokens: first differences at the first output token, before any chain; one or two probes
+  over against `c3` (none in the control): the replays are provisional by count. Proposed tests (no engine change):
+  `c3d` with all 7,680 experts on the 4070 (`--front-arg --expert-cache 7680`, 159 MiB free), and
+  `STRATA_POOL_SPIN_US=0`. The CPU-expert count per window is not counted in pipelined decode.
 - **Report 0152 (1+2 with the 4070 as a decode stage of its own, `STRATA_MIXED_C3=1`; `2b29d2187`; `session-0151`
   replayed whole, two each):** engine decode `2x` (two R9700s) 133.0, `m` (1+2 as before) 143.1 (spread 3.9%), `c3`
   145.8, `c3g` (gate, theta 0.4) 137.0 tok/s; prompts 1,512 / 1,695 / 1,716 / 1,730. 1+2 against `2x`: decode
