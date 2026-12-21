@@ -117,6 +117,13 @@ keeps serial.
 ## Later
 
 - **1+2:** the front stage with the drafter as stage 0, the two R9700s after it (`FASTER_1PLUS1.md` section 8).
+  Implemented on `feat/pipelined-1plus1` (`STRATA_MIXED_C3`, `STRATA_MIXED_FRONT_DRAFTER`; `.ai/design/c3-several-host-cards.md`),
+  tested in handoff 0152.
+- **1+1 16 GB: more layers on the 4070** (the Human User, 2026-12-21: marked for later). Report 0151: while decoding the
+  R9700 is 91-98% busy, the 4070 27-45%, and the 4070 alone runs all 48 layers with 5,499 expert slots at 112 tok/s, so
+  the 4070 needs no full expert coverage of its layers. A sweep of 15, 18, 21 and 24 front layers (drafter on the
+  R9700 for room), replays of `session-0151`, one each, the best two repeated (about 55 minutes); config only. The
+  aim: balance the two cards and close report 0151's decode gap (`g4` -4.5% against the 4070 alone).
 
 ## Risks and what stops a milestone
 
