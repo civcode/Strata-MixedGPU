@@ -215,6 +215,13 @@ public:
         err = "this front stage has no drafter";
         return false;
     }
+    /// MtpDrafter::chain_extend for chain `seq` (the guess gate): its steps up to `n_out` outputs go on behind it, the
+    /// outputs land in the chain slot as before.  Returns once launched; never waits for the chain.
+    virtual bool mtp_chain_extend(uint32_t seq, int n_out, std::string& err) {
+        (void) seq; (void) n_out;
+        err = "this front stage has no drafter";
+        return false;
+    }
     /// MtpDrafter::kv_restore (a ring's cells below `upto` from its host copy).
     virtual bool mtp_kv_restore(int64_t upto, std::string& err) {
         (void) upto;

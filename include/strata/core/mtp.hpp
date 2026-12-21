@@ -208,7 +208,17 @@ public:
         /// the outputs landed (into tok / prob from `from` on) and whether the chain has ended; false: an error
         virtual bool chain_read(int from, int32_t* tok, float* prob, int& landed, bool& done, std::string& err) = 0;
         virtual void kv_restore(int64_t upto) = 0;
+        /// chain_extend on the front stage's drafter (the guess gate)
+        virtual bool chain_extend(int n_out, std::string& err) {
+            (void) n_out;
+            err = "mtp: this drafter cannot extend a chain";
+            return false;
+        }
     };
+    /// MIXED SPLIT (the guess gate): `n_out` outputs for the chain launched last, its first ones kept: the steps after
+    /// them go on the drafter's stream behind the chain, each output published and evented as chain_launch's.  Only
+    /// right after chain_launch, before any other call on this drafter; the chain may have ended already.
+    bool chain_extend(int n_out, std::string& err);
     void set_remote(Remote* r, int max_t) { remote_ = r; max_t_ = max_t; }
     bool remote() const { return remote_ != nullptr; }
     /// The front process: `bind` ran already (before the expert cache was sized); a later bind keeps it.
@@ -408,6 +418,7 @@ private:
     void* stage_ctx_ = nullptr;
     ChainPublish publish_ = nullptr;
     void* publish_user_ = nullptr;
+    int64_t chain_cell0_ = 0;            ///< the chain's output 0 cell (p + a): chain_extend stages the cells after it
     struct PublishArg { MtpDrafter* d = nullptr; int j = 0; bool last = false; };
     PublishArg pub_[16];
     static void publish_cb(void* arg);

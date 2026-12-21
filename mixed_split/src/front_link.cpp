@@ -486,6 +486,10 @@ int serve_loop(int fd, FrontBackend& backend, std::string& err, bool greeted, Li
             ok = backend.mtp_chain(c, e);
             break;
         }
+        case Op::MtpChainExtend:
+            if (f.a < 1 || f.a > kDraftMaxOut || f.c < 0 || f.c > (int64_t) 0xffffffffLL) { e = "bad drafter chain extension"; break; }
+            ok = backend.mtp_chain_extend((uint32_t) f.c, (int) f.a, e);
+            break;
         case Op::MtpKvRestore:
             if (f.a < 0 || f.a > id.max_context) { e = "bad drafter position"; break; }
             ok = backend.mtp_kv_restore(f.a, e);
@@ -845,6 +849,16 @@ bool RemoteFrontStage::mtp_chain(const DraftCall& c, std::string& err) {
     f.b = c.p;
     f.c = c.a;
     f.payload = encode_draft(c, true);
+    return call(f, -1, err);
+}
+
+bool RemoteFrontStage::mtp_chain_extend(uint32_t seq, int n_out, std::string& err) {
+    if (!greeted_) { err = "front link: no hello yet"; return false; }
+    if (n_out < 1 || n_out > kDraftMaxOut) { err = "front link: bad drafter chain extension"; return false; }
+    Frame f;
+    f.op = Op::MtpChainExtend;
+    f.a = n_out;
+    f.c = (int64_t) seq;
     return call(f, -1, err);
 }
 

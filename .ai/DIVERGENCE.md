@@ -95,6 +95,18 @@ What `generate.cpp` adds:
   output head, runs the chain's stream at the default priority (`STRATA_MTP_PRIORITY` unset there), and raises the
   floor to the restored position after `Restore` / `Unpark` (the drafter's K/V is not saved with checkpoints or parks
   yet). The host's parks and restores pass no drafter K/V (`mtp_kv`). Unset or `0`: unchanged.
+- **The guess gate** (opt-in: `STRATA_MIXED_CHAIN_GATE=1`, c3 only; link protocol 6). In the pipelined loop, after a
+  wrong guess the drafter's chain is launched for A's drafts only (`S_mtp - 1` outputs). Once A's size is known, the
+  chain drafts on for B (`MtpDrafter::chain_extend`, up to `A.T - 1 + S_mtp` outputs) only when B could launch: A
+  accepted whole with a chance of at least theta (`STRATA_PIPELINE_THETA`, 0.2; B's own chance is that times its
+  bonus's, so below theta vanilla never launches B and its drafts were wasted). The windows launched are the same as
+  without the gate; it removes the drafter work no window uses (and at MTP 2 the four outputs past the guess). After
+  an accepted guess the chain is unchanged. `chain_extend` stages the new steps' cells and queues their graphs, events
+  and output publications behind the chain on its stream; on the front stage the host asks for it with
+  `MtpChainExtend` (`a` outputs, `c` the chain's number), and the host ends a remote chain when every output it asked
+  for has landed (the front's `done` word is set at the first length already). `STRATA_DECODE_TIMING` prints the
+  gate's counts per request. `STRATA_MIXED_FRONT_PRIO=1` (CUDA): the front stage's window stream at the middle
+  priority, above the drafter's chain (default priority there). Unset: unchanged.
 - **Timing** (`STRATA_SPLIT_TIMING`, logging only): GPU events for the front stage's window, the link round trips, the
   host's wait on the ready word and each local stage's window. With c3, the HIP wait and graph timings are recorded
   only for confirmed windows.

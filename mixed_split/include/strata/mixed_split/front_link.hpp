@@ -15,9 +15,10 @@
 
 namespace strata::mixed_split {
 
-constexpr uint32_t kLinkProtocol = 5;   // 2: Images; 3: PlRun / PlCommit / PlUndo, a hand-off per window parity;
+constexpr uint32_t kLinkProtocol = 6;   // 2: Images; 3: PlRun / PlCommit / PlUndo, a hand-off per window parity;
                                         // 4: PfStart / PfWait, two prompt row buffers; 5: the drafter on the front stage
-                                        // (MtpStatus, MtpPrefill, MtpDraft, MtpChain, MtpKvRestore; slots 6 and 7)
+                                        // (MtpStatus, MtpPrefill, MtpDraft, MtpChain, MtpKvRestore; slots 6 and 7);
+                                        // 6: MtpChainExtend (the guess gate)
 constexpr uint32_t kLinkMagic = 0x314c4653;          // "SFL1"
 constexpr size_t kLinkMaxPayload = size_t(16) << 20; // tokens of one prompt chunk, with room to spare
 
@@ -53,13 +54,15 @@ uint64_t model_fingerprint(const std::string& pack_dir, const std::vector<std::s
 /// but the drafter's ends a chunk in flight that nobody waited for.
 /// The drafter (FrontStage::mtp_*): MtpPrefill (`a` n, `b` cell0, `c` source; int64 prompt length + n tokens), MtpDraft
 /// (`a` T, `b` p, `c` a; int32 max drafts, float min_p, T tokens; the reply carries the drafts), MtpChain (`a` T, `b` p,
-/// `c` a; int32 n_force, n_out, n_early, seq, T tokens, n_force tokens), MtpKvRestore (`a` upto).  MtpStatus is the
+/// `c` a; int32 n_force, n_out, n_early, seq, T tokens, n_force tokens), MtpKvRestore (`a` upto), MtpChainExtend (`a`
+/// n_out, `c` the chain's seq).  MtpStatus is the
 /// one frame the worker sends unasked: before the hello, whether it loaded the drafter (send_drafter_status).
 enum class Op : uint16_t {
     Hello = 1, Run = 2, Commit = 3, Prefill = 4, Session = 5, Shutdown = 6, Images = 7, PlRun = 8, PlCommit = 9, PlUndo = 10,
-    PfStart = 11, PfWait = 12, MtpPrefill = 13, MtpDraft = 14, MtpChain = 15, MtpKvRestore = 16, MtpStatus = 17, Reply = 100
+    PfStart = 11, PfWait = 12, MtpPrefill = 13, MtpDraft = 14, MtpChain = 15, MtpKvRestore = 16, MtpStatus = 17,
+    MtpChainExtend = 18, Reply = 100
 };
-constexpr bool drafter_op(Op op) { return op >= Op::MtpPrefill && op <= Op::MtpKvRestore; }
+constexpr bool drafter_op(Op op) { return (op >= Op::MtpPrefill && op <= Op::MtpKvRestore) || op == Op::MtpChainExtend; }
 
 /// The drafter's placement, settled before the hello (the host sizes its own VRAM by it): the worker started with a
 /// drafter to load says whether it did (`max_t`: its rows; `why`: what failed), and the host waits for that first.
@@ -129,6 +132,7 @@ public:
     bool mtp_prefill(int src, int64_t n, int64_t cell0, int64_t prompt_len, const int32_t* next_tokens, std::string& err) override;
     bool mtp_draft(const DraftCall& c, DraftOut& out, std::string& err) override;
     bool mtp_chain(const DraftCall& c, std::string& err) override;
+    bool mtp_chain_extend(uint32_t seq, int n_out, std::string& err) override;
     bool mtp_kv_restore(int64_t upto, std::string& err) override;
 
     /// Ask the worker to end its serve loop.  After this (or any transport error) the link is closed for calls.

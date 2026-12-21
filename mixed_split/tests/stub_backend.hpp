@@ -121,6 +121,13 @@ struct StubBackend : FrontBackend {
             chain_publish(slot, j, j < (int) c.force.size() ? c.force[(size_t) j] : c.tokens[0] + 200 + j, 0.25f, j + 1 == c.n_out);
         return true;
     }
+    bool mtp_chain_extend(uint32_t seq, int n_out, std::string&) override {   // outputs past the chain's: tokens 300 + j
+        calls.push_back("mtp_chain_extend " + std::to_string(seq) + " " + std::to_string(n_out));
+        if (region.slots() < 8) return true;
+        auto* slot = static_cast<DraftChainSlot*>(region.slot(7));
+        for (int j = (int) slot->ready; j < n_out; ++j) chain_publish(slot, j, 300 + j, 0.75f, j + 1 == n_out);
+        return true;
+    }
     bool mtp_kv_restore(int64_t upto, std::string&) override {
         calls.push_back("mtp_kv_restore " + std::to_string(upto));
         return true;

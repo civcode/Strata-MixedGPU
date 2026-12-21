@@ -1006,13 +1006,18 @@ void test_drafter_link() {
     CHECK(chain_read(slot, 9, 0, tok, prob, landed, done));
     CHECK(landed == 3 && done && tok[0] == 40 && tok[1] == 211 && tok[2] == 212 && prob[2] == 0.25f);
     CHECK(!chain_read(slot, 8, 0, tok, prob, landed, done));   // another chain's number
+    CHECK(front.mtp_chain_extend(9, 5, err));               // the guess gate: the same chain drafts on, its outputs kept
+    CHECK(chain_read(slot, 9, 0, tok, prob, landed, done));
+    CHECK(landed == 5 && done && tok[0] == 40 && tok[2] == 212 && tok[3] == 303 && tok[4] == 304 && prob[4] == 0.75f);
+    CHECK(!front.mtp_chain_extend(9, kDraftMaxOut + 1, err));   // refused on the host
     CHECK(front.mtp_kv_restore(5, err));
     CHECK(!front.broken());
     CHECK(front.shutdown(err));
     worker.join();
     CHECK(rc == 0);
     const std::vector<std::string> want = {"attach", "pf_start 3 0 0 3", "pf_wait 0", "pf_start 2 3 1 5", "mtp_prefill 1 3 0 5 4",
-                                           "pf_wait 1", "mtp_draft 3 5 1 3", "mtp_chain 2 3 1 9", "mtp_kv_restore 5"};
+                                           "pf_wait 1", "mtp_draft 3 5 1 3", "mtp_chain 2 3 1 9", "mtp_chain_extend 9 5",
+                                           "mtp_kv_restore 5"};
     CHECK(backend.calls == want);
     if (backend.calls != want) for (const std::string& x : backend.calls) std::fprintf(stderr, "  call: %s\n", x.c_str());
 

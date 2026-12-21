@@ -2038,6 +2038,7 @@ bool MtpDrafter::chain_launch(int T, const int32_t* tokens, int64_t p, int a, co
         if (rows == nullptr) { err = "mtp: no window rows bound"; return false; }
         const Clock::time_point t0 = Clock::now();
         if (!remote_->chain_launch(rows, T, tokens, p, a, force, n_force, n_out, n_early, err)) return false;
+        chain_cell0_ = p + a;
         chain_early_ = std::max(0, std::min(n_early, n_out));
         steps_seen_ = 0;
         chain_live_ = true;
@@ -2108,6 +2109,9 @@ bool MtpDrafter::chain_launch(int T, const int32_t* tokens, int64_t p, int a, co
         return false;
     }
     (void) cudaStreamQuery(cs_);   // WDDM: submit now
+#if defined(STRATA_MIXED_SPLIT)
+    chain_cell0_ = p + a;
+#endif
     steps_seen_ = 0;
     chain_live_ = true;
     chain_n_ = n_out;
@@ -2205,6 +2209,59 @@ void MtpDrafter::publish_cb(void* arg) {
     const int32_t tok = ((volatile int32_t*) d.h_out_)[pa.j];
     const float prob = ((volatile float*) d.h_prob_)[pa.j];
     if (d.publish_ != nullptr) d.publish_(d.publish_user_, pa.j, tok, prob, pa.last);
+}
+
+// MIXED SPLIT (the guess gate): the chain launched last drafts on to `n_out` outputs
+bool MtpDrafter::chain_extend(int n_out, std::string& err) {
+    if (n_out <= chain_n_) return true;
+    if (chain_n_ < 1 || n_out > max_t_ - 1 || n_out > 8) { err = "mtp: chain extension out of range"; return false; }
+    if (remote_ != nullptr) {
+        const Clock::time_point t0 = Clock::now();
+        if (!remote_->chain_extend(n_out, err)) return false;
+        chain_n_ = n_out;
+        chain_early_ = n_out;
+        chain_live_ = true;
+        ms_draft += ms_since(t0);
+        return true;
+    }
+    const OnDevice on_device(device_);
+    if (!force_on_ || ev_chain_ == nullptr) { err = "mtp: chains need prepare_chain"; return false; }
+    for (int j = chain_n_; j < n_out; ++j)
+        if (step_exec_[j] == nullptr) { err = "mtp: chain graphs not prepared"; return false; }
+    const Clock::time_point t0 = Clock::now();
+    const int64_t NH = g_->n_head;
+    for (int j = chain_n_; j < n_out; ++j) {   // the new steps' cells (rows chain_launch left alone)
+        const int row = max_t_ + j - 1;
+        const int64_t cell = chain_cell0_ + j;
+        h_step_[row * 4 + 0] = (int32_t) cell;
+        h_step_[row * 4 + 1] = (int32_t) (cell + 1);
+        h_step_[row * 4 + 2] = (int32_t) ((cell + 1) / 4);
+        h_step_[row * 4 + 3] = (int32_t) (cell + 1);
+        for (int64_t h = 0; h < NH; ++h) h_pos_[row * NH + h] = (int32_t) cell;
+    }
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    cudaStream_t s = cs_;   // behind the chain (on the front stage at the default priority: below its windows with
+                            // STRATA_MIXED_FRONT_PRIO=1)
+    bool ok = true;
+    auto publish = [&](int j) {   // the front stage: output j to the host, once its step has run
+        if (!ok || publish_ == nullptr) return;
+        pub_[j] = PublishArg{this, j, j + 1 == n_out};
+        ok = cudaLaunchHostFunc(s, publish_cb, &pub_[j]) == cudaSuccess;
+    };
+    for (int j = chain_n_; ok && j < n_out; ++j) {
+        ok = cudaGraphLaunch(step_exec_[j], s) == cudaSuccess && cudaEventRecord(ev_step_[j], s) == cudaSuccess;
+        publish(j);
+    }
+    if (!ok || cudaEventRecord(ev_chain_, s) != cudaSuccess) {
+        err = std::string("mtp chain extension: ") + cudaGetErrorString(cudaGetLastError());
+        return false;
+    }
+    (void) cudaStreamQuery(s);
+    chain_n_ = n_out;
+    chain_early_ = n_out;
+    chain_live_ = true;
+    ms_draft += ms_since(t0);
+    return true;
 }
 
 // MIXED SPLIT, the host: the front stage's outputs landed so far (chain_tok_ / chain_prob_), whether the chain ended

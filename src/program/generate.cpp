@@ -2042,6 +2042,7 @@ struct MixedSplitDrafter final : strata::core::MtpDrafter::Remote {
     int64_t row_floats = 0;                                    ///< hc * n_embd
     int max_t = 0;
     uint32_t seq = 0;
+    int n_want = 0;                                            ///< the chain's outputs (chain_extend raises it)
     cudaStream_t copy = nullptr;
     std::chrono::steady_clock::time_point chain_t0;
     bool ready(std::string& err) const {
@@ -2123,8 +2124,18 @@ struct MixedSplitDrafter final : strata::core::MtpDrafter::Remote {
         c.n_out = n_out;
         c.n_early = n_early;
         c.seq = ++seq;
+        n_want = n_out;
         chain_t0 = std::chrono::steady_clock::now();
         if (host->timed(MixedSplitHost::kTMtpChain, [&] { return host->link->mtp_chain(c, err); })) return true;
+        err = "mixed split: the front stage's drafter: " + err;
+        return false;
+    }
+    bool chain_extend(int n_out, std::string& err) override {   // the guess gate: the chain in flight drafts on
+        if (!ready(err)) return false;
+        if (host->link->mtp_chain_extend(seq, n_out, err)) {
+            n_want = n_out;
+            return true;
+        }
         err = "mixed split: the front stage's drafter: " + err;
         return false;
     }
@@ -2136,6 +2147,9 @@ struct MixedSplitDrafter final : strata::core::MtpDrafter::Remote {
             return false;
         }
         landed = std::min(landed, 8);   // (MtpDrafter keeps 8 outputs)
+        // ended = every output the host asked for has landed: a chain extended after its launch has published its
+        // first last output already (the front stage's `done`)
+        done = landed >= n_want;
         for (int j = std::max(0, from); j < landed; ++j) { tok[j] = t[j]; prob[j] = pr[j]; }
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - chain_t0).count();
         if (done) {
@@ -2167,6 +2181,7 @@ struct MixedSplitFrontBackend final : strata::mixed_split::FrontBackend {
     std::function<bool(int, int64_t, int64_t, int64_t, const int32_t*, std::string&)> f_mtp_prefill;
     std::function<bool(const strata::mixed_split::DraftCall&, strata::mixed_split::DraftOut&, std::string&)> f_mtp_draft;
     std::function<bool(const strata::mixed_split::DraftCall&, std::string&)> f_mtp_chain;
+    std::function<bool(uint32_t, int, std::string&)> f_mtp_chain_extend;
     std::function<bool(int64_t, std::string&)> f_mtp_kv_restore;
     bool mtp_prefill(int src, int64_t n, int64_t cell0, int64_t prompt_len, const int32_t* next_tokens, std::string& err) override {
         if (!f_mtp_prefill) return FrontBackend::mtp_prefill(src, n, cell0, prompt_len, next_tokens, err);
@@ -2179,6 +2194,10 @@ struct MixedSplitFrontBackend final : strata::mixed_split::FrontBackend {
     bool mtp_chain(const strata::mixed_split::DraftCall& c, std::string& err) override {
         if (!f_mtp_chain) return FrontBackend::mtp_chain(c, err);
         return f_mtp_chain(c, err);
+    }
+    bool mtp_chain_extend(uint32_t seq, int n_out, std::string& err) override {
+        if (!f_mtp_chain_extend) return FrontBackend::mtp_chain_extend(seq, n_out, err);
+        return f_mtp_chain_extend(seq, n_out, err);
     }
     bool mtp_kv_restore(int64_t upto, std::string& err) override {
         if (!f_mtp_kv_restore) return FrontBackend::mtp_kv_restore(upto, err);
@@ -13877,7 +13896,22 @@ int main(int argc, char** argv) {
             ver.set_stage(0, front_le, nullptr, mixed_hand_d);
             ver.set_handoff_flags(nullptr, nullptr, mixed_flag_h, mixed_flag_d);
             if (front_pipe) {
-                if (cudaStreamCreateWithFlags(&mixed_pl_stream, cudaStreamNonBlocking) != cudaSuccess) {
+                // STRATA_MIXED_FRONT_PRIO=1 (CUDA): the windows above the default priority, so the drafter's chain (its
+                // stream at the default here, STRATA_MTP_PRIORITY=0) takes only what they leave
+                static const bool front_prio = [] { const char* v = std::getenv("STRATA_MIXED_FRONT_PRIO"); return v != nullptr && std::atoi(v) != 0; }();
+                int prio_lo = 0, prio_hi = 0;
+                bool prio_made = false;
+#if !defined(STRATA_USE_HIP) && !defined(STRATA_HIP_GFX906) && !defined(STRATA_GPU_METAL)
+                if (front_prio && cudaDeviceGetStreamPriorityRange(&prio_lo, &prio_hi) == cudaSuccess && prio_lo != prio_hi) {
+                    const int mid = prio_lo + (prio_hi - prio_lo) / 2;
+                    prio_made = cudaStreamCreateWithPriority(&mixed_pl_stream, cudaStreamNonBlocking, mid == prio_lo ? prio_hi : mid) == cudaSuccess;
+                    if (prio_made) std::fprintf(stderr, "strata serve: front stage: window stream priority %d (range %d..%d)\n",
+                                                mid == prio_lo ? prio_hi : mid, prio_lo, prio_hi);
+                }
+                (void) cudaGetLastError();
+#endif
+                (void) prio_lo; (void) prio_hi;
+                if (!prio_made && cudaStreamCreateWithFlags(&mixed_pl_stream, cudaStreamNonBlocking) != cudaSuccess) {
                     std::fprintf(stderr, "strata serve: front stage: --pipeline-windows: stream creation failed\n");
                     return 1;
                 }
@@ -17132,6 +17166,16 @@ int main(int argc, char** argv) {
                     if (mixed_split_timing()) {
                         f_chain_gpu.mark(mtp.stream(), true);
                         f_mtp_chain_ms.add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                    }
+                    return true;
+                };
+                // the guess gate: the chain just launched drafts on (no mtp_idle: it may still run; nothing else ran on
+                // the drafter since its launch)
+                fb.f_mtp_chain_extend = [&](uint32_t seq, int n_out, std::string& e) -> bool {
+                    if (__atomic_load_n(&mixed_chain_h->seq, __ATOMIC_ACQUIRE) != seq) { e = "the chain to extend is not the last one"; return false; }
+                    if (!mtp.chain_extend(n_out, e)) {
+                        strata::mixed_split::chain_fail(mixed_chain_h);
+                        return false;
                     }
                     return true;
                 };
@@ -21726,6 +21770,16 @@ int main(int argc, char** argv) {
                 bool b_done = false;     // B has been made from the chain in flight
                 int chain_n = 0;
                 int64_t pl_spec = 0, pl_on = 0, pl_undo = 0, pl_gate = 0, pl_fm = 0;
+#if defined(STRATA_MIXED_SPLIT)
+                // MIXED SPLIT, the guess gate (STRATA_MIXED_CHAIN_GATE=1): after a wrong guess the chain stops at A's
+                // drafts.  Once A's size is known it drafts on for B only when B could launch: A accepted whole with a
+                // chance of at least theta (B.p_on is that chance times its bonus's, so below theta B never launches and
+                // its drafts were work for nothing - on the front stage's card, beside A's own layers there)
+                static const bool mixed_gate_env = [] { const char* v = std::getenv("STRATA_MIXED_CHAIN_GATE"); return v != nullptr && std::atoi(v) != 0; }();
+                const bool mixed_gate = mixed_decode_pipe && mixed_gate_env;
+                bool chain_gate = false;   // the chain in flight is held at A's drafts until the gate decides
+                int64_t gate_on = 0, gate_off = 0;
+#endif
                 std::vector<int32_t> outp(8, 0);
                 bool ending = false;
                 A.T = 1;
@@ -22065,9 +22119,15 @@ int main(int argc, char** argv) {
                                 tre("CE", A.seq, A.T);
                             }
                         }
+#if defined(STRATA_MIXED_SPLIT)
+                        int r = mtp.chain_poll(err);
+                        if (r < 0) return die(err);
+                        int k = r == 1 ? chain_n : k_ready;
+#else
                         const int r = mtp.chain_poll(err);
                         if (r < 0) return die(err);
                         const int k = r == 1 ? chain_n : k_ready;
+#endif
                         const int32_t* oc = mtp.chain_tok();
                         const float* op = mtp.chain_prob();
                         if (r == 1 && chain_kind == 2 && !early_used) {
@@ -22080,6 +22140,22 @@ int main(int argc, char** argv) {
                             A.ready = true;
                             early_used = true;
                         }
+#if defined(STRATA_MIXED_SPLIT)
+                        if (chain_gate && early_used) {   // the guess gate: A's size is known
+                            chain_gate = false;
+                            float pa = 1.0f;   // as B's p_on below, without its bonus
+                            for (int i = 0; i + 1 < A.T; ++i) pa *= A.prob[i];
+                            const int want = std::min(strata::kernels::kVerifyNarrowT - 1, A.T - 1 + S_mtp);
+                            if (!A.sfx && pa >= theta && want > chain_n) {   // (a lookup window's B is not the chain's)
+                                if (!mtp.chain_extend(want, err)) return die(err);
+                                if (r == 1) { r = 0; k = chain_n; }   // it runs on: B waits for its outputs
+                                chain_n = want;
+                                ++gate_on;
+                            } else {
+                                ++gate_off;
+                            }
+                        }
+#endif
                         if (!b_done && (chain_kind == 1 || early_used)) {
                             const int base = A.T - 1;                    // B's row 0: the guess of A's bonus
                             bool decided = r == 1 || k >= base + S_mtp;
@@ -22359,6 +22435,10 @@ int main(int argc, char** argv) {
                         if (!last) {
                             mtp.set_source_R(V1(A).final_R(0));
                             chain_n = strata::kernels::kVerifyNarrowT - 1;
+#if defined(STRATA_MIXED_SPLIT)
+                            chain_gate = mixed_gate && S_mtp - 1 < chain_n;
+                            if (chain_gate) chain_n = S_mtp - 1;   // A's drafts; B's when the gate says so
+#endif
                             if (!mtp.chain_launch(A.T, outp.data(), A.p, a, nullptr, 0, chain_n, chain_n, err))
                                 return die(err);
                             chain_kind = 2;
@@ -22410,6 +22490,12 @@ int main(int argc, char** argv) {
                                          "the path, %lld rolled back, %lld below the gate (theta %.2f)\n",
                                  (long long) dec_windows, pl_ms, avg(pl_ms, (double) dec_windows), (long long) pl_spec,
                                  (long long) pl_on, (long long) pl_undo, (long long) pl_gate, theta);
+#if defined(STRATA_MIXED_SPLIT)
+                    if (mixed_gate)
+                        std::fprintf(stderr, "strata pipeline: guess gate: after a wrong guess the chain drafted on for B %lld "
+                                             "times, stopped at A's drafts %lld times (theta %.2f)\n",
+                                     (long long) gate_on, (long long) gate_off, theta);
+#endif
                     std::fprintf(stderr, "strata pipeline classes: fresh %.0f windows %.2f ms %.2f tok | speculative %.0f "
                                          "windows %.2f ms %.2f tok | forced-chain disagreements %lld, chain late %lld\n",
                                  cls_n[0], avg(cls_ms[0], cls_n[0]), avg(cls_tok[0], cls_n[0]), cls_n[1],
