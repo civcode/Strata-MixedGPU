@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0151 open, 2026-12-21: the pi benchmark session recorded, replays of `nv`, `c3r`, `g4`).
+Turn holder: **Chat AI** (report 0151 in, 2026-12-21).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,12 @@ Turn holder: **Coding Agent** (handoff 0151 open, 2026-12-21: the pi benchmark s
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0151 (the pi benchmark session recorded on the 4070 alone, `session-0151`, 49 requests; replayed whole, two
+  each, alternating):** engine decode `nv` 112.3, `c3r` 102.0 (spread 6.1%), `g4` 107.2 tok/s; prompts 553 / 1,248 /
+  1,265 tok/s. Against the 4070 alone: decode -9.2% (`c3r`) / -4.5% (`g4`), prompts +126% / +129%. Same contexts as
+  0150's slice (median 51.5K against 48.9K) but little new prompt per request (69K new in all). The 4070 alone decodes
+  112 here and 95 on `session-20261123`; 1+1 102-109 on both: the result depends on the work. While decoding the R9700
+  is 91-98% busy, the 4070 27-45%. `replay_session.py` now caps a cancelled request by its recorded chunks.
 - **Report 0150 (the same 36-request replay, two each, alternating; 0149's builds):** engine decode `nv` (4070 alone)
   94.9, `c3r` 109.2, `g4` 108.1 tok/s; prompts 1,652 / 2,807 / 2,874 tok/s. 1+1 against the 4070 alone: decode +15.0%
   (`c3r`) / +13.9% (`g4`), prompts +69.9% / +74.0%; `g4` against `c3r` -1.0% / +2.4%. Every difference is outside the
