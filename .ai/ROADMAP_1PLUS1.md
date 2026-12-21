@@ -133,6 +133,10 @@ keeps serial.
   results per config: one value per recording and their mean, and whether all three point the same way. Recording
   needs internet (web tools, FetchContent); the replays do not. Then: the 4070 alone, `c3r`, `g4` and the layer sweep
   (above) on those sets.
+  **Fixed 10-minute slices** (the Human User, 2026-12-21): per recording an early, a middle and a late slice of about
+  10 minutes on the 4070 alone (`replay_session.py slice REC --minutes 10 [--start M]`), listed in `.ai/DATA.md` with
+  their exact `--start` and `--limit`. Development runs one fixed slice, always the same; a decision uses every slice
+  or the whole sets overnight.
 
 ## Risks and what stops a milestone
 
