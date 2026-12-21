@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0145 open, 2026-12-21: same-layout tokens, the chain on the 4070, MTP 2).
+Turn holder: **Human User** (report 0145 in, 2026-12-21).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,15 @@ Turn holder: **Coding Agent** (handoff 0145 open, 2026-12-21: same-layout tokens
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0145 (`feat/pipelined-1plus1`, `012602f81`, `8a1ee942a`):** tokens: with the host's slots pinned
+  (`STRATA_MIXED_PIN_HOST_SLOTS=1`) and the expert residents frozen (`--adapt-swaps 0`) all 18 probes within tolerance
+  (serial and c3, 4070 drafter against R9700 drafter); with normal adaptive swaps 3 over. The gaps come from the cache's
+  swap history, not from the drafter or the pipeline. The chain's 5.8 ms on the 4070: after a wrong guess it runs
+  beside the new real window (4.2 ms overlap), not the doomed guess; row transfer is small (0.06-0.12 ms). Ordering
+  and shortening the chain: no per-token gain, not kept. Three untraced starts each against serial (R9700 drafter):
+  c3 with the 4070 drafter MTP 4 prompts +6.0 / +3.0 / +1.0% (apart), chat +2.7%, agent -9.9% (overlap); MTP 2 chat
+  -2.7% (apart), agent -10.2%. Traced ms per token: serial 10.12, c3 MTP 4 10.64, MTP 2 10.68 (report 0143's c3 with
+  the R9700 drafter: 9.88). Guesses right: 35% (MTP 4), 58% (MTP 2), at fewer tokens per window.
 - **Report 0144 (`feat/pipelined-1plus1`, `2cdc19d04`, link protocol 5):** the MTP drafter on the 4070
   (`STRATA_MTP_STAGE0=1`), serial and c3; its state is cleared on park, restore and checkpoints. 4070 +1,032 MiB; the
   R9700 gains about 570 expert slots and its c3 verify graph drops from 15.9 to 15.0 ms. Chain at default priority on
