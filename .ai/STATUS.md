@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0152 open, 2026-12-21: 1+2 with the 4070 as a stage of its own, built and tested).
+Turn holder: **Chat AI** (report 0152 in, 2026-12-21).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,7 +68,21 @@ Turn holder: **Coding Agent** (handoff 0152 open, 2026-12-21: 1+2 with the 4070 
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
-- **Note from handoff 0152, before its report (the Human User, 2026-12-21):** run `replay-c32` (the second replay of
+- **Report 0152 (1+2 with the 4070 as a decode stage of its own, `STRATA_MIXED_C3=1`; `2b29d2187`; `session-0151`
+  replayed whole, two each):** engine decode `2x` (two R9700s) 133.0, `m` (1+2 as before) 143.1 (spread 3.9%), `c3`
+  145.8, `c3g` (gate, theta 0.4) 137.0 tok/s; prompts 1,512 / 1,695 / 1,716 / 1,730. 1+2 against `2x`: decode
+  +7.6% (`m`) / +9.6% (`c3`), prompts +12-13% (small new prompts). `c3` against `m`: +1.9% decode, +1.3% prompts,
+  inside `m`'s spread. `c3g` -6.1% against `c3`: with MTP 2 about 70% of guesses hold, and theta 0.4 drops good ones
+  (gate and theta not separated). Long prompts (one quick start each): 64K / 128K `2x` 5,477 / 5,792, `m` 5,199 /
+  5,362, `c3` 5,169 / 5,366 tok/s: 1+2 still 5-8% behind `2x` on long prompts. The trace shows real overlap in `c3`
+  (488 of 1,167 front submissions while another window ran on the first R9700; none in `m`), but the last stage's
+  launch spacing barely moved (8.94 -> 8.81 ms): the second R9700 (layers 31-47, head, drafter) limits decode; its
+  window is 7.0-7.3 ms. Utilisation while decoding: 4070 37-38%, first R9700 91% (`m`) / 81% (`c3`), second R9700
+  83-84%. Tokens: over-tolerance cases also between `m` and `m` (first-output logprobs differ before any undo, also at
+  theta 1.1 with no guesses): a numerical variation not specific to `c3`, cause open. Task 0: the 1+2 quick-suite
+  decode rates of reports 0106, 0119 and 0133's quick checks were serial (penalty fallback); the pi results (0128,
+  0131, 0133) were pipelined. Replays ran before the token question was settled (a deviation, recorded).
+- **Note on report 0152's `c32` run (the Human User, 2026-12-21):** run `replay-c32` (the second replay of
   `c3`: 1+2 with the 4070 as a pipeline stage of its own, `STRATA_MIXED_C3=1`, drafter on the last R9700) of
   `session-0151` reached, by `phase_tps.py`: overall 145.41 tok/s (23,585 tokens in 162.2 s), thinking 123.92 (8,369 in
   67.5 s), tool calls 160.77 (15,177 in 94.4 s). The Human User: very close to his best manual recording, a live
