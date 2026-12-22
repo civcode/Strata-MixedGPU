@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0159 now, 2026-12-22: VRAM on the 4070 with the drafter there: drafter window 16K, 14 front layers with all experts; then handoff 0157 overnight).
+Turn holder: **Coding Agent** (handoff 0157 next, overnight, 2026-12-22: the replay test of the new recordings).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,13 @@ Turn holder: **Coding Agent** (handoff 0159 now, 2026-12-22: VRAM on the 4070 wi
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0159 (VRAM on the 4070 with the drafter there, `session-0156c` middle, one replay each, back to back):**
+  against the `c3df-32` mean: `c3df-32-w8` (drafter window 8K; `c3df-32` already ran 16K) +0.3% / +4.7% (one run),
+  163 MiB free (+3 MiB), still LOW, 10 GPU pauses; **`c3df14-32`** (4070 0-13 with all 7,168 experts, R9700 #1 14-31,
+  #2 32-47) -0.3% decode / **+7.4% prompt**, 477 MiB free, no LOW, 2 pauses (1.2 s longest) against 7 (3.7-3.9 s);
+  fans 51% or below. Against report 0158's `c3` (another session): `c3df14-32` -4.1% decode, +3.5% prompt. `c3` had
+  2 pauses per run in report 0158 too: pauses are not only the 4070's VRAM. The layout for the MTP sweep:
+  `c3df14-32`.
 - **Report 0158 (1+2 layers moved to the first R9700, `session-0156c` middle, one replay each, back to back; 0155's
   builds; context 262,144 in every config):** against the `c3` mean (147.11 decode, 1,864.6 prompt; the two runs
   -0.1% / -2.1%): `c3-33` -0.1% / +0.8%, **`c3-34` -0.4% / +1.4%** (undecided), `c3df` -4.9% / -4.6% (LOW VRAM on the
