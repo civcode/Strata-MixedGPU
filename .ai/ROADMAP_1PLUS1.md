@@ -146,14 +146,17 @@ keeps serial.
   quietest config and its cost in tok/s (`.ai/PROJECT.md`, "Balance and fan noise count too").
 - **MTP draft settings for `c3df`** (the Human User, 2026-12-22: `c3df` is his favourite setup). The layout, from report 0159: **`c3df14-32`**
   (4070 0-13 with all 7,168 experts and the drafter, R9700 #1 14-31, #2 32-47 + head; 477 MiB free on the 4070, no
-  LOW warning). The drafter window stays at 16K (8K freed 3 MiB and changed nothing). Each stage its own handoff, a fixed plan on
+  LOW warning). The configs carry `--mtp-window 16384` (inherited since report 0145's base; the engine's default is
+  32,768); 8K freed only 3 MiB in report 0159, so 32K costs a few MiB and fits. Each stage its own handoff, a fixed plan on
   `session-0156c` middle, the reference first and last, one replay each; thinking and tool-call tok/s reported
   apart (a different best length per phase points to a length per phase); the first start reports the config's
   current `--spec` and `--mtp-max-t`. Draft settings cannot change the tokens (every draft is verified): no token
   checks.
   - **Stage 1, the draft length** (`--spec` with `--mtp-max-t`): his records used 3 and 5; longer drafts pay in tool
     calls (most accepted) and cost in thinking, and every draft step is 4070 work, the busiest card in `c3df`.
-    `--spec` 3, 4, 5, 6 and the engine's adaptive length (`--adapt-every`): 7 replays, about 55 minutes.
+    `--spec` 3, 4, 5, 6, the engine's adaptive length (`--adapt-every`), and the reference with the drafter window
+    at 32K (the Human User, 2026-12-22: the 4070 has room; at 150-240K contexts the drafter sees only its last 16K
+    cells): 8 replays, about 60 minutes.
   - **Stage 2, the guess gate** (`STRATA_PIPELINE_THETA`, with `STRATA_PIPELINE_DEBUG=1`) on stage 1's best length:
     with the drafter on the 4070 the gate decides when it drafts on for the next window. Theta 0.1, 0.2 (default),
     0.4 (0149's 0.4 helped in 1+1; 0152's `c3g` had the drafter on the R9700): 5 replays, about 40 minutes.
