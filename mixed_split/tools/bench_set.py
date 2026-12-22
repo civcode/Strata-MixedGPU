@@ -337,8 +337,10 @@ def pi_session(name: str, cfg: Path, res: Path, sdma_on: bool, prompt: str, temp
     and parks and restores them; pi-N.jsonl / pi-N.err per agent.  `record`: pi talks to the server through
     record_proxy.py (port PORT + 1), which writes the session into that folder, for replay_session.py.
     The project folders are made under `work_base`, outside the repository: pi reads every AGENTS.md / CLAUDE.md from
-    its folder up, and a folder under out/ gave the agent this repository's AGENTS.md (report 0151's recording); each
-    is linked from the result folder as work*.  A base with such a file in it or above it is refused."""
+    its folder up, and a folder under out/ gave the agent this repository's AGENTS.md (report 0151's recording).  The
+    project folders (work, work-1, ...) and the agent copy (pi-agent) have fixed paths under the base, because pi's
+    system prompt names them (report 0156); after the run the project folders move into the result folder as work*
+    and the agent copy is deleted.  A base with such a file in it or above it is refused."""
     import shutil
     import phase_probe
     names = [""] if count <= 1 else [f"-{i}" for i in range(1, count + 1)]
@@ -349,17 +351,25 @@ def pi_session(name: str, cfg: Path, res: Path, sdma_on: bool, prompt: str, temp
                 raise SystemExit(f"{name}: {d / f} would be in pi's project instructions; choose --pi-work-base "
                                  "outside every folder with one")
     res.mkdir(parents=True, exist_ok=True)
-    tag = f"{res.parent.name}-{res.name}-{time.strftime('%Y%m%dT%H%M%S')}"
-    works = [base / f"{tag}-work{n}" for n in names]
+    # Stable paths (report 0156): pi's system prompt names the project folder and the agent folder (its global AGENTS.md,
+    # its skills), so both sit at the same place outside the repository in every run, and recordings of one setup get
+    # the same system prompt.  After the run the project folder moves into the result folder and the agent copy is
+    # deleted, so the next run starts from fresh folders at the same paths.
+    works = [base / f"work{n}" for n in names]
+    agent_dst = base / "pi-agent"
+    for path in [*works, agent_dst]:
+        if path.exists() or path.is_symlink():
+            raise SystemExit(f"{path} exists (left by an earlier run?): move it away; every run starts from a fresh "
+                             "folder at this path")
     for n, work in zip(names, works):
-        if work.exists() or (res / f"work{n}").exists():
-            raise SystemExit(f"{work} exists: every run starts from a fresh folder")
+        if (res / f"work{n}").exists():
+            raise SystemExit(f"{res / f'work{n}'} exists: every run starts from a fresh folder")
         if template:
             shutil.copytree(template, work, symlinks=True)
         else:
             work.mkdir(parents=True)
         (res / f"work{n}").symlink_to(work, target_is_directory=True)
-    agent = pi_agent_dir(agent_dir, res / "pi-agent", PORT + 1 if record else PORT, agent_full)
+    agent = pi_agent_dir(agent_dir, agent_dst, PORT + 1 if record else PORT, agent_full)
 
     def client(url, env):
         env = dict(env, PI_CODING_AGENT_DIR=str(agent))
@@ -435,7 +445,21 @@ def pi_session(name: str, cfg: Path, res: Path, sdma_on: bool, prompt: str, temp
         rcs = [a["pi_exit"] for a in agents if a["pi_exit"] not in (None, 0)]
         return rcs[0] if rcs else 0
 
-    return served(name, cfg, res, sdma_on, client, root)
+    try:
+        return served(name, cfg, res, sdma_on, client, root)
+    finally:
+        for n, work in zip(names, works):                # the project as pi left it, kept with the results
+            link = res / f"work{n}"
+            try:
+                if link.is_symlink():
+                    link.unlink()
+                shutil.move(str(work), str(link))
+            except OSError as e:
+                print(f"{name}: could not move {work} to {link}: {e}; move it before the next run", file=sys.stderr)
+        try:                                             # this run's own copy (settings, auth): not kept
+            shutil.rmtree(agent)
+        except OSError as e:
+            print(f"{name}: could not delete the agent copy {agent}: {e}; delete it before the next run", file=sys.stderr)
 
 
 def standard(name: str, cfg: Path, args: list, res: Path, sdma_on: bool = False) -> int:

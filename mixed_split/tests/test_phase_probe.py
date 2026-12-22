@@ -87,7 +87,8 @@ class Pi(unittest.TestCase):
             bench_set.served = lambda name, cfg, res_, sdma, client, root=None: client(url, dict(os.environ))
             os.environ['PATH'] = f"{d / 'bin'}:{old_path}"
             try:
-                rc = bench_set.pi_session('x', d / 'c.json', res, False, 'build it', d / 'tpl', d / 'agent', 0.05, [])
+                rc = bench_set.pi_session('x', d / 'c.json', res, False, 'build it', d / 'tpl', d / 'agent', 0.05, [],
+                                          work_base=d / 'base')
             finally:
                 bench_set.served, os.environ['PATH'] = old_served, old_path
                 srv.shutdown()
@@ -95,11 +96,28 @@ class Pi(unittest.TestCase):
             run = json.loads((res / 'pi-run.json').read_text())
             self.assertTrue(run['time_limit_reached'])
             first = json.loads((res / 'pi.jsonl').read_text().splitlines()[0])
-            self.assertEqual(first['cwd'], str(res / 'work'))
-            self.assertEqual(first['dir'], str(res / 'pi-agent'))
+            # fixed paths outside the result folder while pi runs (its system prompt names them, report 0156) ...
+            self.assertEqual(first['cwd'], str(d / 'base' / 'work'))
+            self.assertEqual(first['dir'], str(d / 'base' / 'pi-agent'))
+            # ... then the project moves into the result folder and the agent copy is deleted
             self.assertTrue((res / 'work' / 'docs' / 'x.md').exists())
+            self.assertFalse((res / 'work').is_symlink())
+            self.assertFalse((d / 'base' / 'work').exists())
+            self.assertFalse((d / 'base' / 'pi-agent').exists())
             polls, hist = phase_probe.load(res / 'phases.jsonl')
             self.assertTrue(polls and hist)
+
+
+    def test_pi_session_refuses_a_left_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / 'agent').mkdir()
+            (d / 'agent' / 'models.json').write_text('{"baseUrl":"http://localhost:1234/v1"}')
+            (d / 'base' / 'pi-agent').mkdir(parents=True)   # left by an earlier run
+            with self.assertRaises(SystemExit):
+                bench_set.pi_session('x', d / 'c.json', d / 'res', False, 'go', None, d / 'agent', 0.01, [],
+                                     work_base=d / 'base')
+            self.assertTrue((d / 'base' / 'pi-agent').exists())   # not deleted: not this run's
 
 
 if __name__ == '__main__':
@@ -147,7 +165,8 @@ class ManyPi(unittest.TestCase):
             bench_set.served = lambda name, cfg, res_, sdma, client, root=None: client(url, dict(os.environ))
             os.environ['PATH'] = f"{d / 'bin'}:{old_path}"
             try:
-                rc = bench_set.pi_session('x', d / 'c.json', res, False, 'go', None, d / 'agent', 0.06, [], count=3)
+                rc = bench_set.pi_session('x', d / 'c.json', res, False, 'go', None, d / 'agent', 0.06, [], count=3,
+                                          work_base=d / 'base')
             finally:
                 bench_set.served, os.environ['PATH'] = old_served, old_path
                 srv.shutdown()
@@ -158,4 +177,5 @@ class ManyPi(unittest.TestCase):
             self.assertIsNone(run['agents'][0]['ended_on_its_own_min'])
             for i in (1, 2, 3):
                 first = json.loads((res / f'pi-{i}.jsonl').read_text().splitlines()[0])
-                self.assertEqual(first['cwd'], str(res / f'work-{i}'))
+                self.assertEqual(first['cwd'], str(d / 'base' / f'work-{i}'))
+                self.assertTrue((res / f'work-{i}').is_dir() and not (res / f'work-{i}').is_symlink())

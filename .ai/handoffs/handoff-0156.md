@@ -34,7 +34,11 @@ alone, with the Human User's full pi setup; then the fixed 10-minute slices of e
 2. **Check each recording** before the next one: pi worked on the task (tool calls that read and edit the project's
    files, by kind); its system prompt has no Strata `AGENTS.md` and no repository path; `compare_recordings.py
    settings` over the three (and `session-0151`): the three must have the same tools offered, the same system prompt
-   SHA-256 and the same first user message SHA-256. If a session spent its time on something else, or the setup
+   SHA-256 and the same first user message SHA-256. If the system prompts differ only in a date or time pi writes
+   into it, that passes: show the differing lines. (`bench_set.py` now runs pi in `~/tmp/strata-pi-work/work` with the
+   agent copy at `~/tmp/strata-pi-work/pi-agent`, fixed paths outside the repository; afterwards the project folder
+   moves into the result folder as `work` and the agent copy is deleted. A folder left at either path stops the next
+   run: move it away.) If a session spent its time on something else, or the setup
    differs, record that one again and say so.
 3. **Slices:** per recording an early (`--start 0`), a middle and a late slice of about 10 minutes, with
    `replay_session.py slice`. Each slice's `--start`, `--limit`, requests and recorded minutes.
