@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0163 now, 2026-12-22: MTP draft settings for `c3df14-32`, stage 1; then handoff 0157 overnight, then 0162).
+Turn holder: **Coding Agent** (handoff 0157 next, overnight, 2026-12-22: the replay test of the new recordings; then handoff 0162).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,13 @@ Turn holder: **Coding Agent** (handoff 0163 now, 2026-12-22: MTP draft settings 
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0163 (MTP draft settings for `c3df14-32`, stage 1; `session-0156c` middle, one replay each):** the
+  reference's own settings are the best overall: `--spec 5 --mtp-max-t 2 --spec-min-p 0.5`, drafter window 16K (the
+  three reference runs span 1.8%; `p05` equalled the reference). `--spec N --mtp-max-t N`: N = 3 -2.0%, 4 -2.7%
+  (undecided), 5 -7.1%, 6 -12.3%; `--mtp-window 32768` -0.4%. Per phase: tool calls fastest at 4 MTP drafts (+3.1%,
+  at the band's edge), thinking at the reference's 2 (3: -4%, 4: -10%, 6: -16%): a length per phase is a lead, not a
+  finding (one run each). Longer drafts lower both R9700s' busy share and power; the 4070 stays 45-50% busy; 3.95-4.11
+  J per token. `--mtp-max-t 1` not run.
 - **Report 0161 (the R9700s reversed in `c3df14`; traces; long-prompt quick bench):** the last stage's low clock
   (2,300-2,440 MHz while busy) follows the position, and costs nothing: its window time is about 7 ms in both
   orders. The louder fan follows the card: `07:00.0` runs 4-5 points higher on average, 6-8 at peak, at about the

@@ -161,7 +161,9 @@ keeps serial.
   - **Stage 2, the guess gate** (`STRATA_PIPELINE_THETA`, with `STRATA_PIPELINE_DEBUG=1`) on stage 1's best length:
     with the drafter on the 4070 the gate decides when it drafts on for the next window. Theta 0.1, 0.2 (default),
     0.4 (0149's 0.4 helped in 1+1; 0152's `c3g` had the drafter on the R9700): 5 replays, about 40 minutes.
-  - Stage 1 is handoff 0163 (2026-12-22).
+  - Stage 1 is handoff 0163 (2026-12-22): the reference (`--spec 5 --mtp-max-t 2 --spec-min-p 0.5`, 16K window) is
+    the best overall; tool calls lean to 4 MTP drafts, thinking to 2. Open leads: an MTP draft count per phase
+    (thinking 2, tool calls about 4; the engine would have to tell the phases apart), and `--mtp-max-t 1`.
 - **The settled configurations, then a review, then CPU counts** (the Human User, 2026-12-22). In this order:
   1. **Snapshot** (handoff 0162): `nv`, `r1` (one R9700 alone, never measured before), `2x`, `g4` (1+1 16 GB),
      `g4-32` (1+1 32 GB), `c3-34`, `c3df14-32`, one replay each of `session-0156c` middle, with prefill and decode and
