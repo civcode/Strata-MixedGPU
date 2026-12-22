@@ -5,7 +5,8 @@
 
 ## Objective
 The settled configurations, one slice each (the Human User, 2026-12-22): every mixed configuration we settled on
-beside the single-card and same-card setups it must beat, on `session-0156c` middle, with prefill and decode and
+beside the single-card and same-card setups it must beat, on the development slice report 0157 picks, with prefill
+and decode and
 next to them RAM, CPU, power and fans. A snapshot for a review, before the CPU-count evaluation. No engine change,
 no build. **Runs after handoff 0157.**
 
@@ -16,8 +17,15 @@ no build. **Runs after handoff 0157.**
   reading with decode on par; balance, fan noise, RAM and CPU count beside tok/s (trade-offs are expected: a few
   percent of decode for less RAM, CPU, power or noise can be a valid option).
 - The R9700 alone has never been measured (the Human User, 2026-12-22: include it as a single-card baseline).
-- The slice: `session-0156c` middle, `--start 45 --limit 34` (warm-up first), as in reports 0158-0161. Contexts reach
-  238,591: every config holds at least 245,760.
+- **The slice: chosen by report 0157** (the Human User, 2026-12-22: 0162 is the first benchmark of the new method, so
+  it runs on the slice the replay test picks). Fixed rule, applied from 0157's results before task 1:
+  - 0157 is **conclusive** when (1) every `nv` and `g4` replay had no prompt mismatch, (2) the two runs of `nv` and of
+    `g4` on `0156c` middle differ by at most 3% in decode, and (3) at least one slice's `g4`-against-`nv` difference
+    lies within 3 points of the median over the nine on decode and within 10 points on prompt.
+  - If conclusive: the slice with the smallest |decode - median| / 3 + |prompt - median| / 10 (in percentage
+    points); on a tie `0156c` middle. If not: `0156c` middle (`--start 45 --limit 34`), as in reports 0158-0163.
+  - Say which rule applied, with the numbers. The slice's `--start` / `--limit` from `.ai/DATA.md`; warm-up first
+    unless it starts at 0. Contexts reach 241,180: every config holds at least 245,760.
 - **Fixed plan** (`.ai/PROJECT.md`, "Replays of a recording"): one replay per config, `nv` first and last, back to
   back, no cool-downs; within about 3%: undecided.
 - Engines: report 0155's builds (`aea8877ab`) for every config, so all run the same engine.
