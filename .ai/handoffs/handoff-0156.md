@@ -25,6 +25,24 @@ alone, with the Human User's full pi setup; then the fixed 10-minute slices of e
   took about 10 minutes while recording; `compare_recordings.py settings REC...` compares the recordings' settings.
 
 ## Tasks
+0. **Setup and pre-check** (the Human User, 2026-12-22, after report 0156's first retry put this repository's path into
+   pi's system prompt):
+   - Merge `chat/pi-stable-paths` into `release/mixed-split-preview` (fast-forward; the Human User's word in the
+     prompt). It puts pi's project folder and agent copy at fixed paths outside the repository
+     (`~/tmp/strata-pi-work/work`, `~/tmp/strata-pi-work/pi-agent`) and makes the copy's local package paths
+     (`../../workspace/...`, relative to `~/.pi/agent`) absolute. Move the first retry's leftovers away from those
+     paths if any.
+   - **Packages:** make an agent copy the way the recording does (`bench_set.pi_agent_dir(..., full=True)` with the
+     0156 runner's filter) at `~/tmp/strata-pi-work/pi-agent`, run `PI_CODING_AGENT_DIR=<copy> pi list`, delete the
+     copy. Expected, all loaded from real folders (the Human User's `pi list`): `npm:pi-token-speed`,
+     `npm:pi-web-access`, `npm:pi-copilot-auto`, `npm:pi-advisor`, `npm:pi-codex-search`, `npm:pi-quiver`,
+     `npm:pi-sandbox`, `npm:@xyzensun/pi-notify`, `npm:pi-claude-bridge`, `pi-context-prune`
+     (`~/workspace/pi-context-prune`), `npm:pi-md2pdf`; **not** `pi-ssh-remote-autocomplete-fix` (it cannot be loaded
+     together with `pi-sandbox`). Any other difference: stop and report.
+   - **A 2-minute session** as in task 1 (`--pi-minutes 2`), recorded to `~/tmp/strata-precheck/` (not the archive;
+     delete it after the check): the tools offered by name, every path in the system prompt (none under this
+     repository; the project folder must be `~/tmp/strata-pi-work/work`), package or extension errors in `pi.err`.
+     Only then task 1.
 1. **Three recordings**, one after the other, each:
    `bench_set.py --tool pi --pi-record ~/workspace/strata-local-archive/recordings/ --pi-prompt
    .ai/runs/pi-sysgpu/prompt.md --pi-template .ai/runs/pi-sysgpu/project --pi-minutes 30 --pi-agent-copy full
