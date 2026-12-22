@@ -151,6 +151,10 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   power is not a cost (the Human User, 2026-12-21: energy per token is not his concern), it is a sign of better
   scheduling, as long as tok/s rises with it (wasted or waiting work also draws power: report 0146's c3 drew more
   at equal tok/s).
+- **1+2 against 2x R9700, prompt reading (the Human User, 2026-12-22):** about 10% behind is acceptable. His own
+  benchmark set (2026-12-17, `~/workspace/Strata-benchmark`, `bench.sh --long`; older engines, no
+  `HSA_ENABLE_SDMA=0` in the AMD-only configs) has 2x R9700 at 3,275 / 4,780 / 5,543 tok/s for 4K / 16K / 32K, against
+  report 0161's `c3df14-32` 2,928 / 4,496 / 5,066 (-6 to -11%).
 - **Balance and fan noise count too (the Human User, 2026-12-22).** In 1+2 one R9700 runs hot and its fan gets loud.
   A config with somewhat lower tok/s but a more even power load across the cards and a quieter fan is a valid option
   to offer, not a loss to discard (his records: `layer-split=34` decoded about 5% below `auto` in a live session, with
