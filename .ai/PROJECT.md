@@ -142,6 +142,11 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   power is not a cost (the Human User, 2026-12-21: energy per token is not his concern), it is a sign of better
   scheduling, as long as tok/s rises with it (wasted or waiting work also draws power: report 0146's c3 drew more
   at equal tok/s).
+- **Balance and fan noise count too (the Human User, 2026-12-22).** In 1+2 one R9700 runs hot and its fan gets loud.
+  A config with somewhat lower tok/s but a more even power load across the cards and a quieter fan is a valid option
+  to offer, not a loss to discard (his records: `layer-split=34` decoded about 5% below `auto` in a live session, with
+  the second R9700 quieter). Configs that move load between cards report, per physical card (PCI address): power,
+  junction temperature and fan duty / RPM, beside tok/s.
 
 ## Safety in every turn with GPU runs
 

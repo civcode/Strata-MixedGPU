@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0154 in, 2026-12-21; next: the Human User decides).
+Turn holder: **Coding Agent** (handoff 0155 open, 2026-12-22: 1+2 long-prompt fix built and checked; layers moved from the second R9700 to the first with the drafter on the second R9700 and on the 4070; power, junction and fan per card).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -74,7 +74,7 @@ Turn holder: **Chat AI** (report 0154 in, 2026-12-21; next: the Human User decid
   pool 73-75%) -7.9% / +2.6% (two runs); `c3dn` (`STRATA_POOL_SPIN_US=0`) -7.3% / -9.3% (prompt one run). The CPU
   experts cost about half of `c3d`'s loss; the rest comes with the drafter on the 4070 (4070 50-54% busy against
   37-38%, drafts accepted 77.5-78.1% against 81.3-82.2%; not separated). The spin costs no tok/s: without it CPU 48% ->
-  8.7%, package 102 -> 64 W. **For 1+2 the drafter stays on the last R9700 (`c3`).** Report 0153's long-prompt bug
+  8.7%, package 102 -> 64 W. **By tok/s the drafter stays on the last R9700 (`c3`); the Human User keeps the drafter on the 4070 open for a more even load and a quieter fan (2026-12-22).** Report 0153's long-prompt bug
   with the drafter on the 4070: fixed on `chat/front-link-long-prompt` (`aea8877ab`, link lock and slot 8; link tests
   pass; engine not built yet).
 - **Report 0153 (1+2 `c3` with the drafter on the 4070, `c3d`, and as `c3d` with layer 31 on the first R9700,
