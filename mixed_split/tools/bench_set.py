@@ -277,6 +277,40 @@ def replay(name: str, cfg: Path, args: list, res: Path, sdma_on: bool = False) -
                                             args[0], str(res / "replay"), "--url", "{url}", *args[1:]])
 
 
+def absolute_local_sources(src: Path, settings: Path) -> int:
+    """In a copied settings.json, local package, extension, skill, prompt and theme paths written relative to the agent
+    folder (`../../workspace/x`) made absolute against the user's own folder SRC: the copy lives elsewhere, where the
+    relative paths would point at nothing (report 0156).  A path inside SRC points into the copy (the folder of
+    SETTINGS) instead.  npm:, git: and URL sources are left as they are."""
+    if not settings.exists():
+        return 0
+    data = json.loads(settings.read_text(encoding="utf-8"))
+    n = 0
+
+    def fix(v):
+        nonlocal n
+        if isinstance(v, str) and (v.startswith("./") or v.startswith("../") or v in (".", "..")):
+            n += 1
+            p = (src / v).resolve()
+            try:
+                return str(settings.parent / p.relative_to(src.resolve()))   # inside the agent folder: the copy's
+            except ValueError:
+                return str(p)
+        return v
+    for key in ("packages", "extensions", "skills", "prompts", "themes"):
+        items = data.get(key)
+        if not isinstance(items, list):
+            continue
+        for i, e in enumerate(items):
+            if isinstance(e, dict) and "source" in e:
+                e["source"] = fix(e["source"])
+            else:
+                items[i] = fix(e)
+    if n:
+        settings.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return n
+
+
 def pi_agent_dir(src: Path, dst: Path, port: int, full: bool = False) -> Path:
     """A copy of pi's agent folder (~/.pi/agent) for the benchmark: models.json, settings.json and auth.json only (no
     sessions), with every local baseUrl (127.0.0.1 or localhost) pointed at this tool's server port. `full`: the whole
@@ -296,6 +330,8 @@ def pi_agent_dir(src: Path, dst: Path, port: int, full: bool = False) -> Path:
     for f in ("models.json", "settings.json", "auth.json"):
         if (src / f).exists():
             shutil.copy2(src / f, dst / f)
+    if full:
+        absolute_local_sources(src, dst / "settings.json")
     m = dst / "models.json"
     if not m.exists():
         raise SystemExit(f"--pi-agent-dir: {src} has no models.json (pi's provider for the Strata server)")

@@ -67,6 +67,23 @@ class Pi(unittest.TestCase):
             self.assertFalse((out / 'sessions').exists())
             self.assertIn('8096', (d / 'src' / 'models.json').read_text())   # the user's own is unchanged
 
+    def test_agent_copy_local_sources(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            src = d / 'home' / '.pi' / 'agent'
+            src.mkdir(parents=True)
+            (src / 'models.json').write_text('{"baseUrl":"http://127.0.0.1:8096/v1"}')
+            mine = {"packages": ["../../workspace/pkg-a", {"source": "../../workspace/pkg-b"}, "npm:pi-foo"],
+                    "skills": ["./skills/x"], "theme": "dark"}
+            (src / 'settings.json').write_text(json.dumps(mine))
+            out = bench_set.pi_agent_dir(src, d / 'tmp' / 'pi-agent', 8099, full=True)
+            got = json.loads((out / 'settings.json').read_text())
+            self.assertEqual(got['packages'][0], str(d / 'home' / 'workspace' / 'pkg-a'))
+            self.assertEqual(got['packages'][1]['source'], str(d / 'home' / 'workspace' / 'pkg-b'))
+            self.assertEqual(got['packages'][2], 'npm:pi-foo')
+            self.assertEqual(got['skills'], [str(out / 'skills' / 'x')])   # inside the agent folder: the copy's
+            self.assertEqual(json.loads((src / 'settings.json').read_text()), mine)   # the user's own unchanged
+
     def test_pi_session_time_limit(self):
         srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
