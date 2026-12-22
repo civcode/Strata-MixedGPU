@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0157 next, overnight, 2026-12-22: the replay test of the new recordings).
+Turn holder: **Coding Agent** (handoff 0159 now, 2026-12-22: VRAM on the 4070 with the drafter there: drafter window 16K, 14 front layers with all experts; then handoff 0157 overnight).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
