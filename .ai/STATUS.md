@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0160 now, 2026-12-22: `c3df14` with layer split 32, 31, 30 to even out the R9700s; then handoff 0157 overnight).
+Turn holder: **Coding Agent** (handoff 0157 next, overnight, 2026-12-22: the replay test of the new recordings).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,12 @@ Turn holder: **Coding Agent** (handoff 0160 now, 2026-12-22: `c3df14` with layer
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0160 (`c3df14` with layer split 32, 31, 30; `session-0156c` middle, one replay each, back to back):**
+  against the split-32 mean (the two runs 2.5% apart in decode): split 31 -0.6% / -1.3%, split 30 -0.8% / +1.1%
+  (undecided); energy 4.07-4.10 J per token for every split. #2 minus #1 power -62 W (32), -37 W (31), -25 W (30). The
+  loudest fan peak: split 32 51.0% (#1), splits 31 and 30 55.7% (#2): #2 (`07:00.0`) is the louder card at equal power
+  (report 0158), so the most even power is not the quietest. With the drafter on the 4070, #2 runs at about
+  2,300-2,400 MHz while busy against #1's 3,000-3,130 (reports 0158-0160). GPU pauses 2-7 per run, 4-6 s in total.
 - **Report 0159 (VRAM on the 4070 with the drafter there, `session-0156c` middle, one replay each, back to back):**
   against the `c3df-32` mean: `c3df-32-w8` (drafter window 8K; `c3df-32` already ran 16K) +0.3% / +4.7% (one run),
   163 MiB free (+3 MiB), still LOW, 10 GPU pauses; **`c3df14-32`** (4070 0-13 with all 7,168 experts, R9700 #1 14-31,
