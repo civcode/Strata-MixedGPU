@@ -348,6 +348,7 @@ def pi_session(name: str, cfg: Path, res: Path, sdma_on: bool, prompt: str, temp
             if (d / f).exists():
                 raise SystemExit(f"{name}: {d / f} would be in pi's project instructions; choose --pi-work-base "
                                  "outside every folder with one")
+    res.mkdir(parents=True, exist_ok=True)
     tag = f"{res.parent.name}-{res.name}-{time.strftime('%Y%m%dT%H%M%S')}"
     works = [base / f"{tag}-work{n}" for n in names]
     for n, work in zip(names, works):
@@ -610,6 +611,10 @@ def main() -> int:
                   bench(cfg, args, res, name in on))
         except Interrupted as e:
             rc, interrupted = 130, str(e)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            rc, interrupted = 2, f"benchmark failed: {e}"
         finally:
             thp_set(False)
             if fd is not None:
