@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0158 now, 2026-12-22: 1+2 layers moved to the first R9700, drafter on the second R9700 and on the 4070, heat and fan per card, on `session-0156c` middle; then handoff 0157 overnight: the replay test of the new recordings).
+Turn holder: **Coding Agent** (handoff 0157 next, overnight, 2026-12-22: the replay test of the new recordings).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,14 @@ Turn holder: **Coding Agent** (handoff 0158 now, 2026-12-22: 1+2 layers moved to
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0158 (1+2 layers moved to the first R9700, `session-0156c` middle, one replay each, back to back; 0155's
+  builds; context 262,144 in every config):** against the `c3` mean (147.11 decode, 1,864.6 prompt; the two runs
+  -0.1% / -2.1%): `c3-33` -0.1% / +0.8%, **`c3-34` -0.4% / +1.4%** (undecided), `c3df` -4.9% / -4.6% (LOW VRAM on the
+  4070, 11 GPU pauses), `c3df-32` -1.9% / -4.4%. R9700 #2 (`07:00.0`, last stage) minus #1 (`03:00.0`) power: `c3`
+  +67 to +74 W, `c3-33` +21 W, `c3-34` +2.8 W; #2's fan peak 77.6-80.0% (`c3`), 74.9%, 68.6%; with the drafter on the
+  4070 every fan 51% or below. At equal power (`c3-34`, 209 / 211 W) #2's fan runs about 8 points above #1's: the card
+  or its place is louder. Between runs the junctions fall within seconds, but edge and memory stay at 55-76 °C
+  (34 °C at the first start); `c3`'s second run had #2's fan 6 points higher on average than its first.
 - **Report 0155 (the 1+2 long-prompt fix, `feat/pipelined-1plus1` `aea8877ab`):** both engines built, CPU tests 2/2
   per backend (with the two-thread link test), `check_off_is_vanilla.py` 13/13. Quick bench (`--long 64k,128k
   --think`, one start each): `c3d` (drafter on the 4070) read every length to 128K with no link error, restart or
