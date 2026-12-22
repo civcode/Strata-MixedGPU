@@ -2,7 +2,7 @@
 """Replay a recorded agent session (record_proxy.py) against a freshly started Strata server, and summarise runs.
 
     replay_session.py run RECORDING OUT_DIR [--url http://127.0.0.1:8081] [--sampling greedy|recorded]
-        [--no-pauses | --pause-scale X] [--start M] [--limit N] [--sample-s 30]
+        [--no-pauses | --pause-scale X] [--start M [--cold]] [--limit N] [--sample-s 30]
     replay_session.py summary OUT_DIR [OUT_DIR ...] [--markdown FILE]
 
 `run` sends the recording's chat-completion requests in order, each with its recorded body, so every replay reads the
@@ -91,6 +91,15 @@ def send(url, path, raw, api_key=None):
     return res
 
 
+def warm_request(allr, start, sampling):
+    """The warm-up before a slice from request START: request START-1 as recorded, cut to one generated token."""
+    prev = allr[start - 1]
+    body = json.loads(prepare(prev, sampling))
+    body['max_tokens'] = 1
+    body.pop('max_completion_tokens', None)
+    return prev, json.dumps(body, ensure_ascii=False).encode()
+
+
 def phases(chunks):
     """Tokens (chunks) and seconds per phase; a chunk's time is the gap since the previous chunk (the first one's
     gap is the time to first token, which is prefill, so it is left out)."""
@@ -104,11 +113,23 @@ def phases(chunks):
 
 def cmd_run(a):
     allr = load(a.recording)
-    recs = allr[a.start: a.start + a.limit if a.limit else None]   # --start: the first one reads its context cold
+    recs = allr[a.start: a.start + a.limit if a.limit else None]   # --start: warmed up below unless --cold
     if not recs:
         raise SystemExit('replay_session: no chat-completion requests in ' + a.recording)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    if a.start > 0 and not a.cold:
+        # A slice from the middle: the request before it, untimed and cut to one generated token, so the server's
+        # prompt cache holds the context the slice's first request continues; that request then reads about the new
+        # tokens it read while recording, not its whole context.  Before the samplers start: not in any figure.
+        prev, raw = warm_request(allr, a.start, a.sampling)
+        res = send(a.url, prev['path'], raw, os.environ.get(a.api_key_env) if a.api_key_env else None)
+        u = res['usage'] or {}
+        (out / 'warmup.json').write_text(json.dumps(dict(request=a.start, seq=prev.get('seq'),
+                                                         prompt_tokens=u.get('prompt_tokens'), wall_s=res['wall_s'],
+                                                         error=res['error'])) + '\n')
+        if res['error']:
+            raise SystemExit(f"replay_session: the warm-up request failed: {res['error']}")
     stop = threading.Event()
     th = None
     if a.sample_s > 0:
@@ -240,8 +261,10 @@ def main():
     r.add_argument('--sampling', choices=('greedy', 'recorded'), default='greedy')
     r.add_argument('--no-pauses', action='store_true')
     r.add_argument('--pause-scale', type=float, default=1.0)
-    r.add_argument('--start', type=int, default=0, help='skip the first M requests (a slice from the middle; its first '
-                   'request reads its whole context, as after a restart)')
+    r.add_argument('--start', type=int, default=0, help='skip the first M requests (a slice from the middle); request '
+                   'M-1 is sent first, untimed and cut to one token, so the slice starts with its context cached')
+    r.add_argument('--cold', action='store_true', help='--start without the warm-up: the first request reads its whole '
+                   'context, as after a restart')
     r.add_argument('--limit', type=int, default=0)
     r.add_argument('--sample-s', type=float, default=30)
     r.add_argument('--rss-match', default=r'strata|server\.py|front')
