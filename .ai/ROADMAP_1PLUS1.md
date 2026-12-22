@@ -125,7 +125,7 @@ keeps serial.
   R9700 for room), replays of `session-0151`, one each, the best two repeated (about 55 minutes); config only. The
   aim: balance the two cards and close report 0151's decode gap (`g4` -4.5% against the 4070 alone).
 
-- **Three benchmark recordings, overnight** (the Human User, 2026-12-21: marked for later). Three pi sessions of 30
+- **Three benchmark recordings** (the Human User, 2026-12-21: marked for later; 2026-12-22: now, handoff 0156). Three pi sessions of 30
   minutes each, the identical benchmark prompt (`.ai/runs/pi-sysgpu/prompt.md`), recorded on the 4070 alone with the
   Human User's full pi setup (`bench_set.py --pi-agent-copy full`, extensions, skills, global `AGENTS.md`; without
   `--no-extensions`), project folders outside the repository (`--pi-work-base`). One defined task, three trajectories:
