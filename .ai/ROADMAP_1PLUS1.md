@@ -176,7 +176,8 @@ keeps serial.
   little work (about 54% busy) that its power management keeps it at a lower clock level; but #2 computes the head
   and checks the guesses, so a lower clock there may lengthen every step. Report for both orders: each card's clock
   while busy (median and its distribution), its busy %, and the last stage's time per window
-  (`STRATA_PIPELINE_DEBUG=1` trace, as in report 0152). The low clock with `07:00.0` as #2 and with `03:00.0` as #2
+  (a short traced start per order with `STRATA_PIPELINE_DEBUG=1`, as in report 0152, apart from the replays: a traced
+  run is never compared with an untraced one). The low clock with `07:00.0` as #2 and with `03:00.0` as #2
   tells whether it follows the position (the stage's load) or the card. Forcing a higher clock is a change to the
   card's power settings, which the project does not make; the finding goes to the Human User. About 35 minutes.
 
