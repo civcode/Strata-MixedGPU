@@ -38,3 +38,34 @@ Compared with session-0151: the same first user-message hash and medium thinking
 **Slices** (request index `--start`, `--limit`): early 0 / 27 (9.6 min), middle 35 / 30 (9.9 min), late 66 / 42 (7.9 min, to the end; the recording has no later 10 minutes).
 
 **Not done, awaiting the Human User's review of the first recording (as asked earlier):** recordings `-b` and `-c`, their slices, and the check replay (task 4). Phase and system summaries: `out/handoff-0156/phases-b.md`, `system-b.md`. Runner: `.ai/runs/0156-runner.py` (`PI_MINUTES`/`PI_RECORD` for the pre-check).
+
+## Second and third recordings, check replay (Human User: continue with the second and third recordings, their slices and task 4)
+
+**Budget override:** the handoff's 115 GPU minutes were mostly used before these runs (about 81 minutes: the stalled 14.9, retry 31.5, pre-check 3.4, `session-0156a` 31.4). On the Human User's explicit instruction the remaining runs went ahead: two recordings of 31.4 min each and a 7.4-min replay. Total GPU time of the turn is about 160 minutes.
+
+All three accepted recordings (`session-0156a/b/c`) pass task 2: same 14 tools, same system prompt (SHA-256 `f2aef3d9468be025...`, 14,586 characters, byte-identical, so no date line differs), no repository path, project folder `~/tmp/strata-pi-work/work`, same first user message (`718b31a3b998`), medium thinking, budget 8,192. Each: after-run check normal, empty kernel excerpt, no GPU pauses, non-finite or hogged-CPU lines, nothing left running, `pi-agent` copy deleted by the tool.
+
+| | `0156a` | `0156b` | `0156c` |
+|---|---:|---:|---:|
+| Requests | 108 | 183 | 133 |
+| New prompt tokens | 94,975 | 109,157 | 81,684 |
+| Cached prompt tokens | 15,241,338 | 25,891,256 | 19,078,411 |
+| Generated tokens | 163,355 | 170,861 | 175,376 |
+| Chunks reasoning / content / tool calls | 69,369 / 205 / 70,646 | 48,665 / 161 / 98,873 | 61,065 / 13 / 83,083 |
+| Context median / largest | 153,087 / 229,239 | 145,953 / 241,180 | 153,328 / 238,591 |
+| Decode while recording (tok/s) | 103.5 | 107.8 | 107.7 |
+| Sampled thinking / tool-call tok/s | 87.7 / 120.4 | 86.8 / 120.4 | 89.8 / 121.2 |
+| Tool calls: write / edit / bash / read / other | 48 / 36 / 40 / 8 / 6 | 65 / 42 / 71 / 4 / 0 | 59 / 63 / 44 / 6 / 0 |
+| Distinct files written or edited | 45 | 64 | 56 |
+| Build/test bash calls (outcome unchecked) | 9 | 17 | 8 |
+| Tool errors | 14 | 10 | 15 |
+| 4070 avg W / utilisation % | 183.2 / 92.3 | 186.7 / 96.1 | 189.9 / 96.3 |
+| Swap peak MiB | 313 | 309 | 295 |
+
+How they differ: all do the same task; request counts range 108-183 (tool-call mix and answer length vary with the sampling), generated tokens are within 7%, decode rates within 4%. `0156a` ran 4-5% slower in decode and used web tools (fetch, search: 6 calls); the other two used none. Versus `session-0151` (10 min, 4 tools, `--no-extensions`): 10-15x the cached tokens and 14 tools, with the same task and thinking setting. Summaries in `out/handoff-0156/{phases,system}-{b,c,d}.md` (run folders `pi-b`, `pi-c`, `pi-d`; the letters are the runs, not the sessions).
+
+**Slices** (request index `--start`, `--limit`, recorded minutes): `0156a` 0/27 (9.6), 35/30 (9.9), 66/42 (7.9, to the end); `0156b` 0/54 (9.9), 60/59 (9.9), 110/73 (9.9, to the end); `0156c` 0/41 (9.8), 45/34 (9.8), 75/56 (10.0). The late slices overlap the middle ones by 4-9 requests. `0156c`'s late slice stops 2 requests before the end, since the last 10 minutes would start inside the slice before.
+
+**Check replay** (early slice of `0156a`, `--limit 27`, on `nv`, 4070 alone, MTP): 27 of 27 requests replayed, 0 errors, **0 prompt mismatches**; decode 113.66 tok/s (engine), prompt 788.9 tok/s (92,512 new tokens in 117.3 s), draft acceptance 78.2%, 418 s wall; 4070 144.3 W average / 80.3% utilisation; no pauses or non-finite events; swap peak 291 MiB. One run, a check only.
+
+Criteria met: three recordings that pass task 2, slices in `.ai/DATA.md`, check replay done.
