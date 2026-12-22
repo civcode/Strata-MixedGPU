@@ -194,7 +194,14 @@ def summarise(d: Path) -> dict:
     if (d / 'phase_samples.jsonl').is_file():        # the Human User's measure (GET /metrics), when the run collected it
         samples = phase_tps.load_samples(d / 'phase_samples.jsonl')
         metrics = phase_tps.stats_of(samples).as_dict() if samples else None
+    # prompt reading: every token read (not cached) over all prompt time, the engine's clock (DONE line: request in to
+    # prompt read); the big reads weigh most.  Also the median of the requests' own rates.
+    p_n = sum(r.get('prompt_n') or 0 for r in rows)
+    p_s = sum(r.get('prompt_ms') or 0 for r in rows) / 1000
+    p_rates = [r['prompt_tok_s'] for r in rows if r.get('prompt_tok_s')]
     return dict(requests=len(rows), generated_tokens=gen, decode_seconds=round(dec_s, 3),
+                prompt_read=p_n, prompt_seconds=round(p_s, 3), prompt_tps=round(p_n / p_s, 1) if p_s else None,
+                prompt_tps_median=round(statistics.median(p_rates), 1) if p_rates else None,
                 engine_decode_tps=round(gen / dec_s, 2) if dec_s else None,
                 draft_acceptance_pct=round(100 * da / dn, 2) if dn else None,
                 prompt_mismatches=sum(1 for r in rows if r['prompt_matches'] is False),
@@ -212,21 +219,26 @@ def cmd_summary(a):
                      'overall': m['overall']['tps'], 'src': '/metrics'} if m else
                     {k: s['phases'][k]['tok_s'] for k in ('reasoning', 'content', 'tool_calls')} | {'overall': None, 'src': 'chunks'})
     lines = ['| run | requests | generated | decode s | engine decode tok/s | draft acceptance % | ttft median s | '
-             'overall tok/s | thinking tok/s | answering tok/s | tool calls tok/s | phases from | prompt mismatches |', '|' + '---|' * 13]
+             'overall tok/s | thinking tok/s | answering tok/s | tool calls tok/s | phases from | prompt read | prompt tok/s | '
+             'prompt tok/s median | prompt mismatches |', '|' + '---|' * 16]
     for n, s in runs:
         p = s['_ph']
         lines.append(f"| {n} | {s['requests']} | {s['generated_tokens']} | {s['decode_seconds']} | {s['engine_decode_tps']} | "
                      f"{s['draft_acceptance_pct']} | {s['ttft_median_s']} | {p['overall']} | {p['reasoning']} | {p['content']} | "
-                     f"{p['tool_calls']} | {p['src']} | {s['prompt_mismatches']} |")
+                     f"{p['tool_calls']} | {p['src']} | {s['prompt_read']} | {s['prompt_tps']} | {s['prompt_tps_median']} | "
+                     f"{s['prompt_mismatches']} |")
     if len(runs) > 1:
         def m(f):
             xs = [f(s) for _, s in runs if f(s) is not None]
             return round(statistics.median(xs), 2) if xs else None
         lines.append(f"| **median** | | | | {m(lambda s: s['engine_decode_tps'])} | {m(lambda s: s['draft_acceptance_pct'])} | "
                      f"{m(lambda s: s['ttft_median_s'])} | {m(lambda s: s['_ph']['overall'])} | {m(lambda s: s['_ph']['reasoning'])} | "
-                     f"{m(lambda s: s['_ph']['content'])} | {m(lambda s: s['_ph']['tool_calls'])} | | |")
+                     f"{m(lambda s: s['_ph']['content'])} | {m(lambda s: s['_ph']['tool_calls'])} | | | "
+                     f"{m(lambda s: s['prompt_tps'])} | | |")
     text = ('\n'.join(lines) + '\n\nPhase columns from /metrics: phase_tps.py (the Human User\'s benchmark). From chunks: '
-            'stream chunks counted as tokens. ' + ', '.join(f'{k} = {v}' for k, v in names.items()) + '.\n')
+            'stream chunks counted as tokens. ' + ', '.join(f'{k} = {v}' for k, v in names.items()) + '. Prompt tok/s: '
+            'every token read (not cached) over all prompt time (the engine\'s clock, request in to prompt read); the median '
+            'is of the requests\' own rates.\n')
     if a.markdown:
         open(a.markdown, 'w').write(text)
     print(text)

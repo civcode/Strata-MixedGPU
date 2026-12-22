@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0155 in, 2026-12-22; next: the replay test of the new recordings).
+Turn holder: **Coding Agent** (handoff 0157 open, 2026-12-22, overnight: the replay test of the new recordings: `nv` and 1+1 `g4` on all nine slices, spread, 1+2 `c3` on one slice).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
