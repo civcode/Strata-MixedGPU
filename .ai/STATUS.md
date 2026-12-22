@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0156 first, 2026-12-22: the three 30-minute benchmark recordings on the 4070 alone; then handoff 0155, waiting: 1+2 long-prompt fix built and checked; layers moved from the second R9700 to the first with the drafter on the second R9700 and on the 4070; power, junction and fan per card).
+Turn holder: **Coding Agent** (handoff 0155 open, 2026-12-22: the 1+2 long-prompt fix built and checked with the quick bench; next a replay test of the new recordings).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,14 @@ Turn holder: **Coding Agent** (handoff 0156 first, 2026-12-22: the three 30-minu
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0156 (three benchmark recordings, 4070 alone, the Human User's full pi setup):** `session-0156a/b/c`, 30
+  minutes each; byte-identical system prompt without a repository path, 14 tools, medium thinking, same first user
+  message. Requests 108 / 183 / 133, generated 163K / 171K / 175K, context median 146-153K and largest 229-241K,
+  decode while recording 103.5 / 107.8 / 107.7 tok/s. Nine slices of about 10 minutes in `.ai/DATA.md` (middle and late
+  overlap by 4-9 requests in b and c). Check replay (0156a early, 4070 alone): 27 requests, no prompt mismatch, 113.7
+  decode, 788.9 prompt tok/s. Merged after it: `chat/pi-stable-paths` (fixed pi paths outside the repository, absolute
+  local package paths), `chat/handoff-0155-trim`, `chat/replay-warm` (a slice with `--start` sends request M-1
+  untimed, one token, first; `--cold` as before).
 - **Report 0154 (1+2 with the drafter on the 4070, one replay of `session-0151` each, `c3` first and last; 0152's
   builds):** against `c3` (mean 144.46 decode, 1,719.7 prompt): `c3df` (all 7,680 experts on the 4070, 159 MiB free,
   1,024-token front chunk) -3.7% / -3.2%; `c3d14` (14 front layers, auto cache 6,905 of 7,168: still 263 short, front
