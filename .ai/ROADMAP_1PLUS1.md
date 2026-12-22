@@ -161,6 +161,20 @@ keeps serial.
     with the drafter on the 4070 the gate decides when it drafts on for the next window. Theta 0.1, 0.2 (default),
     0.4 (0149's 0.4 helped in 1+1; 0152's `c3g` had the drafter on the R9700): 5 replays, about 40 minutes.
   - Low priority: `--spec-min-p` (overlaps the gate and the adaptive length).
+- **The settled configurations, then a review, then CPU counts** (the Human User, 2026-12-22). In this order:
+  1. **Snapshot** (handoff 0162): `nv`, `r1` (one R9700 alone, never measured before), `2x`, `g4` (1+1 16 GB),
+     `g4-32` (1+1 32 GB), `c3-34`, `c3df14-32`, one replay each of `session-0156c` middle, with prefill and decode and
+     beside them RAM, CPU, power, VRAM and fans.
+  2. **Review** of where each mixed config stands against every single-card setup, and the options for improvement
+     that follow (Chat AI with the Human User).
+  3. **CPU counts:** the same configs with the engine processes limited to 4, 8 and 16 logical CPUs (affinity on the
+     server's process tree, the CPU pool sized to match; the form decided in the handoff), the full machine from the
+     snapshot as the fourth point. Expected: the single-card setups lean on the CPU most (the 4070 alone serves many
+     experts from it), so the CPU count should move them most; the mixed configs keep most experts on the cards.
+     Not a clean cut everywhere: a config can give up a few percent of decode for flexibility, less RAM, less CPU,
+     less power or less fan noise. So every row lists prefill, decode, RAM (MemAvailable minimum, the engine's PSS
+     peak, swap), CPU (whole-machine %, package W), power per card and in all, energy per token, and fans. About
+     24 replays: a night.
 - **The two R9700s swapped, with heat and fan** (the Human User, 2026-12-21; planned 2026-12-22: report 0160's set
   with the host cards in reversed order). One R9700 (`07:00.0`) runs its fan about 8 points above the other
   (`03:00.0`) at equal power (reports 0158, 0160), so the most even power was not the quietest. The same benchmark as
