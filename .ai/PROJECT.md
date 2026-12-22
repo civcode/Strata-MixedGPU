@@ -127,8 +127,8 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   first and last in the session (it shows drift). A replay averages over its requests: in reports 0150-0153 two runs
   of a config differed by about 1% (up to 6%), and one run gave every conclusion of 5% or more.
   **Every handoff fixes its runs in advance, so its time is known:** no run is added during a handoff because of a
-  result, and there are no waits between runs (no cool-downs: the Human User, 2026-12-22; the temperatures at each
-  start are recorded, and the reference first and last shows the drift). A config within about 3% of the reference is reported as undecided; repeats, where they matter, are a
+  result, and there are no waits between runs (no cool-downs: the Human User, 2026-12-22: the cards cool down within
+  seconds; the temperatures at each start are recorded, and the reference first and last shows the drift). A config within about 3% of the reference is reported as undecided; repeats, where they matter, are a
   later handoff's fixed plan. Differences that small are not compared across sessions (`c3`: 145.8 in report 0152,
   143.9 in 0153).
   **Which recording (provisional until the replay test of the new recordings):** `session-0156a/b/c` (report 0156,
