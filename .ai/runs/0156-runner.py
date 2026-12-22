@@ -89,10 +89,10 @@ if mode == 'replay':
     opts = [f'--bench={rec}' + (f' --limit {limit}' if limit else '')]
 elif mode == 'pi':
     opts = ['--pi-prompt', str(root/'.ai/runs/pi-sysgpu/prompt.md'),
-            '--pi-template', str(root/'.ai/runs/pi-sysgpu/project'), '--pi-minutes', '30',
+            '--pi-template', str(root/'.ai/runs/pi-sysgpu/project'), '--pi-minutes', os.environ.get('PI_MINUTES', '30'),
             '--pi-agent-copy', 'full',
             '--pi-args=--provider strata --model qwen3.8-flash-next-iq3_xxs --no-session',
-            '--pi-record', str(Path.home()/'workspace/strata-local-archive/recordings')]
+            '--pi-record', os.environ.get('PI_RECORD', str(Path.home()/'workspace/strata-local-archive/recordings'))]
 else:
     raise SystemExit('invalid mode')
 sys.argv = ['bench_set.py', '--out', str(out), '--serve-from-checkout', '--tool', mode,
