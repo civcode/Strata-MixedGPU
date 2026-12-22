@@ -139,7 +139,7 @@ keeps serial.
   or the whole sets overnight.
 
 - **1+2 layers moved from the second R9700 to the first, with heat and fan** (the Human User, 2026-12-22; cut from
-  handoff 0155, to run on the new recordings' slices after their replay test). `c3` with `"layer_split"` auto, `"33"`,
+  handoff 0155; now handoff 0158, on `session-0156c` middle). `c3` with `"layer_split"` auto, `"33"`,
   `"34"` (his live records: `34` about 5% below `auto`, the second R9700 quieter) and `c3df` (the drafter and all its
   experts on the 4070) auto and `"32"`; one replay each, `c3` first and last, a fixed cool-down before
   each (its length set in the handoff; the start temperatures recorded). Per physical card: busy %, power, junction and memory temperature, fan duty and RPM, clock; the most even and

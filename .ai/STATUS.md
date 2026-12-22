@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0157 open, 2026-12-22, overnight: the replay test of the new recordings: `nv` and 1+1 `g4` on all nine slices, spread, 1+2 `c3` on one slice).
+Turn holder: **Coding Agent** (handoff 0158 now, 2026-12-22: 1+2 layers moved to the first R9700, drafter on the second R9700 and on the 4070, heat and fan per card, on `session-0156c` middle; then handoff 0157 overnight: the replay test of the new recordings).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
