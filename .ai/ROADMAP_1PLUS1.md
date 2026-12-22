@@ -170,9 +170,15 @@ keeps serial.
   address, and its position): busy %, power, junction, fan duty average and peak and its histogram (5-point bands,
   share of the timed part), clock while busy; #2 minus #1 power; tok/s and energy per token; each against report
   0160's same split. Read: a card that stays loud in both positions is louder by itself (its place in the case, its
-  cooler, its fan curve); loudness that moves with the position comes from the stage's work. Also: whether the low
-  clock of the last stage's card with the drafter on the 4070 (about 2,300-2,400 MHz, reports 0158-0160) follows the
-  position. About 35 minutes.
+  cooler, its fan curve); loudness that moves with the position comes from the stage's work. **The last stage's low
+  clock** (the Human User, 2026-12-22: part of this evaluation): with the drafter on the 4070, R9700 #2 runs at about
+  2,300-2,400 MHz while busy against #1's 3,000-3,130 (reports 0158-0160, every run). The reading so far: #2 has so
+  little work (about 54% busy) that its power management keeps it at a lower clock level; but #2 computes the head
+  and checks the guesses, so a lower clock there may lengthen every step. Report for both orders: each card's clock
+  while busy (median and its distribution), its busy %, and the last stage's time per window
+  (`STRATA_PIPELINE_DEBUG=1` trace, as in report 0152). The low clock with `07:00.0` as #2 and with `03:00.0` as #2
+  tells whether it follows the position (the stage's load) or the card. Forcing a higher clock is a change to the
+  card's power settings, which the project does not make; the finding goes to the Human User. About 35 minutes.
 
 ## Risks and what stops a milestone
 
