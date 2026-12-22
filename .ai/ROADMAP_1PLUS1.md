@@ -161,13 +161,18 @@ keeps serial.
     with the drafter on the 4070 the gate decides when it drafts on for the next window. Theta 0.1, 0.2 (default),
     0.4 (0149's 0.4 helped in 1+1; 0152's `c3g` had the drafter on the R9700): 5 replays, about 40 minutes.
   - Low priority: `--spec-min-p` (overlaps the gate and the adaptive length).
-- **The two R9700s swapped, with heat and fan** (the Human User, 2026-12-21: marked for later). One R9700 runs
-  hotter and turns its fan up. 1+2 `c3` with the host cards in both orders (`"gpu": [1, 0]` and `"gpu_order":
-  "as_given"` against the usual order), the same replay slice, order A, B, B, A, back to back
-  (the start temperatures recorded). Per physical card (PCI address) and position: edge, junction and memory temperature (average, peak), power
-  (average, peak, cap), fan duty and RPM, graphics clock while busy (throttling), busy %, plus tok/s; each card's PCIe
-  link speed and width. The hot card hot in both positions: physical (place in the case, cooler, fan curve); heat
-  that moves with the position: the stage's work. Report 0152/0153: the second R9700 limits `c3`'s decode.
+- **The two R9700s swapped, with heat and fan** (the Human User, 2026-12-21; planned 2026-12-22: report 0160's set
+  with the host cards in reversed order). One R9700 (`07:00.0`) runs its fan about 8 points above the other
+  (`03:00.0`) at equal power (reports 0158, 0160), so the most even power was not the quietest. The same benchmark as
+  report 0160 with `"gpu": [1, 0]` and `"gpu_order": "as_given"`, so `07:00.0` is R9700 #1 (layers from 14) and
+  `03:00.0` is #2 (the last stage, the head): `c3df14-32`, `c3df14-31`, `c3df14-30`, `c3df14-32`, one replay each of
+  `session-0156c` middle, back to back, the start values recorded; report 0155's builds. Per physical card (PCI
+  address, and its position): busy %, power, junction, fan duty average and peak and its histogram (5-point bands,
+  share of the timed part), clock while busy; #2 minus #1 power; tok/s and energy per token; each against report
+  0160's same split. Read: a card that stays loud in both positions is louder by itself (its place in the case, its
+  cooler, its fan curve); loudness that moves with the position comes from the stage's work. Also: whether the low
+  clock of the last stage's card with the drafter on the 4070 (about 2,300-2,400 MHz, reports 0158-0160) follows the
+  position. About 35 minutes.
 
 ## Risks and what stops a milestone
 
