@@ -7,3 +7,5 @@ The first usable attempt stalled during pi's `bash` tool call `call_fcb22006fe7d
 Two earlier startup attempts failed: a missing results directory and the transient service's missing pi executable on PATH. The results directory bug is corrected in `bench_set.py`; unexpected exceptions now also flow through its after-run check. The interrupted startup's check was completed manually and was normal. The service now receives PATH. All `pi-agent` copies from this turn were deleted.
 
 No second recording, slices, or replay has been started. Handoff 0155 remains waiting. The model's shell command or sandbox interaction needs attention before another recording can be useful; the precise cause is inferred from the live process tree, not reproduced independently.
+
+The Human User stated that `pi-sandbox` and `pi-ssh-remote-autocomplete-fix` cannot be loaded together and directed: “disable pi-ssh-remote-autocomplete-fix”. The 0156 runner now removes that package from each freshly copied agent's settings, retaining `pi-sandbox` and leaving the Human User's settings unchanged. This change has not yet been exercised in a recording.

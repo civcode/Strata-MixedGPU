@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """One 0156 bench_set job in a transient user service; cooperative GPU shutdown."""
-import os, runpy, signal, subprocess, sys, threading, time
+import json, os, runpy, signal, subprocess, sys, threading, time
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
@@ -12,6 +12,21 @@ if sys.argv[1:2] == ['--server']:
 
 sys.path.insert(0, str(root / 'mixed_split/tools'))
 import bench_set
+original_agent_dir = bench_set.pi_agent_dir
+def agent_dir_without_ssh_fix(*args, **kwargs):
+    dst = original_agent_dir(*args, **kwargs)
+    settings = dst / 'settings.json'
+    data = json.loads(settings.read_text(encoding='utf-8'))
+    packages = data.get('packages', [])
+    def source(entry):
+        return entry.get('source', '') if isinstance(entry, dict) else entry
+    kept = [entry for entry in packages if Path(source(entry)).name != 'pi-ssh-remote-autocomplete-fix']
+    if len(kept) != len(packages) - 1:
+        raise RuntimeError('expected exactly one pi-ssh-remote-autocomplete-fix package')
+    data['packages'] = kept
+    settings.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
+    return dst
+bench_set.pi_agent_dir = agent_dir_without_ssh_fix
 mode, name = sys.argv[1:3]
 out = root / 'out/handoff-0156' / (mode + '-' + name)
 config = root / 'out/handoff-0150/configs/nv1.json'
