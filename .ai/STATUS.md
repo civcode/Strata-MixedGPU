@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0161 now, 2026-12-22: the R9700s reversed in `c3df14` (fan and clock: card or position), traces, long-prompt quick bench of `c3df14-32`; then handoff 0157 overnight).
+Turn holder: **Coding Agent** (handoff 0157 next, overnight, 2026-12-22: the replay test of the new recordings; then handoff 0162).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,19 @@ Turn holder: **Coding Agent** (handoff 0161 now, 2026-12-22: the R9700s reversed
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0161 (the R9700s reversed in `c3df14`; traces; long-prompt quick bench):** the last stage's low clock
+  (2,300-2,440 MHz while busy) follows the position, and costs nothing: its window time is about 7 ms in both
+  orders. The louder fan follows the card: `07:00.0` runs 4-5 points higher on average, 6-8 at peak, at about the
+  same power. tok/s does not depend on the order (every split within 1.8% of its reference pair, 4.0-4.15 J per
+  token). Quietest: the usual order, split 32 (fan peak 46.7-51%); most even power: reversed, split 30. Quick bench
+  `c3df14-32` against `c3`: prompts +15.4% (4K) to +7.8% (64K) and +4.1% (128K, ranges overlap): report 0155's
+  long-prompt loss of the drafter on the 4070 is gone with 14 front layers and all experts; decode undecided (chat
+  -6%, agent -4%, overlapping). GPU pauses 7-16 per run reversed against 2-7 (the KFD eviction counter: GPU queues
+  suspended while the kernel moves host pages the GPU maps; AMD cards only, summed over the cards).
+  Probe data 0158-0161 (the Human User's run): at equal power `07:00.0` runs 8-10 °C cooler at the edge but a
+  hotspot gap (junction minus edge) of 28-41 °C above 200 W against `03:00.0`'s 16-27 °C; its fan follows the
+  hotspot. Likely the die-to-cooler contact (paste or mount) on `07:00.0`, not airflow: a hardware matter for the
+  Human User.
 - **Report 0160 (`c3df14` with layer split 32, 31, 30; `session-0156c` middle, one replay each, back to back):**
   against the split-32 mean (the two runs 2.5% apart in decode): split 31 -0.6% / -1.3%, split 30 -0.8% / +1.1%
   (undecided); energy 4.07-4.10 J per token for every split. #2 minus #1 power -62 W (32), -37 W (31), -25 W (30). The
