@@ -19,11 +19,14 @@ no build. **Runs after handoff 0157.**
 - The R9700 alone has never been measured (the Human User, 2026-12-22: include it as a single-card baseline).
 - **The slice: chosen by report 0157** (the Human User, 2026-12-22: 0162 is the first benchmark of the new method, so
   it runs on the slice the replay test picks). Fixed rule, applied from 0157's results before task 1:
-  - 0157 is **conclusive** when (1) every `nv` and `g4` replay had no prompt mismatch, (2) the two runs of `nv` and of
-    `g4` on `0156c` middle differ by at most 3% in decode, and (3) at least one slice's `g4`-against-`nv` difference
-    lies within 3 points of the median over the nine on decode and within 10 points on prompt.
-  - If conclusive: the slice with the smallest |decode - median| / 3 + |prompt - median| / 10 (in percentage
-    points); on a tie `0156c` middle. If not: `0156c` middle (`--start 45 --limit 34`), as in reports 0158-0163.
+  - Two pairs from 0157: 1+1 (`g4` against `nv`) and 1+2 (`c3df14-32` against `2x`), each a difference in percent per
+    slice for decode and prompt, and each with its median over the nine slices.
+  - 0157 is **conclusive** when (1) no replay of the four configs had a prompt mismatch, (2) the two runs of each of
+    the four on `0156c` middle differ by at most 3% in decode, and (3) at least one slice lies, for both pairs, within
+    3 points of the pair's median on decode and within 10 points on prompt.
+  - If conclusive: among the slices meeting (3), the one with the smallest sum over both pairs of
+    |decode - median| / 3 + |prompt - median| / 10 (in percentage points); on a tie `0156c` middle. If not:
+    `0156c` middle (`--start 45 --limit 34`), as in reports 0158-0163.
   - Say which rule applied, with the numbers. The slice's `--start` / `--limit` from `.ai/DATA.md`; warm-up first
     unless it starts at 0. Contexts reach 241,180: every config holds at least 245,760.
 - **Fixed plan** (`.ai/PROJECT.md`, "Replays of a recording"): one replay per config, `nv` first and last, back to

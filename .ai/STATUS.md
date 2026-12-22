@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0157 next, overnight, 2026-12-22: the replay test of the new recordings; then handoff 0162).
+Turn holder: **Coding Agent** (handoffs 0157 and 0162 back to back, overnight, 2026-12-22: the replay test with the 1+1 and 1+2 pairs on all nine slices and the slice choice; then the settled configurations on that slice).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
