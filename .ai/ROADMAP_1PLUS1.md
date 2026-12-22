@@ -141,8 +141,8 @@ keeps serial.
 - **1+2 layers moved from the second R9700 to the first, with heat and fan** (the Human User, 2026-12-22; cut from
   handoff 0155, to run on the new recordings' slices after their replay test). `c3` with `"layer_split"` auto, `"33"`,
   `"34"` (his live records: `34` about 5% below `auto`, the second R9700 quieter) and `c3df` (the drafter and all its
-  experts on the 4070) auto and `"32"`; one replay each, `c3` first and last, both R9700 junctions near idle before
-  each. Per physical card: busy %, power, junction and memory temperature, fan duty and RPM, clock; the most even and
+  experts on the 4070) auto and `"32"`; one replay each, `c3` first and last, a fixed cool-down before
+  each (its length set in the handoff; the start temperatures recorded). Per physical card: busy %, power, junction and memory temperature, fan duty and RPM, clock; the most even and
   quietest config and its cost in tok/s (`.ai/PROJECT.md`, "Balance and fan noise count too").
 - **The two R9700s swapped, with heat and fan** (the Human User, 2026-12-21: marked for later). One R9700 runs
   hotter and turns its fan up. 1+2 `c3` with the host cards in both orders (`"gpu": [1, 0]` and `"gpu_order":
