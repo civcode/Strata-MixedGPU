@@ -144,6 +144,20 @@ keeps serial.
   experts on the 4070) auto and `"32"`; one replay each, `c3` first and last, no cool-downs, the start
   temperatures recorded. Per physical card: busy %, power, junction and memory temperature, fan duty and RPM, clock; the most even and
   quietest config and its cost in tok/s (`.ai/PROJECT.md`, "Balance and fan noise count too").
+- **MTP draft settings for `c3df`** (the Human User, 2026-12-22: `c3df` is his favourite setup; after report 0159
+  settles the layout: `c3df-32`, its 16K drafter window, or `c3df14-32`). Each stage its own handoff, a fixed plan on
+  `session-0156c` middle, the reference first and last, one replay each; thinking and tool-call tok/s reported
+  apart (a different best length per phase points to a length per phase); the first start reports the config's
+  current `--spec` and `--mtp-max-t`. Draft settings cannot change the tokens (every draft is verified): no token
+  checks.
+  - **Stage 1, the draft length** (`--spec` with `--mtp-max-t`): his records used 3 and 5; longer drafts pay in tool
+    calls (most accepted) and cost in thinking, and every draft step is 4070 work, the busiest card in `c3df`.
+    `--spec` 3, 4, 5, 6 and the engine's adaptive length (`--adapt-every`): 7 replays, about 55 minutes.
+  - **Stage 2, the guess gate** (`STRATA_PIPELINE_THETA`, with `STRATA_PIPELINE_DEBUG=1`) on stage 1's best length:
+    with the drafter on the 4070 the gate decides when it drafts on for the next window. Theta 0.1, 0.2 (default),
+    0.4 (0149's 0.4 helped in 1+1; 0152's `c3g` had the drafter on the R9700): 5 replays, about 40 minutes.
+  - **Stage 3, the drafter window**, only if report 0159 does not settle it.
+  - Low priority: `--spec-min-p` (overlaps the gate and the adaptive length).
 - **The two R9700s swapped, with heat and fan** (the Human User, 2026-12-21: marked for later). One R9700 runs
   hotter and turns its fan up. 1+2 `c3` with the host cards in both orders (`"gpu": [1, 0]` and `"gpu_order":
   "as_given"` against the usual order), the same replay slice, order A, B, B, A, back to back
