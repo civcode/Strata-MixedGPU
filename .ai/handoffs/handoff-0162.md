@@ -55,7 +55,8 @@ no build. **Runs after handoff 0157.**
   read, wall time; **RAM:** MemAvailable minimum, used average and peak, the engine processes' PSS and RSS peak, swap
   peak; **CPU:** whole machine average and peak %, CPU package W average, the CPU pool's busy share if logged;
   **power:** each card's average W, all cards together, energy per generated token (cards plus CPU package over the
-  timed part); **VRAM** used per card; **fans:** average and peak per card. The values at each start.
+  timed part); **VRAM** used per card; **fans:** duty average and peak per card, and each card's
+  fan histogram (5-point bands, share of the timed part, as in report 0161). The values at each start.
 - **Comparisons**, decode and prompt in percent: `g4`, `g4-32` against `nv` and against `r1`; `r1` against `nv`;
   `c3-34`, `c3df14-32` against `2x` and against `r1`. The two `nv` runs and their difference (drift).
 - Which mixed configs beat every single-card setup on prompt with decode on par (within 3%), which trade decode for

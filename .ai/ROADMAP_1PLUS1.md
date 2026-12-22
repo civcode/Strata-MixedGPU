@@ -173,7 +173,7 @@ keeps serial.
      experts from it), so the CPU count should move them most; the mixed configs keep most experts on the cards.
      Not a clean cut everywhere: a config can give up a few percent of decode for flexibility, less RAM, less CPU,
      less power or less fan noise. So every row lists prefill, decode, RAM (MemAvailable minimum, the engine's PSS
-     peak, swap), CPU (whole-machine %, package W), power per card and in all, energy per token, and fans. About
+     peak, swap), CPU (whole-machine %, package W), power per card and in all, energy per token, and fans (duty average, peak and histogram per card). About
      24 replays: a night.
 - **The two R9700s swapped, with heat and fan** (the Human User, 2026-12-21; planned 2026-12-22: report 0160's set
   with the host cards in reversed order). One R9700 (`07:00.0`) runs its fan about 8 points above the other
