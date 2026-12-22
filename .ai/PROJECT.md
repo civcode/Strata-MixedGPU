@@ -123,11 +123,20 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   state a larger budget; Chat AI tells the Human User when it hands it over.
 - Benchmarks: at least 3 runs per variant in alternating order, each from a fresh start; median and spread. Where the
   Human User asks for one run per configuration, one run is enough. Never compare a traced run with an untraced one.
-- **Replays of a recording (the Human User, 2026-12-21):** one run per config, with the reference config first and
-  last in the session (it shows drift). A replay averages over its requests: in reports 0150-0153 two runs of a config
-  differed by about 1% (up to 6%), and one run gave every conclusion of 5% or more. A second run of a config and its
-  reference only where the two land within about 3% of each other; differences that small are not compared across
-  sessions (`c3`: 145.8 in report 0152, 143.9 in 0153).
+- **Replays of a recording (the Human User, 2026-12-21; 2026-12-22):** one run per config, with the reference config
+  first and last in the session (it shows drift). A replay averages over its requests: in reports 0150-0153 two runs
+  of a config differed by about 1% (up to 6%), and one run gave every conclusion of 5% or more.
+  **Every handoff fixes its runs in advance, so its time is known:** no run is added during a handoff because of a
+  result, and no wait depends on a measurement (a cool-down is a fixed time, with the temperatures at the start
+  recorded). A config within about 3% of the reference is reported as undecided; repeats, where they matter, are a
+  later handoff's fixed plan. Differences that small are not compared across sessions (`c3`: 145.8 in report 0152,
+  143.9 in 0153).
+  **Which recording (provisional until the replay test of the new recordings):** `session-0156a/b/c` (report 0156,
+  `.ai/DATA.md`), three slices each (early, middle, late). The segments are reported separately, never averaged: the
+  early ones start from a short context, middle and late run at about 150-240K. Development: one fixed slice per
+  config (the one whose ranking best matches all nine in the replay test). Confirmation (final candidates, published
+  figures): all nine slices; solid when the three recordings rank it the same way. `session-0151` and the older
+  recording are retired for new work: their results compare only with each other.
   **The MTP drafter in every benchmark** (`"drafting": "mtp"`; the Human User, 2026-12-17): check the drafter the
   engine reports.
 - **Quick benches for development run with `--think`** (`--bench "... --think"`; the Human User, 2026-12-20). Without
