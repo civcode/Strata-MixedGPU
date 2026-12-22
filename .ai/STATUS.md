@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0155 open, 2026-12-22: the 1+2 long-prompt fix built and checked with the quick bench; next a replay test of the new recordings).
+Turn holder: **Chat AI** (report 0155 in, 2026-12-22; next: the replay test of the new recordings).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,12 @@ Turn holder: **Coding Agent** (handoff 0155 open, 2026-12-22: the 1+2 long-promp
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0155 (the 1+2 long-prompt fix, `feat/pipelined-1plus1` `aea8877ab`):** both engines built, CPU tests 2/2
+  per backend (with the two-thread link test), `check_off_is_vanilla.py` 13/13. Quick bench (`--long 64k,128k
+  --think`, one start each): `c3d` (drafter on the 4070) read every length to 128K with no link error, restart or
+  failed request; drafts accepted 86-91%, as `c3`. Long prompts: `c3d` 4,732 / 4,782 against `c3` 5,197 / 5,304
+  tok/s at 64K / 128K (-9% / -10%, ranges apart); agent decode -14% in the one start. Firmware 0ubuntu3.5 in place
+  (DMUB 0x0A000800 on both R9700s): the topic is closed (the Human User, 2026-12-22).
 - **Report 0156 (three benchmark recordings, 4070 alone, the Human User's full pi setup):** `session-0156a/b/c`, 30
   minutes each; byte-identical system prompt without a repository path, 14 tools, medium thinking, same first user
   message. Requests 108 / 183 / 133, generated 163K / 171K / 175K, context median 146-153K and largest 229-241K,
