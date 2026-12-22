@@ -23,3 +23,15 @@ def test_recorded_usage_takes_precedence_over_chunks():
 def test_uncancelled_missing_usage_is_unchanged():
     rec = {"request": json.dumps({"max_tokens": 20}), "chunks": {"reasoning": 2}}
     assert json.loads(replay_session.prepare(rec, "greedy"))["max_tokens"] == 20
+
+
+def test_warm_up_is_the_request_before_the_slice_cut_to_one_token():
+    allr = [{"path": "/v1/chat/completions", "request": json.dumps({"messages": [{"role": "user", "content": str(i)}],
+                                                                     "max_completion_tokens": 100, "top_k": 20}),
+             "usage": {"completion_tokens": 50}} for i in range(3)]
+    prev, raw = replay_session.warm_request(allr, 2, "greedy")
+    body = json.loads(raw)
+    assert prev is allr[1]
+    assert body["messages"][0]["content"] == "1"
+    assert body["max_tokens"] == 1 and "max_completion_tokens" not in body
+    assert body["temperature"] == 0 and "top_k" not in body
