@@ -21,8 +21,10 @@ of `session-0156c`'s middle slice. No engine change, no build. **Runs before han
   65% tool calls, 9.8 minutes while recording). `replay_session.py` warms it up first (request 44, untimed, one
   token; `warmup.json`). Contexts in this recording reach 238,591 tokens: every config must hold at least 245,760.
 - `replay_session.py summary` gives prompt tok/s (every token read over all prompt time) and the tokens read.
-- **Fixed plan** (`.ai/PROJECT.md`, "Replays of a recording"): no run is added or dropped for a result; the cool-down
-  is a fixed time. A difference within about 3% of `c3` is reported as undecided.
+- **Fixed plan** (`.ai/PROJECT.md`, "Replays of a recording"): no run is added or dropped for a result, and no
+  cool-downs (the Human User, 2026-12-22): the replays run back to back, with every card's temperature, fan and power
+  at each start recorded; `c3` first and last shows how far the warming over the set moves it. A difference within
+  about 3% of `c3` is reported as undecided.
 - Engines: report 0155's builds (`aea8877ab`, with the long-prompt fix; `out/handoff-0155/{hip,cuda}/strata`).
 
 ## Tasks
@@ -42,12 +44,11 @@ of `session-0156c`'s middle slice. No engine change, no build. **Runs before han
    card, the drafter's card, expert slots per card against all experts of its layers, VRAM free per card after load,
    the context, the LOW warning if any, and which PCI address is R9700 #1 and which #2.
 2. **Replays**, `bench_set.py --tool replay --sysprobe --no-thp`, one each, in this order: `c3`, `c3-33`, `c3-34`,
-   `c3df`, `c3df-32`, `c3`. Before each `bench_set.py` call a fixed cool-down of 5 minutes with no GPU process
-   running; the temperatures, fan and power of every card at its end recorded.
+   `c3df`, `c3df-32`, `c3`, back to back (no cool-down).
 3. `replay_session.py summary`; `system_probe.py report`.
 
 ## Hardware Test Budget
-75 minutes of GPU runs (six replays with their starts and warm-ups), plus the six fixed cool-downs (30 minutes).
+75 minutes of GPU runs (six replays with their starts and warm-ups).
 
 ## Completion Criteria
 - The six replays, or where the set stopped and why.
@@ -60,7 +61,7 @@ of `session-0156c`'s middle slice. No engine change, no build. **Runs before han
 - **One table across the six replays, per physical card (PCI address, and whether #1 or #2; the 4070 too):** busy %,
   power average and peak, junction temperature average and peak, memory temperature peak, fan duty % and RPM (average
   over the timed part, peak, and the time until it settles within 5 percentage points of its last two minutes),
-  graphics clock while busy. The values at the end of each cool-down. Whole-machine CPU and CPU package power.
+  graphics clock while busy. The values at each replay's start. Whole-machine CPU and CPU package power.
 - Which config gives the most even power between the two R9700s and the lowest peak fan of the loud card, and what
   it costs in tok/s against `c3`.
 - Non-finite events, window failures, pauses, penalty fallbacks.
