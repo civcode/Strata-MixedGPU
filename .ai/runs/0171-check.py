@@ -2,7 +2,7 @@
 """Report 0171: does the model still know what it read, across checkpoints, a stopped prompt and a return to a saved conversation?
 Long lists of made-up entries with five-digit codes; each question asks for twelve of them, spread over the whole list.
 
-    0171-check.py --url URL --out DIR       (greedy, thinking off; writes DIR/check.json and prints one line per step)
+    0171-check.py --url URL --out DIR [--seed N]       (greedy, thinking off; --seed: other lists, 0 = report 0171's; writes DIR/check.json and prints one line per step)
 
 Steps: A a list of about 60K tokens, read cold.  B the first 60% of A, then other entries: goes on from a checkpoint of A.
 A2 a follow-up in A: comes back to a saved conversation (parked by B).  B2 the same for B.  C another list, the connection closed while it is
@@ -12,11 +12,12 @@ from pathlib import Path
 ap = argparse.ArgumentParser()
 ap.add_argument('--url', required=True); ap.add_argument('--out', type=Path, required=True)
 ap.add_argument('--entries', type=int, default=3000); ap.add_argument('--stop-after', type=float, default=5.0)
+ap.add_argument('--seed', type=int, default=0)
 a = ap.parse_args()
 PLACES = 'harbour mill tower bridge garden station library quarry chapel market orchard lighthouse'.split()
 
 def entries(seed, n, first=1):
-    r = random.Random(seed)
+    r = random.Random(seed + 10 * a.seed)
     return [(i, r.choice(PLACES), r.randint(10000, 99999)) for i in range(first, first + n)]
 def doc(es):
     return 'A register of entries.\n' + '\n'.join(f'Entry {i}: the {p} has the code {c}.' for i, p, c in es)

@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0171 in, 2026-12-23; handoff 0172 is ready and waits for the Human User's word; next: how to settle 0171's finding). Setup writes `STRATA_HIP_ADAPT_KERNEL_COPY=1` for one AMD card; serial windows are its default already.
+Turn holder: **coding agent** (handoff 0173: is the read ahead past checkpoints right, and its benchmark, `feat/pipelined-1plus1` `8477530fd`; handoff 0172, three clients at once, is ready and can follow it; 2026-12-23). Setup writes `STRATA_HIP_ADAPT_KERNEL_COPY=1` for one AMD card; serial windows are its default already.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
