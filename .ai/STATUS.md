@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **coding agent** (handoff 0169: the residency-table patch and the prompt kernel copy, `feat/pipelined-1plus1` `4dede2df3`; 2026-12-23). Setup now writes `STRATA_HIP_ADAPT_KERNEL_COPY=1` for one AMD card (the Human User, 2026-12-23); serial windows were its default already.
+Turn holder: **coding agent** (handoff 0170, 1+2: where prompt reading waits, the serial loop, driver-managed host memory; report 0169 in, 2026-12-23). Setup writes `STRATA_HIP_ADAPT_KERNEL_COPY=1` for one AMD card; serial windows are its default already.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,17 @@ Turn holder: **coding agent** (handoff 0169: the residency-table patch and the p
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0169 (the residency-table patch and the prompt kernel copy, `4dede2df3`; `session-0156a` late):**
+  **`STRATA_MIXED_RES_PATCH=1` is the setting for serial 1+1.** The table was the fixed part of the swap wait: 4.9-5.6 ms a round,
+  0.03-0.05 with the patch; 0 mismatches in both table checks. Decode 108.0 and 110.0 tok/s against 101.4-103.0 in three
+  references (+6.4%; about 5% of it direct). Against the 4070 alone (105.3, one run) +4.5%, about +1.5% at an equal mix of
+  thinking and tool calls: **on par, prompts 2.3 times as fast: the target for 1+1 at 16 GB (`.ai/PROJECT.md`) is met on the development
+  slice.**
+  **`STRATA_MIXED_PROMPT_KERNEL_COPY` stays off:** the first replay with it stalled for about 170 s while reading the warm-up
+  prompt (R9700 100% busy at 85 W, the engine aborted itself; found by the new stall check); two short starts with it were clean and
+  hint at 1-3% on 1+1, nothing on one R9700. Cause unknown; the change is not ruled out. Second stall in two sessions
+  (0168: SDMA on, this switch off), both while the 175K-token warm-up was read, with a driver restore worker warning nearby.
+  Not run: both switches together, one R9700 with the patch, the quick benches.
 - **Report 0168 (faster expert-swap copies into the R9700; twelve replays, `session-0156a` late, one each, reference twice
   and 0.3% apart):** `STRATA_HIP_ADAPT_KERNEL_COPY=1` with SDMA off is the setting to take: serial 1+1 99.8 -> 104.1
   tok/s (+4.4%, about 3% of it shorter waiting), `nv` 106.4, so -2.2% (undecided; -3.2% against report 0166's `nv`
