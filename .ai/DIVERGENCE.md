@@ -321,3 +321,7 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
   128K prompt on 1+2; with 16K chunks, as in 1+1, at every chunk). **Off by default since 2026-12-23** (report 0171: one of 58 codes wrong
   on 1+1 with it, cause open), `STRATA_MIXED_CKPT_AHEAD=1` turns it on; in `9e16af05e` it was on by default and `=0` turned it off. The link protocol
   is unchanged (7). Test: `test_checkpoint_ahead`. Not measured yet.
+
+- `src/program/generate.cpp` (inside `STRATA_MIXED_SPLIT`) and `mixed_split/include/strata/mixed_split/row_check.hpp`, 2026-12-23, diagnostics only:
+  `STRATA_MIXED_ROWS_CHECK=1` logs a checksum of every prompt chunk's rows when they reach the host, says so if they changed while the first host stage
+  read them, and logs checksums of each checkpoint part the front stage saves or restores (report 0171's finding). Off: nothing computed.

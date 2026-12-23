@@ -4,6 +4,7 @@
 // Usage: mixed_split_tests <absolute path of mixed_split_mock_worker>
 
 #include "stub_backend.hpp"
+#include "strata/mixed_split/row_check.hpp"
 #include "strata/mixed_split/front_placement.hpp"
 #include "strata/mixed_split/front_runner.hpp"
 #include "strata/mixed_split/worker_process.hpp"
@@ -955,6 +956,34 @@ void test_prefill_ahead() {
     if (backend.calls != want) for (const std::string& c : backend.calls) std::fprintf(stderr, "  call: %s\n", c.c_str());
 }
 
+/// STRATA_MIXED_ROWS_CHECK's checksum: every byte counts, at every length, and rows written over while they are read are seen.
+void test_row_check() {
+    std::vector<unsigned char> a(1000);
+    for (size_t i = 0; i < a.size(); ++i) a[i] = (unsigned char) (i * 7);
+    for (size_t n : {(size_t) 0, (size_t) 1, (size_t) 31, (size_t) 32, (size_t) 33, (size_t) 1000}) {
+        const uint64_t h = row_hash(a.data(), n);
+        CHECK(h == row_hash(a.data(), n));
+        for (size_t i = 0; i < n; ++i) {
+            a[i] ^= 1;
+            CHECK(row_hash(a.data(), n) != h);
+            a[i] ^= 1;
+        }
+        if (n > 0) CHECK(row_hash(a.data(), n - 1) != h);
+    }
+    std::vector<unsigned char> swapped = a;                // two pieces in the other order
+    for (size_t i = 0; i < 32; ++i) std::swap(swapped[i], swapped[i + 32]);
+    CHECK(row_hash(swapped.data(), 64) != row_hash(a.data(), 64));
+    RowCheck c;
+    uint64_t now = 0;
+    CHECK(c.still_the_same(now));                          // no chunk yet
+    c.arrive(a.data(), a.size(), 0, 10);
+    CHECK(c.still_the_same(now));
+    c.arrive(a.data(), a.size(), 10, 10);
+    a[500] ^= 4;
+    CHECK(!c.still_the_same(now) && now != c.at_arrival);
+    CHECK(c.still_the_same(now));                          // once per chunk
+}
+
 /// Report 0170: the front stage's part of a checkpoint is saved between a chunk's wait and the next chunk's start, so the
 /// next chunk can be read ahead; asked for while that chunk is in flight (when the first host stage gets there) is too late.
 void test_checkpoint_ahead() {
@@ -1132,6 +1161,7 @@ int main(int argc, char** argv) {
     test_pipelined_link();
     test_prefill_ahead();
     test_checkpoint_ahead();
+    test_row_check();
     test_window_runner();
     test_session_ops();
 

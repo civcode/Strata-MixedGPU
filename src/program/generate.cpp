@@ -223,6 +223,7 @@ bool draft_vocab_whole_head();       // STRATA_METAL_DRAFT_VOCAB=full
 #include "strata/mixed_split/front_placement.hpp"
 #include "strata/mixed_split/front_runner.hpp"
 #include "strata/mixed_split/front_session.hpp"
+#include "strata/mixed_split/row_check.hpp"
 #include "strata/mixed_split/worker_process.hpp"
 #include <fcntl.h>
 #include <unistd.h>
@@ -1920,6 +1921,15 @@ struct MixedSplitHost {
     // (report 0170: 16K between checkpoints stopped the read-ahead at every second 8K chunk, and at every 16K one).
     // Only with STRATA_MIXED_CKPT_AHEAD=1 until report 0171's finding is settled; else no read ahead past a checkpoint, as before.
     const float* pf_rows[2] = {nullptr, nullptr};
+    size_t pf_row_bytes = 0;             ///< one token's rows (STRATA_MIXED_ROWS_CHECK)
+    strata::mixed_split::RowCheck pf_check;
+    void rows_read() {                   ///< the first stage has read the chunk's rows and nobody has written there since
+        const int64_t pos = pf_check.pos, n = pf_check.n;
+        uint64_t now = 0;
+        if (!pf_check.still_the_same(now))
+            std::fprintf(stderr, "strata mixed split: ROWS CHANGED while they were read: %lld +%lld rows=%016llx now=%016llx\n", (long long) pos,
+                         (long long) n, (unsigned long long) pf_check.at_arrival, (unsigned long long) now);
+    }
     int64_t pf_cap = 0;
     std::function<bool(int64_t done, int64_t n)> pf_snapshot_due;   // n: the chunk that ends at `done`
     std::function<bool(int64_t done, std::string& err)> pf_snapshot;   // the front stage's part at `done`, with the arguments the first stage uses
@@ -1943,6 +1953,8 @@ struct MixedSplitHost {
         return timed(kTPfStart, [&] { return link->prefill_start(tok32.data(), n, pos0, b, err); });
     }
     const float* prefill(const int64_t* tokens, int64_t n, int64_t pos0, bool, int64_t next_n, std::string& err) {
+        rows_read();
+        const bool read_ahead = pf_buf >= 0;
         int b = -1;
         if (pf_buf >= 0) {   // read ahead: the same chunk?
             bool same = pf_pos == pos0 && pf_n == n;
@@ -1978,6 +1990,12 @@ struct MixedSplitHost {
             pf_pos = pos0 + n;
             pf_n = next_n;
             pf_tok.assign(tok32.begin(), tok32.end());
+        }
+        if (strata::mixed_split::rows_check_on() && pf_row_bytes > 0) {   // (after the next chunk has started, as without the check)
+            pf_check.arrive(pf_rows[b], (size_t) n * pf_row_bytes, pos0, n);
+            std::fprintf(stderr, "strata mixed split: rows %lld +%lld tokens=%016llx rows=%016llx buf=%d read-ahead=%d next=%d\n", (long long) pos0, (long long) n,
+                         (unsigned long long) strata::mixed_split::row_hash(tokens, (size_t) n * sizeof(int64_t)),
+                         (unsigned long long) pf_check.at_arrival, b, (int) read_ahead, (int) ahead);
         }
         return pf_rows[b];
     }
@@ -2116,6 +2134,7 @@ struct MixedSplitDrafter final : strata::core::MtpDrafter::Remote {
                 err = "mixed split: no free prompt row buffer for the drafter's rows";
                 return false;
             }
+            host->rows_read();   // (the last moment before the drafter's rows go there)
             dst = const_cast<float*>(host->pf_rows[b]);
             src = 1 + b;
         }
@@ -13444,6 +13463,7 @@ int main(int argc, char** argv) {
                 mixed_host.pf_rows[0] = mixed_rows_h;
                 mixed_host.pf_rows[1] = mixed_rows_b_h;
                 mixed_host.pf_cap = mixed_rows_cap;
+                mixed_host.pf_row_bytes = (size_t) g.hc * (size_t) g.n_embd * sizeof(float);
                 sp.set_remote_in([&mixed_host](const int64_t* tokens, int64_t n, int64_t pos0, bool last, int64_t next_n, std::string& e) {
                     return mixed_host.prefill(tokens, n, pos0, last, next_n, e);
                 });
@@ -17174,7 +17194,13 @@ int main(int argc, char** argv) {
                 sp.embd_rows = f_row_ptr.data();
                 return true;
             };
-            fb.f_session = [&](strata::mixed_split::SessionOp op, int64_t a, int64_t b, std::string& e) {
+            auto part_check = [](const char* what, int64_t n, const ConvCheckpoint& p) {   // STRATA_MIXED_ROWS_CHECK
+                auto h = [](const std::vector<uint8_t>& v) { return (unsigned long long) strata::mixed_split::row_hash(v.data(), v.size()); };
+                std::fprintf(stderr, "strata mixed split: part %s %lld tokens=%016llx gdn=%016llx ple=%016llx tails=%016llx dead=%016llx block_pos=%016llx\n", what,
+                             (long long) n, (unsigned long long) strata::mixed_split::row_hash(p.ids.data(), p.ids.size() * sizeof(int32_t)), h(p.gdn),
+                             h(p.ple), h(p.tails), h(p.dead), h(p.block_pos));
+            };
+            fb.f_session = [&, part_check](strata::mixed_split::SessionOp op, int64_t a, int64_t b, std::string& e) {
                 using Op = strata::mixed_split::SessionOp;
                 if (op == Op::Steer) {   // the request's control-vector switch (vanilla's cvec_set_enabled; it synchronizes)
                     if (!settle(e) || !ver.wait_commit(e)) return false;
@@ -17205,12 +17231,14 @@ int main(int argc, char** argv) {
                     part.ids = book.history();
                     if (!strata::core::conversation_checkpoint_save(part, ss, g, e)) return false;
                     part.imgs = held_imgs();
+                    if (strata::mixed_split::rows_check_on()) part_check("saved", b, part);
                     book.put_part(a, b, std::move(part));
                     return true;
                 }
                 case Op::Restore: {   // mounting a checkpoint: conversation_checkpoint_restore
                     ConvCheckpoint* part = book.find_part(a, b);
                     if (part == nullptr) { e = "no checkpoint at " + std::to_string((long long) b) + " tokens is kept here"; return false; }
+                    if (strata::mixed_split::rows_check_on()) part_check("restored", b, *part);
                     if (!strata::core::conversation_checkpoint_restore(*part, ss, g, e)) return false;
                     book.set_history(part->ids, part->imgs);
                     book.set_steer(book.steer_of(a, part->ids, part->imgs));   // the switch the restored state was computed with
