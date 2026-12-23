@@ -1919,7 +1919,7 @@ struct MixedSplitHost {
     // At such a position the front stage's part is saved as soon as its own chunk is done (`pf_snapshot`, the call the
     // first stage makes later, which `at` then answers from `pf_saved_*`), so the next chunk is read ahead there too
     // (report 0170: 16K between checkpoints stopped the read-ahead at every second 8K chunk, and at every 16K one).
-    // Only with STRATA_MIXED_CKPT_AHEAD=1 until report 0171's finding is settled; else no read ahead past a checkpoint, as before.
+    // On by default (report 0173: the front stage hands over the same bits with and without it).  STRATA_MIXED_CKPT_AHEAD=0: no read ahead past a checkpoint, as before.
     const float* pf_rows[2] = {nullptr, nullptr};
     size_t pf_row_bytes = 0;             ///< one token's rows (STRATA_MIXED_ROWS_CHECK)
     strata::mixed_split::RowCheck pf_check;
@@ -1935,7 +1935,7 @@ struct MixedSplitHost {
     std::function<bool(int64_t done, std::string& err)> pf_snapshot;   // the front stage's part at `done`, with the arguments the first stage uses
     int64_t pf_saved_n = -1, pf_saved_key = 0;   ///< the part saved ahead that the first stage has not asked for yet (-1: none)
     static bool ckpt_ahead() {
-        static const bool on = [] { const char* v = std::getenv("STRATA_MIXED_CKPT_AHEAD"); return v != nullptr && std::atoi(v) != 0; }();
+        static const bool on = [] { const char* v = std::getenv("STRATA_MIXED_CKPT_AHEAD"); return v == nullptr || std::atoi(v) != 0; }();
         return on;
     }
     int pf_buf = -1, pf_next = 0;        ///< the buffer of the chunk read ahead (-1: none); the buffer a new chunk takes

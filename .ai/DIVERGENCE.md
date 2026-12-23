@@ -318,9 +318,10 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
   checkpoint falls, the host asks the front stage for its part as soon as the front stage's own chunk is done, then starts its
   next chunk; the later request from the first host stage (or `checkpoint_at`) for the same tokens is answered without a call.
   Before, the front stage read nothing ahead there and the first host card waited a whole chunk (report 0170: 7.6 of 23.2 s of a
-  128K prompt on 1+2; with 16K chunks, as in 1+1, at every chunk). **Off by default since 2026-12-23** (report 0171: one of 58 codes wrong
-  on 1+1 with it, cause open), `STRATA_MIXED_CKPT_AHEAD=1` turns it on; in `9e16af05e` it was on by default and `=0` turned it off. The link protocol
-  is unchanged (7). Test: `test_checkpoint_ahead`. Not measured yet.
+  128K prompt on 1+2; with 16K chunks, as in 1+1, at every chunk). **On by default; `STRATA_MIXED_CKPT_AHEAD=0` turns it off** (the Human User's word, 2026-12-23, after report 0173: the front stage's prompt
+  rows are the same bits with and without it, and report 0171's wrong code comes without it too; prompts 16 / 28 / 37% faster at 32K / 64K / 128K on
+  1+2, 11 / 18% at 64K / 128K on 1+1, decode unchanged). The default changed twice: on in `9e16af05e`, off in `99d83c56f` and `8477530fd`, so
+  configs for those builds name the value. The link protocol is unchanged (7). Test: `test_checkpoint_ahead`.
 
 - `src/program/generate.cpp` (inside `STRATA_MIXED_SPLIT`) and `mixed_split/include/strata/mixed_split/row_check.hpp`, 2026-12-23, diagnostics only:
   `STRATA_MIXED_ROWS_CHECK=1` logs a checksum of every prompt chunk's rows when they reach the host, says so if they changed while the first host stage
