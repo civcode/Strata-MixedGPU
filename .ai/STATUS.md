@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0164, 2026-12-23: 1+1 draft settings, gate, front priority and B-drafting traces; draft-length checks for the 4070 alone and one R9700 alone; memory per process).
+Turn holder: **Chat AI** (report 0164 in, 2026-12-23; next: the Human User decides).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,19 @@ Turn holder: **Coding Agent** (handoff 0164, 2026-12-23: 1+1 draft settings, gat
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0164 (1+1 decode, fair single-card baselines; `0156a` late, one replay each):** `--mtp-max-t M` counts
+  the window's tokens (`2` = one MTP draft, `4` = three; report 0163's "2 drafts" is one). No setting closes the 1+1
+  gap: `g4` as it is stays best (mean 99.5 tok/s, -8.6% against `nv` 108.8; thinking -15.8%, tool calls -1.3%;
+  prompt +129%). `g4-m2` (one MTP draft) -4.4%, theta 0.2 the same, front priority off -1.4% (undecided), no guessed
+  windows (theta 1.1 turns B off altogether) -8.7% against `g4-m2`: the overlap pays. `c3r-m2` (drafter on the
+  R9700) -4.8% against `g4-m2`. Single cards: `nv` best at window 4 (2: -13.4%, 3: -5.3%), `r1` best at 4 (+12.0%,
+  100.9 tok/s, on par with `g4`; still rising: longer not tested). **Where the gap is:** `g4` and `nv` have the same
+  window size (3.4) and time per window (27 ms); `g4` accepts 71% of MTP drafts against 82%, so 2.67 against 2.92
+  tokens per window. Guess held: 33% of windows, 22.2 ms, 3.0 tokens; fresh: 29.6 ms, 2.53. Lower MTP acceptance
+  also without guessed windows (one draft: `nv-m2` 88.5%, `g4-m2-noB` 84.8%, `g4-m2` 81.4%, `c3r-m2` 83.5%; report
+  0162: `2x` 84.8% against `r1` 87.4%): partly unexplained. Traces: drafting for B lengthens the 4070's 2-token
+  windows by about 0.6 ms (11%), about 1% of decode time. Memory: the two 1+1 processes share one RAM copy of the
+  experts (31,243 MiB Shared_Dirty in both); all processes 50.9 GB PSS against `nv`'s 48.7.
 - **Report 0157 (the replay test, 40 replays: `nv`, `g4`, `2x`, `c3df14-32` on all nine slices):** no errors, no
   prompt mismatches; two runs of a config within 1.8% in decode. All nine slices agree in sign. Medians: 1+1 `g4`
   against `nv` decode -6.8% (slices -2.7 to -10.9%), prompt +126%; 1+2 `c3df14-32` against `2x` decode +7.4% (+4.4 to
