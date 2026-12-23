@@ -213,7 +213,9 @@ def engine_log(path: Path) -> dict:
     pauses = [int(x) for x in re.findall(r'paused the GPU for (\d+) ms', t)]
     return dict(parked=len(re.findall(r'conversation cache: parked \d+ tokens', t)), skipped=skip, restored=len(restored),
                 restore_ms_median=med([ms for *_, ms in restored]), restore_ms_max=max([ms for *_, ms in restored], default=None),
-                evicted=sum(int(x) for x in re.findall(r'conversation cache: evicted (\d+) parked', t)),
+                # (the counter on the parked lines: it has the evictions for the cache's budget too, which get no line of their own; report 0172)
+                evicted=max([int(x) for x in re.findall(r'conversation cache: .*? evictions=(\d+)', t)] +
+                            [sum(int(x) for x in re.findall(r'conversation cache: evicted (\d+) parked', t))]),
                 nonfinite=len(re.findall(r'initial non-finite logits|non-finite logits \(#879\) in', t)),
                 pauses=len(pauses), pause_s=round(sum(pauses) / 1000, 1))
 
