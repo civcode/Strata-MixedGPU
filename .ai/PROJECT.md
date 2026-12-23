@@ -135,7 +135,17 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   `.ai/DATA.md`), three slices each (early, middle, late). The segments are reported separately, never averaged: the
   early ones start from a short context, middle and late run at about 150-240K. Development: one fixed slice per
   config (the one whose ranking best matches all nine in the replay test). Confirmation (final candidates, published
-  figures): all nine slices; solid when the three recordings rank it the same way. `session-0151` and the older
+  figures): all nine slices; solid when the three recordings rank it the same way.
+  **Two slices, two jobs** (the Human User, 2026-12-23):
+  - **The development slice, `session-0156a` late** (`--start 66 --limit 42`): for comparing configs. Report 0157
+    chose it because its differences between configs lie closest to the medians over the nine slices. Its absolute
+    rates are low (49% thinking, a long context): about 5% below the typical slice in decode.
+  - **The agent-session slice, `session-0156b` late** (`--start 110 --limit 73`, warm-up first): the slice that most
+    truthfully represents an agentic work session, for the absolute figures we state. Its mix (27.6% thinking, 72.2%
+    tool calls) matches the Human User's live sessions (24-31% thinking), and its rate agrees with them
+    (`c3df14-32` 147.9 tok/s in report 0157; his live session 146.2, STATUS). Stated beside it: the median over the
+    nine slices and the thinking-heavy start of a session, and for the 1+1 gap both its own value and the nine-slice
+    median (report 0157: -3.9% on this slice, -6.8% over the nine). `session-0151` and the older
   recording are retired for new work: their results compare only with each other.
   **The MTP drafter in every benchmark** (`"drafting": "mtp"`; the Human User, 2026-12-17): check the drafter the
   engine reports.
