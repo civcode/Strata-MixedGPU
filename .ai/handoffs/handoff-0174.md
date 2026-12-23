@@ -27,7 +27,9 @@ and are 14 front layers (1+2) and 15 (1+1 at 16 GB) still the best.
 ## Tasks
 1. `python3 .ai/runs/0174-configs.py`: 50 configs, `plan.txt` (the order) and `runs.json` (the slices). Check what it prints against Context.
 2. **The runs,** in the order of `plan.txt`, detached, each with `.ai/runs/0174-runner.py MODE NAME`:
-   - **Part 1, 1+2** (5 runs): quick benches with 14 and 13 layers, then replays 14, 13, 14 on the development slice.
+   - **Part 1, 1+2** (5 runs): quick benches with 14 and 13 layers, then replays 14, 13, 14 on the development slice. These two quick benches also read **192K and 256K**
+     (the Human User, 2026-12-23; the runner sets it). At a context of 262,144 "256K" is the largest prompt that fits, in practice about 255K tokens. The sizes run last, so the
+     figures up to 128K compare with report 0173.
    - **Part 2, 1+1 at 16 GB** (9 runs): quick benches with 15, 14, 16, 17 layers, then replays 15, 14, 16, 17, 15 on the development slice.
    - **Part 3, the nine slices** (36 replays): `nv`, `11-16`, `11-32`, `12` per slice; the late slices of the three recordings first, then middle, then early, so a night
      that is cut short still has whole rounds.
@@ -36,7 +38,7 @@ and are 14 front layers (1+2) and 15 (1+1 at 16 GB) still the best.
 4. `replay_session.py summary` over all replays; `system_probe.py report`.
 
 ## Hardware Test Budget
-440 minutes of GPU runs, overnight. Expected: about 375 (part 1 25, part 2 57, part 3 293, from report 0157's 8.2 minutes per replay).
+440 minutes of GPU runs, overnight. Expected: about 380 (part 1 31, part 2 57, part 3 293, from report 0157's 8.2 minutes per replay).
 
 ## Completion Criteria
 - The 50 runs; or where the set stopped and why.
@@ -49,7 +51,8 @@ and are 14 front layers (1+2) and 15 (1+1 at 16 GB) still the best.
 - **Against report 0157** (older engine, another night): how the 1+1 gap (-6.8% decode over the nine) and the 1+2 figures moved. Only the difference to the same session's
   `nv` compares between the two nights.
 - Drift: `nv` on `a-late` and `b-late` against report 0171, and the 15- and 14-layer references first and last.
-- **Part 1:** 13 against 14 layers: prompt speed 4K to 128K with ranges, decode, first token, power and fan per card.
+- **Part 1:** 13 against 14 layers: prompt speed 4K to 256K with ranges and the real token counts, decode, first token, power and fan per card. Does the speed hold beyond 128K
+  (projected from report 0173: about 7,400 tok/s at 192K and 256K)? Driver pauses per length.
 - **Part 2:** per layer count: slots held of slots needed on both cards, VRAM free, the CPU's share of the expert work where the log gives it, prompt speed 4K to 128K, decode, CPU %.
 - **Per setup over the nine slices:** time to first token, warm-up speed, power, busy % and fan (average, peak) per card, J per token, CPU %, MemAvailable minimum, swap.
 - Non-finite events, window failures, link errors, restarts, driver pauses, and any stall (two so far while a long prompt was read: reports 0168, 0169).

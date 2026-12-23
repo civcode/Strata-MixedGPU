@@ -7,7 +7,7 @@ from pathlib import Path
 here = Path(__file__).resolve()
 mode, name = sys.argv[1:3]
 os.environ['HANDOFF'] = 'handoff-0174'
-os.environ['QUICK_ARGS'] = '--long 64k,128k --think'
+os.environ['QUICK_ARGS'] = f"--long 64k,128k{',192k,256k' if name.startswith('q12') else ''} --think"      # 256k: the largest prompt that fits
 if mode == 'replay':
     run = json.loads((here.parents[2] / 'out/handoff-0174/runs.json').read_text())[name]
     rec = Path(os.environ.get('RECORDINGS', '~/workspace/strata-local-archive/recordings')).expanduser() / run['file']
