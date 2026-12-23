@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **coding agent** (handoff 0168: faster expert-swap copies into the R9700, with three SDMA-on runs; 2026-12-23).
+Turn holder: **Chat AI** (report 0168 in, 2026-12-23; next: the Human User decides on the 1+1 defaults and two small engine changes).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,19 @@ Turn holder: **coding agent** (handoff 0168: faster expert-swap copies into the 
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0168 (faster expert-swap copies into the R9700; twelve replays, `session-0156a` late, one each, reference twice
+  and 0.3% apart):** `STRATA_HIP_ADAPT_KERNEL_COPY=1` with SDMA off is the setting to take: serial 1+1 99.8 -> 104.1
+  tok/s (+4.4%, about 3% of it shorter waiting), `nv` 106.4, so -2.2% (undecided; -3.2% against report 0166's `nv`
+  mean), prompts +130%. With overlap on top 105.7 (undecided). Overlap alone and 48 swaps: no clear gain. 16 GB like
+  for like, both with the kernel copy: 1+1 +18% decode, +12% prompts over one R9700.
+  **SDMA on** (three runs, a one-time exception, now ended): decode as with the kernel copy, prompts +12% on 1+1 and +24% on one R9700; but
+  `sdma-ov` stood still for 32 s in its warm-up (R9700 100% busy at 87 W), unexplained, not caught by the after-run
+  check. **SDMA stays off.** Correction to 0167: slow copies are only part of the wait; 1.1-1.7 ms per window remain
+  with every copy method. Chat AI's code reading: after each swap round the whole residency table goes up with a
+  synchronous copy on the default stream; vanilla's own comment gives about 4 ms for that beside swaps, and it has a
+  kernel patch of the changed entries (`res_patch`) that this mode does not use. The experts streamed while reading prompts
+  take the ordinary copy at every site in `src/prefill/prefill.cpp`, never the kernel copy. Neither change is made or
+  measured.
 - **Report 0167 (where serial 1+1 loses its 2 ms per window; four traced starts, 15 requests each):** one cause, the
   expert-swap copies into the R9700. They hold up serial 1+1 by about 2.6 ms per window against 0.5 ms on the 4070
   alone (which copies while the next window runs; the engine turns that mode on by itself only in CUDA builds). The
