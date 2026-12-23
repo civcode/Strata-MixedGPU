@@ -135,7 +135,11 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   `.ai/DATA.md`), three slices each (early, middle, late). The segments are reported separately, never averaged: the
   early ones start from a short context, middle and late run at about 150-240K. Development: one fixed slice per
   config (the one whose ranking best matches all nine in the replay test). Confirmation (final candidates, published
-  figures): all nine slices; solid when the three recordings rank it the same way. `session-0151` and the older
+  figures): all nine slices; solid when the three recordings rank it the same way.
+  **Different slices for development and demonstration** (the Human User, 2026-12-23): the development slice
+  (`0156a` late) is chosen for config comparisons and reads about 5% slower in decode than the typical slice
+  (49% thinking, a long context; report 0157). Absolute figures shown to others (README, publication) are the median
+  over the nine slices, with the per-segment values beside it, never the development slice alone. `session-0151` and the older
   recording are retired for new work: their results compare only with each other.
   **The MTP drafter in every benchmark** (`"drafting": "mtp"`; the Human User, 2026-12-17): check the drafter the
   engine reports.
