@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0167 in, 2026-12-23; next: the Human User decides on the swap-copy test).
+Turn holder: **coding agent** (handoff 0168: faster expert-swap copies into the R9700, with three SDMA-on runs; 2026-12-23).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the

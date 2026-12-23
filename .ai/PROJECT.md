@@ -5,6 +5,10 @@ Read this file at the start of every turn. The collaboration protocol is `.ai/WO
 > **FIRST RULE — `HSA_ENABLE_SDMA=0` in EVERY run.** SDMA has a known bug in the AMD driver. Every process that
 > touches a GPU runs with it, and every run config's `"env"` has `"HSA_ENABLE_SDMA": "0"`; setup writes it and the tools
 > enforce it. A run without it is invalid: its results are discarded and the report says so.
+>
+> **Exception, handoff 0168 only (the Human User, 2026-12-23: "we should try turning it on."):** the three runs `sdma`,
+> `sdma-ov` and `r1-16-sdma` run with `HSA_ENABLE_SDMA=1`, to measure what it does for the expert-swap copies into the
+> R9700. Every other process keeps `HSA_ENABLE_SDMA=0`, and the tools keep refusing another value.
 
 ## What this project is
 
