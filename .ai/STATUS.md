@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **coding agent** (handoff 0170, 1+2: where prompt reading waits, the serial loop, driver-managed host memory; report 0169 in, 2026-12-23). Setup writes `STRATA_HIP_ADAPT_KERNEL_COPY=1` for one AMD card; serial windows are its default already.
+Turn holder: **Chat AI** (report 0170 in, 2026-12-23; next: the Human User decides on the read-ahead past checkpoints, the parking fix and handoff 0171). Setup writes `STRATA_HIP_ADAPT_KERNEL_COPY=1` for one AMD card; serial windows are its default already. `STRATA_MIXED_PROMPT_KERNEL_COPY` was removed from `feat/pipelined-1plus1` (`b614cdc22`).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,20 @@ Turn holder: **coding agent** (handoff 0170, 1+2: where prompt reading waits, th
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0170 (1+2: prompt reading traced, the serial loop, driver-managed host memory):**
+  - **Long prompts wait for the checkpoint rule, not for a slow card.** After a chunk that ends at a checkpoint (every 16,384
+    tokens, so every second 8K chunk) the 4070 does not read ahead; the first R9700 waits for it 7.6 of 23.2 s at 128K. Calculated gain
+    of reading ahead past checkpoints: +16% at 32K, +28% at 64K, +35% at 128K (the model matches the measured times within
+    1-4%). `--prompt-cache-every 32768` instead: +16-18%, calculated. Fewer 4070 layers: 2-6%.
+    Chat AI's code reading: the front stage's state is exactly at the checkpoint when its chunk is done, so it can save its part then,
+    before the next chunk starts; the host then skips its later request. 1+1 has the same rule and 16K chunks, so there **every**
+    chunk ends at a checkpoint and none is read ahead.
+  - **Serial on 1+2:** 112.8 against 137.7 tok/s (-18%), 32% less card power. The pipeline stays.
+  - **`HSA_USERPTR_FOR_PAGED_MEM=0` (with `HSA_SVM_FOR_PAGED_MEM=0`) acted but did not reduce the pauses.** 87-95% of the paused time falls in seconds with
+    background compaction (`vm.compaction_proactiveness` is 20), 46 GB of RAM available. A test with 0 is a system setting: the Human User's decision.
+  - **1+2 with the drafter on the 4070 parks no conversation** (12 of 12 skipped, "invalid or overflowing K/V byte estimate"). Chat AI's code
+    reading: the last stage saves the drafter's K/V with its part, and with the drafter in the front process that state is empty here (`use_mtp`
+    where the first stage's branch already asks `mtp_kv`).
 - **Report 0169 (the residency-table patch and the prompt kernel copy, `4dede2df3`; `session-0156a` late):**
   **`STRATA_MIXED_RES_PATCH=1` is the setting for serial 1+1.** The table was the fixed part of the swap wait: 4.9-5.6 ms a round,
   0.03-0.05 with the patch; 0 mismatches in both table checks. Decode 108.0 and 110.0 tok/s against 101.4-103.0 in three
