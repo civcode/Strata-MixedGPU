@@ -155,7 +155,7 @@ In 1+1 the switch gives 1 to 3% here, and one R9700 shows no gain. Nothing point
 | `b-ref-2` | 5,910 | 2,943 | 42 / 92 | 28, 82, 30 | 79, 187, 41 | 4.75 | none |
 
 - The second R9700 was idle throughout.
-- In `b-nv` the 4070's fan read above 60% (peak 100%) in 42 of 2,113 samples, from 17:45:52 on; the card peaked at 66 C. I did not look into why.
+- In `b-nv` the 4070's fan ran above 60% (peak 100%) for 10 s from 17:45:52, during the warm-up; the card peaked at 72 C over the run. It has no part in the timed figures.
 - **Events in `check`, `r1-check`, `ref-1`, `patch` and the four repeats:** no non-finite logits, stalls or kernel errors, and in the replays no window failures or link errors.
 - **Driver pauses in the warm-ups:** 4.3 s (`ref-1`), 4.0 s (`patch`), 3.8 s (`b-ref-1`), 8.4 s (`b-patch`, whose warm-up took 2 s longer), 0.4 s (`b-ref-2`).
 
