@@ -25,7 +25,10 @@ B = [0, 500, 1000, 2000, 3000, 4000, 1 << 40]
 def cell(names, a, b, k):
     w = [x for n in names for x in R[n][0] if a <= x[0] < b]
     return (100 * sum(x[2] for x in w) / sum(x[1] for x in w) if k == 0 else 100 * sum(x[3] for x in w) / len(w)), len(w)
-for new, old in ((['g4-a1'], ['nv-a1-1', 'nv-a1-2', 'r1-a1', '2x-a1', 'c3r-a1']), (['g4-a3'], ['nv-a3'])):
+for new, old in ((['g4-a1'], ['nv-a1-1', 'nv-a1-2', 'r1-a1', '2x-a1', 'c3r-a1']), (['g4-a3'], ['nv-a3']),
+                 (['g4-a3-new'], ['nv-a3']), (['g4-a3-new'], ['g4-a3'])):      # the last two: report 0166
+    if any(n not in R for n in new + old):
+        continue
     for k, t in enumerate(('accepted', 'draft 1 = target')):
         print(f'{new[0]} against {" + ".join(old)}, {t}:')
         for a, b in zip(B, B[1:]):

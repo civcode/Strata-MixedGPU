@@ -85,7 +85,7 @@ for n in names:
 tab(['Run', 'Phase', 'Windows', 'Tokens', 'Accepted', 'Draft 1', 'Draft 2', 'Draft 3', 'Tokens / window', 'Draft 1 = target'], rows)
 
 pairs = [(a, b) for a, b in [('nv-a1-2', 'nv-a1-1'), ('r1-a1', 'nv-a1-1'), ('2x-a1', 'nv-a1-1'), ('g4-a1', 'nv-a1-1'), ('c3r-a1', 'nv-a1-1'), ('2x-a1', 'r1-a1'),
-                             ('c3r-a1', 'r1-a1'), ('g4-a1', 'r1-a1'), ('g4-a1', 'c3r-a1'), ('g4-a3', 'nv-a3')] if a in R and b in R]
+                             ('c3r-a1', 'r1-a1'), ('g4-a1', 'r1-a1'), ('g4-a1', 'c3r-a1'), ('g4-a3', 'nv-a3'), ('g4-a3-new', 'nv-a3'), ('g4-a3-new', 'g4-a3')] if a in R and b in R]
 print('## Differences in acceptance, points (95% interval over the requests)\n')
 rows = []
 for a, b in pairs:

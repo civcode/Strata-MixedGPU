@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One bench_set replay (reports 0157 and 0162; HANDOFF, RECORDING and REPLAY_ARGS come from drive.sh) in a transient user service; cooperative GPU shutdown."""
+"""One bench_set replay or quick bench (reports 0157 to 0166; HANDOFF, RECORDING, REPLAY_ARGS and QUICK_ARGS come from drive.sh) in a transient user service; cooperative GPU shutdown."""
 import os, runpy, signal, subprocess, sys, threading, time
 from pathlib import Path
 
@@ -68,9 +68,12 @@ def popen(args, *p, **kw):
     return original_popen(args, *p, **kw)
 subprocess.Popen = popen
 threading.Thread(target=guard, daemon=True).start()
-if mode != 'replay':
-    raise SystemExit('expected replay NAME')
-opts = [f"--bench={os.environ['RECORDING']} {os.environ['REPLAY_ARGS']}"]   # a slice of .ai/DATA.md, with its pauses
+if mode == 'replay':
+    opts = [f"--bench={os.environ['RECORDING']} {os.environ['REPLAY_ARGS']}"]   # a slice of .ai/DATA.md, with its pauses
+elif mode == 'quick':
+    opts = [f"--bench={os.environ['QUICK_ARGS']}"]                              # report 0166
+else:
+    raise SystemExit('expected replay|quick NAME')
 sys.argv = ['bench_set.py', '--out', str(out), '--serve-from-checkout', '--tool', mode,
             '--no-thp', name, '--sysprobe', *opts, f'{name}={root}:{config}']
 rc = bench_set.main()
