@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report 0171: the agent-session slice (six replays) and the quick benches.   0171-compare.py OUT_DIR ANALYSIS_DIR
+"""Report 0171: the agent-session slice (six replays) and the quick benches.   0171-compare.py OUT_DIR ANALYSIS_DIR [0173]
 ANALYSIS_DIR holds figures.json from 0164-summary.py (links to OUT_DIR's replays and a plan.txt with the replays only)."""
 import glob, json, re, statistics as S, sys
 from pathlib import Path
@@ -11,7 +11,7 @@ def table(head, rows):
 V = {}
 for n, r in F.items():
     c = r['c']
-    log = (out / f'replay-{n}/run-state/{n}/engine.log').read_text(errors='replace')
+    log = (an / f'replay-{n}/run-state/{n}/engine.log').read_text(errors='replace')
     k, W, s = 0, 0, dict.fromkeys(['verify', 'draft', 'adapt wait', 'adapt join'], 0.0)
     for l in log.splitlines():
         if re.search(r'strata serve: prompt \d+ tokens = ', l): k += 1
@@ -32,12 +32,13 @@ for share, name in ((V.get('nv mean', next(iter(V.values())))['think_share'], 'm
 K = list(next(iter(V.values())))
 print('\n## Runs'); table(['', *V], [[k, *(v[k] for v in V.values())] for k in K])
 P = [('nv-2', 'nv-1'), ('11-2', '11-1'), ('11 mean', 'nv mean'), ('11 mean', 'r1'), ('r1', 'nv mean'), ('12', 'nv mean'), ('12', '11 mean'), ('12', 'r1')]
+P += [('r12-on', '12'), ('r11-on', '11 mean'), ('r11-on', '11-1'), ('r11-on', '11-2')]                 # report 0173
 P = [p for p in P if p[0] in V and p[1] in V]
 print('\n## Comparisons, %')
 table(['', *(f'{a} / {b}' for a, b in P)], [[k, *(f'{(V[a][k] / V[b][k] - 1) * 100:+.1f}' if V[b][k] else '-' for a, b in P)] for k in K])
 print('\n## Prompt speed request by request: median of the ratios')
-q = {n: [json.loads(l) for l in open(out / f'replay-{n}/results/{n}/replay/requests.jsonl') if l.strip()] for n in F}
-for a, b in (('11-1', 'nv-1'), ('11-2', 'nv-2'), ('11-1', 'r1'), ('11-2', 'r1'), ('12', 'nv-1')):
+q = {n: [json.loads(l) for l in open(an / f'replay-{n}/results/{n}/replay/requests.jsonl') if l.strip()] for n in F}
+for a, b in (('11-1', 'nv-1'), ('11-2', 'nv-2'), ('11-1', 'r1'), ('11-2', 'r1'), ('12', 'nv-1'), ('r12-on', '12'), ('r11-on', '11-1'), ('r11-on', '11-2')):
     if a in q and b in q:
         x = [y['prompt_tok_s'] / z['prompt_tok_s'] for y, z in zip(q[a], q[b]) if y['prompt_n'] == z['prompt_n']]
         print(f'- {a} / {b}: {S.median(x):.2f}, faster {sum(i > 1 for i in x)} of {len(x)}')
@@ -60,8 +61,18 @@ def quick(base, n):
         q[k] = dict(tps=[x['prompt_tps'] for x in ok], ttft=[x['ttft_s'] for x in ok], wait=d.get(n0, {}).get('w', []), pause=sum(d.get(n0, {}).get('p', [])))
     q['agent'], q['chat'], q['fail'] = r['agent']['turn_decode_tps'], [x['decode_tps'] for x in r['chat']['requests'] if x.get('decode_tps')], len(r['failures'])
     return q
-Q = {n: quick(b, n) for b, n in ((out, 'q12-off'), (out, 'q11-off'), (out.parent / 'handoff-0170', 'tr-2x'), (out.parent / 'handoff-0170', 'tr-c3df'))}
+B = [(out, 'q12-off'), (out, 'q11-off')] if sys.argv[3:] != ['0173'] else [(out, n) for n in ('q12-off', 'q12-on', 'q11-off', 'q11-on')]
+Q = {n: quick(b, n) for b, n in (*B, (out.parent / 'handoff-0170', 'tr-2x'), (out.parent / 'handoff-0170', 'tr-c3df'))}
 f = lambda v, p=0: f'{S.median(v):,.{p}f} ({min(v):,.{p}f}-{max(v):,.{p}f})' if v else '-'
 for n, r in Q.items():
     print(f"\n## Quick {n}: failures {r['fail']}, agent {r['agent']}, chat {f(r['chat'], 1)}")
     table(['Length', 'tok/s', 'TTFT, s', 'first R9700 waits for rows, ms', 'pauses in all runs, ms'], [[k, f(v['tps']), f(v['ttft'], 2), f(v['wait']), str(v['pause'])] for k, v in r.items() if isinstance(v, dict) and 'tps' in v])
+for a, b in (('q12-on', 'q12-off'), ('q11-on', 'q11-off'), ('q12-on', 'tr-2x')):
+    if a in Q and b in Q:
+        print(f'\n## {a} against {b}')
+        rows = []
+        for k in Q[a]:
+            if isinstance(Q[a][k], dict) and 'tps' in Q[a][k]:
+                x, y = Q[a][k]['tps'], Q[b][k]['tps']
+                rows.append([k, f(x), f(y), f'{(S.median(x) / S.median(y) - 1) * 100:+.1f}%', 'yes' if min(x) <= max(y) and min(y) <= max(x) else 'no'])
+        table(['Length', a, b, 'Speed', 'Ranges overlap'], rows)
