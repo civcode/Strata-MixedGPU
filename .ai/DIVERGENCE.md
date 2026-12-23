@@ -308,3 +308,8 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
 - Removed 2026-12-23 (the Human User): `STRATA_MIXED_PROMPT_KERNEL_COPY`, a kernel copy for the experts streamed while a prompt is
   read and for the lent slots' refill (in `4dede2df3` only). Report 0169: one of three starts stalled for about 170 s, cause
   unknown; the clean ones hinted at 1-3% on 1+1 and nothing on one R9700.
+
+- `src/program/generate.cpp` (inside `STRATA_MIXED_SPLIT`, 2026-12-23): parking and restoring a conversation on a layer split asks
+  `mtp_kv` (the drafter's K/V is in this process) instead of `use_mtp` for the last stage's part, as the first stage's part already did:
+  with the drafter on the front stage (1+2) every park was skipped with "invalid or overflowing K/V byte estimate" (report 0170).
+  The drafter's own K/V is not parked, as in 1+1: after a return it starts without context (`drafter_floor_after`, `Unpark`).

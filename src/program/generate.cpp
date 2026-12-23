@@ -14915,7 +14915,11 @@ int main(int argc, char** argv) {
 #else
                            (n_st > 0 && !mtp_first) || !use_mtp ? nullptr : &mtp.kv_state(),
 #endif
+#if defined(STRATA_MIXED_SPLIT)
+                           mtp_kv && !mtp_first && n_st > 0 ? &mtp.kv_state() : nullptr, true, ""};
+#else
                            use_mtp && !mtp_first && n_st > 0 ? &mtp.kv_state() : nullptr, true, ""};
+#endif
             for (auto& st : stages) src.stage_sessions.push_back(&st->ss);
             return park_source(src, held);
         };
@@ -19735,7 +19739,11 @@ int main(int argc, char** argv) {
             if (selected) for (size_t i = 0; i < stages.size(); ++i) {
                 const strata::core::OnDevice on(stages[i]->dev);
                 if (!strata::core::conversation_snapshot_validate(selected->stage_images[i], stages[i]->ss, g,
+#if defined(STRATA_MIXED_SPLIT)
+                        mtp_kv && !mtp_first && i + 1 == stages.size() ? &mtp.kv_state() : nullptr, err)) {
+#else
                         use_mtp && !mtp_first && i + 1 == stages.size() ? &mtp.kv_state() : nullptr, err)) {
+#endif
                     std::fprintf(stderr, "strata serve: conversation cache: discard invalid stage snapshot (%s)\n", err.c_str());
                     selected = nullptr;
                     err.clear();
@@ -20030,7 +20038,11 @@ int main(int argc, char** argv) {
                     const strata::core::OnDevice on(stages[i]->dev);
                     if (!restore_attempt.apply([&] {
                             return strata::core::conversation_snapshot_restore(incoming->stage_images[i], stages[i]->ss, g,
+#if defined(STRATA_MIXED_SPLIT)
+                                    mtp_kv && !mtp_first && i + 1 == stages.size() ? &mtp.kv_state() : nullptr, err) ==
+#else
                                     use_mtp && !mtp_first && i + 1 == stages.size() ? &mtp.kv_state() : nullptr, err) ==
+#endif
                                    strata::core::ConversationRestore::restored;
                         })) {
                         std::printf("ERR restoring parked conversation (stage CUDA%d): %s\n", stages[i]->dev,
@@ -20041,7 +20053,11 @@ int main(int argc, char** argv) {
                         std::printf("ERR stage sync\n"); return 1;
                     }
                 }
+#if defined(STRATA_MIXED_SPLIT)
+                if (mtp_kv && std::getenv("STRATA_SNAPSHOT_VERIFY") != nullptr) {
+#else
                 if (use_mtp && std::getenv("STRATA_SNAPSHOT_VERIFY") != nullptr) {
+#endif
                     uint64_t draft_hash = 0;
                     const auto& draft_kv = stages.empty() || mtp_first ? incoming->kv.back() : incoming->stage_images.back().kv.back();
                     const strata::core::OnDevice on_d(stages.empty() || mtp_first ? 0 : stages.back()->dev);

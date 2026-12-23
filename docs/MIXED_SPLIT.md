@@ -336,6 +336,22 @@ options when it runs again.
   loan from the larger cache for both AMD prompt paths with `--mmap-experts`. On the tested RTX 4070 Ti SUPER + R9700
   with IQ3_XXS, this restored prompt speed to within 2% of serial at 1,421 and 20,318 tokens, but the short decode
   suite was 9% slower than serial. It is off by default. See [report 0101](../.ai/reports/report-0101.md).
+- **Quiet mode for one NVIDIA and two AMD cards.** With the drafter on the NVIDIA card, turning the decode pipeline off gives
+  up speed for much less power and noise. One replay of a recorded agent session each, on an RTX 4070 Ti SUPER and two R9700s
+  ([report 0170](../.ai/reports/report-0170.md)):
+
+  | | Fast mode | Quiet mode |
+  |---|---:|---:|
+  | Settings | `--pipeline-windows 2 --mtp-max-t 2`, `"STRATA_MIXED_C3": "1"` | `--pipeline-windows 0 --mtp-max-t 4` |
+  | Decode, tok/s | 138 | 113 (-18%) |
+  | Prompt, tok/s | 1,629 | 1,567 (-4%) |
+  | Power of the three cards | 425 W | 288 W (-32%) |
+  | Energy per token, with the CPU | 4.44 J | 3.55 J (-20%) |
+  | Fans on average: NVIDIA / first / second R9700 | 37 / 41 / 33% | 31 / 27 / 27% |
+
+  Both use `--front-layers 14 --front-arg --expert-cache --front-arg 7168` and `"layer_split": "32"` in the run config, and
+  `"STRATA_MIXED_FRONT_DRAFTER": "1"` in its `"env"`. In quiet mode `STRATA_MIXED_C3` has no effect and can stay. The fans of
+  other cards and cases will differ; prompts still run the cards at full load for as long as they are read.
 
 ## Switch it off
 
