@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0167, 2026-12-23: diagnosis of serial 1+1's extra drafting and swap-wait time against the 4070 alone).
+Turn holder: **Chat AI** (report 0167 in, 2026-12-23; next: the Human User decides on the swap-copy test).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,15 @@ Turn holder: **Coding Agent** (handoff 0167, 2026-12-23: diagnosis of serial 1+1
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0167 (where serial 1+1 loses its 2 ms per window; four traced starts, 15 requests each):** one cause, the
+  expert-swap copies into the R9700. They hold up serial 1+1 by about 2.6 ms per window against 0.5 ms on the 4070
+  alone (which copies while the next window runs; the engine turns that mode on by itself only in CUDA builds). The
+  drafter is as fast as on the 4070 alone (2.78 against 2.80 ms per round); the extra "drafting" is the row copy off the
+  R9700 waiting 1.2 ms behind the swap copies (0.05 ms alone). Link 0.03 ms; the 4070's clock 5% lower without a
+  throttle reason. Swap copies: an estimated 10 GB/s on a link measured at 28.8; one R9700 alone the same (9.5). Why:
+  not proven (single 1.7 MiB copies by the shaders with SDMA off; also to check: whether the whole RAM copy is
+  page-locked for the R9700). `--adapt-async 1`: accepted, only moves the cost (-1% per token, undecided). Not measured
+  yet: `STRATA_HIP_ADAPT_KERNEL_COPY=1`, `STRATA_ADAPT_OVERLAP=1`, `--adapt-swaps 48`; upper limit 2.0-2.5 of 29.1 ms.
 - **Report 0166 (the front drafter's context fix `49c8d50c2`, built and measured; `0156a` late, one replay each, `nv`
   two, 0.3% apart):** cause proven: three drafts, MTP only, 81.0% accepted (before 76.7%, `nv` 81.7%). Normal
   operation: `g4` 100.1 -> 99.4 tok/s (acceptance 71.2 -> 74.0%), `c3df14-32` 133.6 -> 136.4 (82.4 -> 86.0%), both
