@@ -318,5 +318,6 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
   checkpoint falls, the host asks the front stage for its part as soon as the front stage's own chunk is done, then starts its
   next chunk; the later request from the first host stage (or `checkpoint_at`) for the same tokens is answered without a call.
   Before, the front stage read nothing ahead there and the first host card waited a whole chunk (report 0170: 7.6 of 23.2 s of a
-  128K prompt on 1+2; with 16K chunks, as in 1+1, at every chunk). On by default, `STRATA_MIXED_CKPT_AHEAD=0` turns it off. The link protocol
+  128K prompt on 1+2; with 16K chunks, as in 1+1, at every chunk). **Off by default since 2026-12-23** (report 0171: one of 58 codes wrong
+  on 1+1 with it, cause open), `STRATA_MIXED_CKPT_AHEAD=1` turns it on; in `9e16af05e` it was on by default and `=0` turned it off. The link protocol
   is unchanged (7). Test: `test_checkpoint_ahead`. Not measured yet.
