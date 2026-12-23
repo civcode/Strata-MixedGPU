@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoffs 0157 and 0162 back to back, overnight, 2026-12-22: the replay test with the 1+1 and 1+2 pairs on all nine slices and the slice choice; then the settled configurations on that slice).
+Turn holder: **Chat AI** (reports 0157 and 0162 in, 2026-12-23; next: the review with the Human User).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,20 @@ Turn holder: **Coding Agent** (handoffs 0157 and 0162 back to back, overnight, 2
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0157 (the replay test, 40 replays: `nv`, `g4`, `2x`, `c3df14-32` on all nine slices):** no errors, no
+  prompt mismatches; two runs of a config within 1.8% in decode. All nine slices agree in sign. Medians: 1+1 `g4`
+  against `nv` decode -6.8% (slices -2.7 to -10.9%), prompt +126%; 1+2 `c3df14-32` against `2x` decode +7.4% (+4.4 to
+  +9.8%), prompt +12.7%. Conclusive by 0162's rule: the development slice is **`session-0156a` late** (`--start 66
+  --limit 42`). `0156c` middle (reports 0158-0163) flatters 1+1 decode by about 4 points.
+- **Report 0162 (the settled configurations on `0156a` late, one replay each, 0155's builds):** decode / prompt tok/s:
+  `nv` 108.3 / 421, `r1` (one R9700, experts in RAM, 2 MTP drafts) 88.9 / 1,280, `g4` 101.6 / 974, `g4-32` 110.5 /
+  1,257, `2x` 127.5 / 1,436, `c3-34` 138.1 / 1,588, `c3df14-32` 135.3 / 1,613. `g4` against `nv` -6.0% / +131%;
+  `g4-32` against `nv` +2.2% / +198%, against `r1` +24% / -1.8%; `c3-34` against `2x` +8.3% / +10.6%; `c3df14-32`
+  against `2x` +6.2% / +12.4%, against `c3-34` -2.0% / +1.6% (undecided) at 4.50 against 4.94 J per token and
+  `07:00.0` 120 W / 33% fan against 181 W / 50%. RAM: `nv`, `r1`, `g4`, `g4-32` use 49-56 GB (experts in RAM;
+  MemAvailable down to 4.6-7.1 GB), the 1+2 configs 15 GB, `2x` 11 GB. CPU: `nv` 39%, `g4` 57%, `g4-32` 49%, 1+2
+  5.5%. Drafts accepted: `nv` 81%, `g4` / `g4-32` 71%, 1+2 81-85%. `r1` kept `2x`'s 2 MTP drafts (its decode may be
+  understated); no R9700 alone limited to 16 GB was run.
 - **Report 0163 (MTP draft settings for `c3df14-32`, stage 1; `session-0156c` middle, one replay each):** the
   reference's own settings are the best overall: `--spec 5 --mtp-max-t 2 --spec-min-p 0.5`, drafter window 16K (the
   three reference runs span 1.8%; `p05` equalled the reference). `--spec N --mtp-max-t N`: N = 3 -2.0%, 4 -2.7%

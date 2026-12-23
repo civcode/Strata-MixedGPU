@@ -131,7 +131,7 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   seconds; the temperatures at each start are recorded, and the reference first and last shows the drift). A config within about 3% of the reference is reported as undecided; repeats, where they matter, are a
   later handoff's fixed plan. Differences that small are not compared across sessions (`c3`: 145.8 in report 0152,
   143.9 in 0153).
-  **Which recording (provisional until the replay test of the new recordings):** `session-0156a/b/c` (report 0156,
+  **Which recording (confirmed by report 0157; the development slice `session-0156a` late, `--start 66 --limit 42`):** `session-0156a/b/c` (report 0156,
   `.ai/DATA.md`), three slices each (early, middle, late). The segments are reported separately, never averaged: the
   early ones start from a short context, middle and late run at about 150-240K. Development: one fixed slice per
   config (the one whose ranking best matches all nine in the replay test). Confirmation (final candidates, published
