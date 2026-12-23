@@ -11296,10 +11296,26 @@ int main(int argc, char** argv) {
     // The residency table is read by kernels on non-blocking streams, which do not wait for the legacy stream a plain
     // cudaMemcpy runs on, and a pageable copy can return before its DMA has landed: each upload waits for its own copy
     // (the current device's legacy stream, stream 0 - nothing else; HIP has no cudaStreamLegacy name, #550).
+#if defined(STRATA_MIXED_SPLIT)
+    // MIXED SPLIT (STRATA_MIXED_RES_PATCH=1, report 0168): what the one device table holds, so a swap round can send the
+    // changed entries alone (res_upload_changed); a patch still on the verifier's stream lands before a whole table does
+    std::vector<int32_t> mx_res_dev;                 // empty = unknown: the next upload is a whole table
+    cudaEvent_t mx_patch_ev = nullptr;
+    bool mx_patch_live = false;
+    static const bool mx_res_patch = [] { const char* v = std::getenv("STRATA_MIXED_RES_PATCH"); return v != nullptr && v[0] == '1'; }();
+    auto res_put = [&host_res, &mx_res_dev, &mx_patch_ev, &mx_patch_live](int32_t* dst) -> cudaError_t {
+        if (mx_patch_live) { (void) cudaEventSynchronize(mx_patch_ev); mx_patch_live = false; }
+        cudaError_t e = cudaMemcpy(dst, host_res.data(), host_res.size() * sizeof(int32_t), cudaMemcpyHostToDevice);
+        if (e == cudaSuccess) e = cudaStreamSynchronize(nullptr);
+        if (mx_res_patch) { if (e == cudaSuccess) mx_res_dev = host_res; else mx_res_dev.clear(); }
+        return e;
+    };
+#else
     auto res_put = [&host_res](int32_t* dst) -> cudaError_t {
         const cudaError_t e = cudaMemcpy(dst, host_res.data(), host_res.size() * sizeof(int32_t), cudaMemcpyHostToDevice);
         return e != cudaSuccess ? e : cudaStreamSynchronize(nullptr);
     };
+#endif
     int32_t* d_res = nullptr;
     int32_t* d_hit_count = nullptr;
     strata::core::TokenHits thits;
@@ -11943,6 +11959,9 @@ int main(int argc, char** argv) {
                     if (r.mapped(c))
                         if (const strata::core::VmmChunk h = r.unmap(c)) kvg.spare.push_back(h);
             }
+#if defined(STRATA_MIXED_SPLIT)
+            if (gave > 0) { mx_patch_live = false; mx_res_dev.clear(); }   // the device is idle (synchronized above); a table that does not go through res_put
+#endif
             if (gave > 0 &&
                 cudaMemcpy(d_res, host_res.data(), host_res.size() * sizeof(int32_t), cudaMemcpyHostToDevice) != cudaSuccess) {
                 std::fprintf(stderr, "strata: the residency table upload failed: %s\n", cudaGetErrorString(cudaGetLastError()));
@@ -15565,6 +15584,58 @@ int main(int argc, char** argv) {
             }
             return r;
         };
+#if defined(STRATA_MIXED_SPLIT)
+        // MIXED SPLIT (STRATA_MIXED_RES_PATCH=1, report 0168): after a swap round the whole table goes up with a copy that waits
+        // on the default stream; about 1 ms a window stays there, it seems, whichever way the experts are copied.  Here the entries
+        // that differ from the device's table go up as vanilla's pre-launch hook sends them (res_patch: a kernel on the verifier's
+        // stream that reads mapped memory): the next window's launch is ordered behind them and the host does not wait.  Only where
+        // that window is the next reader (`mx_window_next`): the serial loop on one card, no --adapt-async, not beside the hook.
+        constexpr size_t kMxPatchCap = 4096;
+        const bool mx_patch_ok = mx_res_patch && d_res != nullptr && stages.empty() && !pipe && !o.adapt_async && o.batch == 0;
+        int32_t* mx_pairs = mx_patch_ok ? res_pairs_alloc(kMxPatchCap, {-1}) : nullptr;
+        if (mx_pairs != nullptr && cudaEventCreateWithFlags(&mx_patch_ev, cudaEventDisableTiming) != cudaSuccess) {
+            (void) cudaGetLastError();
+            cudaFreeHost(mx_pairs);
+            mx_pairs = nullptr;
+        }
+        if (mx_res_patch)
+            std::fprintf(stderr, "strata serve: STRATA_MIXED_RES_PATCH=1: %s\n",
+                         mx_pairs != nullptr ? "a swap round sends the changed residency entries only"
+                                             : "off here (one card, serial windows, no --adapt-async and mapped memory only): whole tables");
+        struct { int64_t rounds = 0, patched = 0, entries = 0, whole = 0; double land_ms = 0, table_ms = 0; } mx_swap;
+        bool mx_window_next = false;                 // set around the calls whose next reader is a verify window
+        auto res_upload_changed = [&]() -> cudaError_t {
+            const bool known = mx_pairs != nullptr && !drive.d.evict_sync && mx_res_dev.size() == host_res.size();
+            size_t n = 0;
+            if (known) {
+                if (mx_patch_live) { (void) cudaEventSynchronize(mx_patch_ev); mx_patch_live = false; }   // `mx_pairs` is free again
+                for (size_t i = 0; i < host_res.size() && n <= kMxPatchCap; ++i)
+                    if (host_res[i] != mx_res_dev[i]) {
+                        if (n < kMxPatchCap) { mx_pairs[2 * n] = (int32_t) i; mx_pairs[2 * n + 1] = host_res[i]; }
+                        ++n;
+                    }
+                if (n == 0) return cudaSuccess;      // the device has this table already
+            }
+            if (!known || n > kMxPatchCap || !mx_window_next) {
+                ++mx_swap.whole;
+                return res_upload();
+            }
+            std::atomic_thread_fence(std::memory_order_seq_cst);
+            strata::kernels::res_patch(d_res, mx_pairs, (int) n, ver.stream());
+            cudaError_t e = cudaGetLastError();
+            if (e == cudaSuccess) e = cudaEventRecord(mx_patch_ev, (cudaStream_t) ver.stream());
+            if (e != cudaSuccess) {
+                (void) cudaStreamSynchronize((cudaStream_t) ver.stream());
+                ++mx_swap.whole;
+                return res_upload();
+            }
+            mx_patch_live = true;
+            for (size_t k = 0; k < n; ++k) mx_res_dev[(size_t) mx_pairs[2 * k]] = mx_pairs[2 * k + 1];
+            ++mx_swap.patched;
+            mx_swap.entries += (int64_t) n;
+            return cudaSuccess;
+        };
+#endif
         auto apply_pending = [&](bool wait) {
             if (peer.valid()) peer.apply_pending(wait);
             if (pending.empty()) {
@@ -15576,6 +15647,9 @@ int main(int argc, char** argv) {
                 }
                 return;
             }
+#if defined(STRATA_MIXED_SPLIT)
+            const Clock::time_point mx_t0 = Clock::now();
+#endif
             if (wait) cudaEventSynchronize(adapt_ev);
             else if (cudaEventQuery(adapt_ev) != cudaSuccess) return;
             for (auto& st : stages)
@@ -15599,10 +15673,20 @@ int main(int argc, char** argv) {
             pending_age = 0;
             agate.active.store(false, std::memory_order_release);   // 0.1.43: the copies have landed (STRATA_ADAPT_OVERLAP)
             aflipped = false;
+#if defined(STRATA_MIXED_SPLIT)
+            const Clock::time_point mx_t1 = Clock::now();
+            if (res_upload_changed() == cudaSuccess) {
+#else
             if (res_upload() == cudaSuccess) {   // the whole table: the hook has nothing left
+#endif
                 drive.d.res_dirty = false;
                 drive.d.res_dirty_idx.clear();
             }
+#if defined(STRATA_MIXED_SPLIT)
+            ++mx_swap.rounds;
+            mx_swap.land_ms += std::chrono::duration<double, std::milli>(mx_t1 - mx_t0).count();
+            mx_swap.table_ms += std::chrono::duration<double, std::milli>(Clock::now() - mx_t1).count();
+#endif
         };
         // Where the tier does not wait for its copies (STRATA_ADAPT_NOWAIT=1, STRATA_ADAPT_LAG > 1), its evictions reach
         // the device's tables before the next window: adapt() marks them non-resident at once, apply_pending uploads
@@ -22816,6 +22900,9 @@ int main(int argc, char** argv) {
                 const Clock::time_point taw0 = Clock::now();
                 const bool asw_skip = first_window || merged;   // the session's tier choice counts steady decode windows only
                 double asw_wait_ms = 0;
+#if defined(STRATA_MIXED_SPLIT)
+                mx_window_next = true;               // the next reader of the table is this window
+#endif
                 if (adapt_nowait()) apply_pending(false);
                 else if (aov && (!pending.empty() || (peer.valid() && peer.has_pending())) && !aflipped) {
                     // 0.1.43 STRATA_ADAPT_OVERLAP: the tables take the swaps now, exactly where the wait would have ended;
@@ -22827,13 +22914,22 @@ int main(int argc, char** argv) {
                     } else {
                         for (const auto& [i, slot] : pending) host_res[(size_t) i] = slot;
                         if (peer.valid()) peer.flip_pending();   // its copies land over its own link, gated the same way
+#if defined(STRATA_MIXED_SPLIT)
+                        const Clock::time_point mx_t0 = Clock::now();
+                        res_upload_changed();
+                        mx_swap.table_ms += std::chrono::duration<double, std::milli>(Clock::now() - mx_t0).count();
+#else
                         res_upload();
+#endif
                         aflipped = true;
                         ++aov_flips;
                         agate.active.store(true, std::memory_order_release);
                     }
                 }
                 else if (pending.empty() || ++pending_age >= adapt_lag()) apply_pending(true);
+#if defined(STRATA_MIXED_SPLIT)
+                mx_window_next = false;
+#endif
                 // STRATA_RAM_ADAPT=<n> (opt-in, the resident RAM mode on one GPU): the RAM copy is chosen once, at
                 // start, so an expert it does not hold is read from the file every time the conversation routes to
                 // it.  With this, before a window and while no adaptive round is in flight, up to n experts the windows
@@ -23372,6 +23468,14 @@ int main(int argc, char** argv) {
                                  (d1.entries - ds0.entries) / (w * L), (d1.hits - ds0.hits) / (w * L), (d1.pcie - ds0.pcie) / (w * L),
                                  dt_adapt_wait / w, dt_adapt_join / w, (double) ((ajob ? a_swapped : adapt_nswaps) - dt_sw0) / w);
                 }
+#if defined(STRATA_MIXED_SPLIT)
+                if (mx_swap.rounds > 0)
+                    std::fprintf(stderr, "strata mixed split: %lld swap rounds: waiting for the copies %.2f ms, the residency table %.2f ms a round (%lld patched, %.0f entries each; %lld whole)\n",
+                                 (long long) mx_swap.rounds, mx_swap.land_ms / (double) mx_swap.rounds, mx_swap.table_ms / (double) mx_swap.rounds,
+                                 (long long) mx_swap.patched, mx_swap.patched > 0 ? (double) mx_swap.entries / (double) mx_swap.patched : 0.0,
+                                 (long long) mx_swap.whole);
+                mx_swap = {};
+#endif
                 if (aov)
                     std::fprintf(stderr, "strata decode adapt overlap: %lld windows took swaps still landing, a layer waited %.2f ms in all so far\n",
                                  (long long) aov_flips, ver.ms_gate);

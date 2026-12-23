@@ -297,3 +297,14 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
 - Upstream backports (2026-12-19, vanilla code, not guarded; all in vanilla 0.2.16+): `be8f4d1f3` (#5848),
   `4df219b15` (#5847), `b683a5f03` (#6011), cherry-picked with `-x` as `e186c3ef8`, `1ab8a8ba2`, `ac7a03d5a`: checkpoint
   handling of layer splits on the conversation-cache park/restore path. A later rebase onto 0.2.16+ drops them.
+
+- `src/program/generate.cpp` (inside `STRATA_MIXED_SPLIT`, 2026-12-23), `STRATA_MIXED_RES_PATCH=1`, off by default: after an
+  expert-swap round the serial loop on one card sends the changed residency entries with vanilla's `res_patch` kernel
+  on the verifier's stream instead of the whole table with a copy the host waits for. `res_put` remembers what the device
+  holds (`mx_res_dev`), and a pending patch lands before a whole table goes up. With `STRATA_DECODE_TIMING=1` a new line per request
+  splits a swap round into the wait for the copies and the table. Check: vanilla's `STRATA_ADAPT_CHECKRES=1`. Report 0168: at
+  least 1 ms of swap wait per window stays with every copy method. Not measured yet.
+- `mixed_split/include/strata/mixed_split/kernel_copy.hpp`, used (inside `STRATA_MIXED_SPLIT`) by `src/prefill/prefill.cpp` (the
+  streamed experts, ten copies) and `src/core/expert_cache.cpp` (`fill_slot_queued`, the lent slots' refill after a prompt), 2026-12-23:
+  `STRATA_MIXED_PROMPT_KERNEL_COPY=1`, HIP only, off by default, makes these host-to-device copies with vanilla's
+  `copy_from_mapped` kernel, as `STRATA_HIP_ADAPT_KERNEL_COPY` does for swaps. Not measured yet.

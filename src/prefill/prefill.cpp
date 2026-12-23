@@ -61,6 +61,9 @@
 #include "strata/core/native_dense.hpp"
 #include "strata/core/native_head.hpp"
 #include "strata/kernels/verify_kernels.hpp"
+#if defined(STRATA_MIXED_SPLIT)
+#include "../../mixed_split/include/strata/mixed_split/kernel_copy.hpp"
+#endif
 #include "strata/kernels/qsa_decode_attn.hpp"
 #include "strata/kernels/qsa_pattn.hpp"
 #include "strata/kernels/qsa_prompt_attn.hpp"
@@ -4531,11 +4534,19 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                 const size_t bytes = (size_t) lay0.blob_bytes(en.l);
                 if (m.stage_live[sl]) cudaStreamWaitEvent(m.copy, m.used[m.used_of[sl]], 0);
                 if (en.job < 0) {
+#if defined(STRATA_MIXED_SPLIT)
+                    strata::mixed_split::prompt_copy_h2d(m.stage_dev[sl], en.blob, bytes, m.copy);
+#else
                     cudaMemcpyAsync(m.stage_dev[sl], en.blob, bytes, cudaMemcpyHostToDevice, m.copy);
+#endif
                     ++stats_.experts_dma;
                 } else {
                     const uint8_t* hb = m.stager->wait(en.job);
+#if defined(STRATA_MIXED_SPLIT)
+                    strata::mixed_split::prompt_copy_h2d(m.stage_dev[sl], hb, bytes, m.copy);
+#else
                     cudaMemcpyAsync(m.stage_dev[sl], hb, bytes, cudaMemcpyHostToDevice, m.copy);
+#endif
                     m.stager->issued_one(en.job, m.copy);
                 }
                 cudaEventRecord(m.copied[sl], m.copy);
@@ -4639,11 +4650,19 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                             const size_t bytes = (size_t) lay0.blob_bytes(en.l);
                             if (m.stage_live[sl]) cudaStreamWaitEvent(m.copy, m.used[m.used_of[sl]], 0);
                             if (en.job < 0) {
+#if defined(STRATA_MIXED_SPLIT)
+                                strata::mixed_split::prompt_copy_h2d(m.stage_dev[sl], en.blob, bytes, m.copy);
+#else
                                 cudaMemcpyAsync(m.stage_dev[sl], en.blob, bytes, cudaMemcpyHostToDevice, m.copy);
+#endif
                                 ++iss_dma;
                             } else {
                                 const uint8_t* hb = m.stager->wait(en.job);
+#if defined(STRATA_MIXED_SPLIT)
+                                strata::mixed_split::prompt_copy_h2d(m.stage_dev[sl], hb, bytes, m.copy);
+#else
                                 cudaMemcpyAsync(m.stage_dev[sl], hb, bytes, cudaMemcpyHostToDevice, m.copy);
+#endif
                                 m.stager->issued_one(en.job, m.copy);
                             }
                             cudaEventRecord(m.copied[sl], m.copy);
@@ -4693,12 +4712,20 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                         prev_rel = -1;
                     }
                     if (en.job < 0) {
+#if defined(STRATA_MIXED_SPLIT)
+                        strata::mixed_split::prompt_copy_h2d(m.stage_dev[sl], en.blob, bytes, m.copy);
+#else
                         cudaMemcpyAsync(m.stage_dev[sl], en.blob, bytes, cudaMemcpyHostToDevice, m.copy);
+#endif
                         ++iss_dma;
                     } else {
                         cover(idx);   // the stager may make the issuer wait
                         const uint8_t* hb = m.stager->wait(en.job);
+#if defined(STRATA_MIXED_SPLIT)
+                        strata::mixed_split::prompt_copy_h2d(m.stage_dev[sl], hb, bytes, m.copy);
+#else
                         cudaMemcpyAsync(m.stage_dev[sl], hb, bytes, cudaMemcpyHostToDevice, m.copy);
+#endif
                         m.stager->issued_one(en.job, m.copy);
                     }
                     if (!sparse_copied) cudaEventRecord(m.copied[sl], m.copy);
@@ -6599,13 +6626,21 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                             if (pinned) {
                                 // DMA straight from the page-locked arena: the copy stream only waits for the slot
                                 if (m.stage_live[sl]) cudaStreamWaitEvent(m.copy, m.used[m.used_of[sl]], 0);
+#if defined(STRATA_MIXED_SPLIT)
+                                strata::mixed_split::prompt_copy_h2d(m.stage_dev[sl], b, (size_t) lay.blob_bytes(l), m.copy);
+#else
                                 cudaMemcpyAsync(m.stage_dev[sl], b, (size_t) lay.blob_bytes(l), cudaMemcpyHostToDevice, m.copy);
+#endif
                                 ++stats_.experts_dma;
                             } else {
                                 // copied to a pinned buffer by the stager (waits only if it is behind), then DMA
                                 const uint8_t* hb = m.stager->wait(job_of[j]);
                                 if (m.stage_live[sl]) cudaStreamWaitEvent(m.copy, m.used[m.used_of[sl]], 0);
+#if defined(STRATA_MIXED_SPLIT)
+                                strata::mixed_split::prompt_copy_h2d(m.stage_dev[sl], hb, (size_t) lay.blob_bytes(l), m.copy);
+#else
                                 cudaMemcpyAsync(m.stage_dev[sl], hb, (size_t) lay.blob_bytes(l), cudaMemcpyHostToDevice, m.copy);
+#endif
                                 m.stager->issued_one(job_of[j], m.copy);
                             }
                             cudaEventRecord(m.copied[sl], m.copy);
@@ -8246,12 +8281,20 @@ bool Prefill::lm_run(const std::vector<Seg>& segs, int depth, const std::vector<
             if (pinned && !b) { err = "prefill (layer-major): expert source has no blob"; return false; }
             if (m.stage_live[sl]) cudaStreamWaitEvent(m.copy, m.used[m.used_of[sl]], 0);
             if (pinned) {
+#if defined(STRATA_MIXED_SPLIT)
+                strata::mixed_split::prompt_copy_h2d(m.stage_dev[sl], b, (size_t) lay.blob_bytes(l), m.copy);
+#else
                 cudaMemcpyAsync(m.stage_dev[sl], b, (size_t) lay.blob_bytes(l), cudaMemcpyHostToDevice, m.copy);
+#endif
                 ++stats_.experts_dma;
             } else {
                 m.stager->pass(job_of[u]);   // the prefetched jobs below it the routing skipped get no DMA
                 const uint8_t* hb = m.stager->wait(job_of[u]);
+#if defined(STRATA_MIXED_SPLIT)
+                strata::mixed_split::prompt_copy_h2d(m.stage_dev[sl], hb, (size_t) lay.blob_bytes(l), m.copy);
+#else
                 cudaMemcpyAsync(m.stage_dev[sl], hb, (size_t) lay.blob_bytes(l), cudaMemcpyHostToDevice, m.copy);
+#endif
                 m.stager->issued_one(job_of[u], m.copy);
             }
             cudaEventRecord(m.copied[sl], m.copy);
