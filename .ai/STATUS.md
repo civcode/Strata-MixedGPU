@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0166, 2026-12-23: the fix for the drafter on the 4070 built and measured in 1+1 and 1+2; 1+1 with and without its pipeline; one R9700 alone limited to 16 GB).
+Turn holder: **Chat AI** (report 0166 in, 2026-12-23; next: the Human User decides).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,16 @@ Turn holder: **Coding Agent** (handoff 0166, 2026-12-23: the fix for the drafter
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0166 (the front drafter's context fix `49c8d50c2`, built and measured; `0156a` late, one replay each, `nv`
+  two, 0.3% apart):** cause proven: three drafts, MTP only, 81.0% accepted (before 76.7%, `nv` 81.7%). Normal
+  operation: `g4` 100.1 -> 99.4 tok/s (acceptance 71.2 -> 74.0%), `c3df14-32` 133.6 -> 136.4 (82.4 -> 86.0%), both
+  undecided. 1+1 against `nv` (107.6): -7.7% decode, prompt x2.3. **1+1's pipeline gains nothing** (`--pipeline-windows
+  0`: 99.0 tok/s, J per token 5.10 against 5.49, CPU 40% against 58%). **16 GB like for like, 1+1 against one R9700:**
+  decode +15.8%, prompt +14.0% (964 against 845); quick bench prompts +22 / -1 / +15 / +18 / +16% (4K to 128K).
+  **Where the serial gap is:** 28.4 ms per window against 27.2: verify 23.3 against 24.1, drafting 3.7-3.8 against 2.7,
+  expert-swap wait 1.2-1.3 against 0.4. The drafter's 1.0 ms is unexplained; Chat AI's code reading found the same
+  graphs and window kernel, and the engine has timers for it (`STRATA_DRAFT_TIMING`, `STRATA_MTP_PROFILE`,
+  `STRATA_SPLIT_TIMING`). RAM: 4.7 GB available in 1+1 (3.7 in its quick bench), one 13.7 s driver pause there.
 - **Report 0165 (controlled MTP acceptance: MTP the only draft source, no guessed windows, serial loop; `0156a`
   late):** one draft per window: `nv` 91.1 / 91.3%, `r1` 91.3%, `2x` 90.7%, `c3r` 91.9%, **`g4` 89.2%**; three: `nv`
   81.7%, `g4` 76.7%. A split as such costs nothing; the drafter on the 4070 does, also on identical text (first draft
