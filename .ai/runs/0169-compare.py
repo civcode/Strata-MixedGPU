@@ -41,7 +41,7 @@ for n, r in F.items():
     v['ptok'] = {x['n']: x['prompt_tok_s'] for x in q}
     v['pn'] = {x['n']: x['prompt_n'] for x in q}
     v['held'] = v['adapt wait'] + v['adapt join'] + max(0, v['copy'] - .055)
-    V[n] = v
+    V[n.removeprefix('b-')] = v                       # b-: the runs after the stop
     print(f"- {n}: patch lines {re.findall(r'STRATA_MIXED_RES_PATCH=1: ([^\n]*)', log)}; prompt kernel copy line {log.count('STRATA_MIXED_PROMPT_KERNEL_COPY=1: experts')}, "
           f"ordinary-copy notes {log.count('prompt kernel copy: an expert')}; swap kernel copy line {log.count('adaptive swaps copy with a kernel')}")
 if 'ref-1' in V and 'ref-2' in V: V['ref mean'] = {x: (V['ref-1'][x] + V['ref-2'][x]) / 2 for x in V['ref-1'] if isinstance(V['ref-1'][x], (int, float)) and V['ref-2'][x] is not None}
