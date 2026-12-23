@@ -201,7 +201,8 @@ keeps serial.
 - **Several clients at once: three recordings replayed at the same time** (the Human User, 2026-12-23: "replaying three recording[s] at
   the same time to simulate multi client workload"; todo list, a candidate for a night run). `"parallel": 1`, so the clients share one queue and take turns, each with its
   own long conversation: it measures what fast prompts and parked conversations are worth together, and exercises park and restore.
-  - **Needs:** the parking fix on 1+2 (`fd2a6fbd7`, tested in handoff 0171), and a replay tool for several clients (`replay_session.py` runs one).
+  - **Needs:** the parking fix on 1+2 (`fd2a6fbd7`, tested in handoff 0171), and a replay tool for several clients: written
+    (`mixed_split/tools/replay_clients.py`). Prepared as handoff 0172 (2026-12-23), the day is open.
   - **Load:** `session-0156a`, `-0156b`, `-0156c`, late slices (three trajectories of one task), recorded pauses kept, greedy.
   - **Fixed time, not fixed work:** each client reads its conversation once untimed, then all three run for 10 minutes. A setup that cannot keep
     three conversations reads 150K tokens or more at every switch and would need hours for a whole replay.

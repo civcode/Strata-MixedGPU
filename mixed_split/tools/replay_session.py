@@ -61,6 +61,26 @@ def prepare(r: dict, sampling: str) -> bytes:
     return json.dumps(body, ensure_ascii=False).encode()
 
 
+def read_events(resp, res: dict, t0: float) -> None:
+    """A streamed answer into `res`: the chunks' times since `t0` with their kinds, usage, timings, finish, error."""
+    for line in resp:
+        line = line.strip()
+        if not line.startswith(b'data:') or line == b'data: [DONE]':
+            continue
+        ev = json.loads(line[5:])
+        if ev.get('error'):
+            res['error'] = ev['error']
+        res['usage'] = ev.get('usage') or res['usage']
+        res['timings'] = ev.get('timings') or res['timings']
+        for c in ev.get('choices') or []:
+            d = c.get('delta') or {}
+            kind = 'reasoning' if d.get('reasoning_content') or d.get('reasoning') else \
+                'tool_calls' if d.get('tool_calls') else 'content' if d.get('content') else None
+            if kind:
+                res['chunks'].append((round(time.monotonic() - t0, 4), kind))
+            res['finish'] = c.get('finish_reason') or res['finish']
+
+
 def send(url, path, raw, api_key=None):
     """One streamed request: per-chunk times and kinds, usage, timings."""
     h = {'Content-Type': 'application/json', 'Authorization': f'Bearer {api_key or "dummy"}'}
@@ -69,22 +89,7 @@ def send(url, path, raw, api_key=None):
     res = dict(usage=None, timings=None, finish=None, error=None, chunks=[])
     try:
         with urllib.request.urlopen(req, timeout=7200) as resp:
-            for line in resp:
-                line = line.strip()
-                if not line.startswith(b'data:') or line == b'data: [DONE]':
-                    continue
-                ev = json.loads(line[5:])
-                if ev.get('error'):
-                    res['error'] = ev['error']
-                res['usage'] = ev.get('usage') or res['usage']
-                res['timings'] = ev.get('timings') or res['timings']
-                for c in ev.get('choices') or []:
-                    d = c.get('delta') or {}
-                    kind = 'reasoning' if d.get('reasoning_content') or d.get('reasoning') else \
-                        'tool_calls' if d.get('tool_calls') else 'content' if d.get('content') else None
-                    if kind:
-                        res['chunks'].append((round(time.monotonic() - t0, 4), kind))
-                    res['finish'] = c.get('finish_reason') or res['finish']
+            read_events(resp, res, t0)
     except Exception as e:  # noqa: BLE001 - recorded; the run goes on, the summary counts it
         res['error'] = f'{type(e).__name__}: {e}'
     res['wall_s'] = round(time.monotonic() - t0, 3)
