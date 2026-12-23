@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0165 in, 2026-12-23; the drafter fix is on `feat/pipelined-1plus1`, not built yet; handoff 0166 waits on `chat/r9700-16gb`).
+Turn holder: **Coding Agent** (handoff 0166, 2026-12-23: the fix for the drafter on the 4070 built and measured in 1+1 and 1+2; 1+1 with and without its pipeline; one R9700 alone limited to 16 GB).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
