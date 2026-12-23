@@ -31,6 +31,9 @@ and break down each process's memory. On the development slice. No engine change
 - **Fixed plan** (`.ai/PROJECT.md`, "Replays of a recording"): every run below is set; back to back, no cool-downs;
   within about 3% of the reference: undecided. A traced run is never compared with an untraced one.
 - Configs and engines: report 0162's `nv`, `r1`, `g4` (`out/handoff-0162/configs/`), report 0155's builds.
+- **The drafter on the last stage** (vanilla's place): `c3r`, 1+1 at 16 GB with the drafter on the R9700 (report
+  0150's `out/handoff-0150/configs/c3r.json`). Reports 0150-0151: on `session-0151` it decoded about 9% behind the 4070
+  alone against `g4`'s -4.5%, with up to 4 drafts; never run with report 0163's settings or on the new recordings.
 
 ## Tasks
 1. **Configs** in `out/handoff-0164/configs/`. First give each reference's own `--spec`, `--mtp-max-t`,
@@ -43,6 +46,7 @@ and break down each process's memory. On the development slice. No engine change
    | `g4-m2-t02` | `g4-m2` | theta 0.2 |
    | `g4-m2-noB` | `g4-m2` | theta 1.1 (never drafts on for B) |
    | `g4-m2-noprio` | `g4-m2` | `STRATA_MIXED_FRONT_PRIO` unset (the drafter's and the windows' streams at the same priority) |
+   | `c3r-m2` | 0150 `c3r` (16 GB, on 0155's builds) | `--spec 5 --mtp-max-t 2 --spec-min-p 0.5`; check from the start log that the drafter is on the R9700 and the R9700 is limited to 16 GB as in `g4` |
    | `nv` | 0162 `nv` | - |
    | `nv-m2`, `nv-m3` | `nv` | `--mtp-max-t 2`, `--mtp-max-t 3` |
    | `r1` | 0162 `r1` | - |
@@ -54,7 +58,7 @@ and break down each process's memory. On the development slice. No engine change
    MemAvailable; for `g4`, which of the two processes holds the RAM copy of which experts, as far as the start log
    says.
 2. **Replays**, `bench_set.py --tool replay --sysprobe --no-thp`, one each, back to back, in this order: `g4`,
-   `g4-m2`, `g4-m2-t02`, `g4-m2-noB`, `g4-m2-noprio`, `g4`, `nv`, `nv-m2`, `nv-m3`, `r1`, `r1-m3`, `r1-m4`.
+   `g4-m2`, `g4-m2-t02`, `g4-m2-noB`, `g4-m2-noprio`, `c3r-m2`, `g4`, `nv`, `nv-m2`, `nv-m3`, `r1`, `r1-m3`, `r1-m4`.
 3. **Traces:** one short start each of `g4-m2` and `g4-m2-noB` with `STRATA_PIPELINE_TRACE=<file>` and the first 15
    requests of the slice (`--start 66 --limit 15`), as in report 0153's task 3: the 4070's window time (median, p90),
    the spacing of the R9700's launches, the time from a verdict to the next launch, and the 4070's busy share while
@@ -62,10 +66,10 @@ and break down each process's memory. On the development slice. No engine change
 4. `replay_session.py summary`; `system_probe.py report`.
 
 ## Hardware Test Budget
-125 minutes of GPU runs: about 110 for the twelve replays, 15 for the traces.
+135 minutes of GPU runs: about 120 for the thirteen replays, 15 for the traces.
 
 ## Completion Criteria
-- The twelve replays and the two traces, or where the set stopped and why.
+- The thirteen replays and the two traces, or where the set stopped and why.
 
 ## Reporting
 - Per start: the items of task 1, the memory breakdown as a table per config and process.
@@ -73,7 +77,8 @@ and break down each process's memory. On the development slice. No engine change
   split into A's windows and the drafts for B that were thrown away, as far as the counters allow), mean accepted
   length, the gate's counts (started fresh, drafted on for B, stopped at A's drafts), prompt tok/s, wall time, GPU
   pauses; the 4070's and the R9700's busy %, power, fan average; energy per token; MemAvailable minimum.
-- The two `g4` runs and their difference; every `g4` variant against their mean; `nv-m2`, `nv-m3` against `nv`;
+- The two `g4` runs and their difference; every `g4` variant and `c3r-m2` against their mean (`c3r-m2` against
+  `g4-m2` too: the drafter on the last stage against the drafter on the 4070); `nv-m2`, `nv-m3` against `nv`;
   `r1-m3`, `r1-m4` against `r1`; then the best of each against each other (the 1+1 decode gap with every setup at its
   best draft setting).
 - **Traces:** whether drafting for B lengthens the 4070's windows (`g4-m2` against `g4-m2-noB`), and by how much.
