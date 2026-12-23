@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0170 in, 2026-12-23; next: the Human User decides on the read-ahead past checkpoints, the parking fix and handoff 0171). Setup writes `STRATA_HIP_ADAPT_KERNEL_COPY=1` for one AMD card; serial windows are its default already. `STRATA_MIXED_PROMPT_KERNEL_COPY` was removed from `feat/pipelined-1plus1` (`b614cdc22`).
+Turn holder: **coding agent** (handoff 0171: build `feat/pipelined-1plus1` `9e16af05e`; the read ahead past checkpoints, parking on 1+2, 1+1 against the 4070 alone on the agent-session slice; 2026-12-23). Setup writes `STRATA_HIP_ADAPT_KERNEL_COPY=1` for one AMD card; serial windows are its default already.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
