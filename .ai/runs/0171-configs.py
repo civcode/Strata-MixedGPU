@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Report 0171: the read ahead past checkpoints (9e16af05e, on by default, STRATA_MIXED_CKPT_AHEAD=0 = as before), parking on 1+2,
-and the agent-session slice.  11 = 1+1 at 16 GB with the table patch, 12 = c3df14-32.  Prints what each config changes."""
+and the agent-session slice.
+After the finding in check-11 (one code wrong with the read ahead, right without): q12 and q11 are left out and every replay has OFF (the handoff's rule).
+  11 = 1+1 at 16 GB with the table patch, 12 = c3df14-32.  Prints what each config changes."""
 import copy, json
 from pathlib import Path
 R = Path(__file__).resolve().parents[2]
@@ -13,15 +15,13 @@ PLAN = [('check-12',     'check',  S12, {}),
         ('check-11',     'check',  S11, {}),
         ('check-11-off', 'check',  S11, OFF),
         ('q12-off',      'quick',  S12, {**T, **OFF}),
-        ('q12',          'quick',  S12, T),
         ('q11-off',      'quick',  S11, {**T, **OFF}),
-        ('q11',          'quick',  S11, T),
-        ('nv-1',         'replay', NV,  {}),
-        ('11-1',         'replay', S11, {}),
-        ('r1',           'replay', R1,  P),
-        ('12',           'replay', S12, {}),
-        ('nv-2',         'replay', NV,  {}),
-        ('11-2',         'replay', S11, {})]
+        ('nv-1',         'replay', NV,  OFF),
+        ('11-1',         'replay', S11, OFF),
+        ('r1',           'replay', R1,  {**P, **OFF}),
+        ('12',           'replay', S12, OFF),
+        ('nv-2',         'replay', NV,  OFF),
+        ('11-2',         'replay', S11, OFF)]
 if __name__ == '__main__':
     (O / 'configs').mkdir(parents=True, exist_ok=True)
     for name, mode, src, env in PLAN:
