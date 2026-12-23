@@ -9,7 +9,8 @@ workload"): how much work each setup gets done, how long a client waits, and whe
 
 **First rule: `HSA_ENABLE_SDMA=0` in every GPU run.**
 
-**Prepared, not started.** It needs report 0171 (its builds, its configs, and a clean parking check on 1+2) and the Human User's word on the day.
+**Ready; starts on the Human User's word.** Report 0171 gave what it needs: the builds, the configs, and a clean parking check on 1+2. The read ahead past
+checkpoints stays off (`STRATA_MIXED_CKPT_AHEAD=0` is in report 0171's replay configs; the build has it on by default, so check that it is there in `12` and `11`).
 
 ## Context
 - `"parallel": 1`: the server answers one request at a time, so the three clients queue and nearly every request switches the conversation. The engine then

@@ -19,6 +19,7 @@ if __name__ == '__main__':
         if name == '2x':
             c['exe'] = HIP
         assert c['env']['HSA_ENABLE_SDMA'] == '0' and c['drafting'] == 'mtp' and a[a.index('--max-context') + 1] == '262144'
+        assert '--front-exe' not in a or c['env'].get('STRATA_MIXED_CKPT_AHEAD') == '0'      # report 0171's finding
         assert c.get('parallel', 1) == 1 and not {'--batch', '--slots'} & set(a)
         c['cwd'] = str(O / 'run-state' / name)
         c['log'] = str(O / 'run-state' / name / 'engine.log')

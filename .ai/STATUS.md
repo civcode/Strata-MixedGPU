@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **coding agent** (handoff 0171: build `feat/pipelined-1plus1` `9e16af05e`; the read ahead past checkpoints, parking on 1+2, 1+1 against the 4070 alone on the agent-session slice; 2026-12-23). Setup writes `STRATA_HIP_ADAPT_KERNEL_COPY=1` for one AMD card; serial windows are its default already.
+Turn holder: **Chat AI** (report 0171 in, 2026-12-23; handoff 0172 is ready and waits for the Human User's word; next: how to settle 0171's finding). Setup writes `STRATA_HIP_ADAPT_KERNEL_COPY=1` for one AMD card; serial windows are its default already.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,16 @@ Turn holder: **coding agent** (handoff 0171: build `feat/pipelined-1plus1` `9e16
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0171 (`9e16af05e`: the read ahead past checkpoints, parking on 1+2, the agent-session slice):**
+  - **Agent-session slice** (`session-0156b` late; the read ahead off; decode / prompt tok/s): the 4070 alone 111.2 / 387, one R9700 at 16 GB 99.6 / 766,
+    1+1 at 16 GB 113.2 / 857, `c3df14-32` 146.0 / 1,531. **1+1 at 16 GB is on par with the 4070 alone in decode (+1.8%, undecided) with prompts 2.2 times
+    as fast, the slice 18% sooner;** against one R9700 at 16 GB +13.7% / +11.8%.
+  - **Parking on 1+2 works:** 4 parked, 2 restored, none skipped per check; a return reuses all but 96 of 59,700 tokens.
+  - **Finding, open:** with the read ahead on 1+1, one of 58 codes was wrong (the code of the line above), without it none. So it was not benchmarked. Hints from the
+    checks: 60K prompt +28% on 1+2, +14% on 1+1. Chat AI's reading: chunks end at about 14.9K, 29.7K and 44.6K tokens, and the first
+    checkpoint is at 29.7K, so the change acts only after it; the wrong entry stands at about 26.6K and was read the same way in both runs. That points to a
+    chance slip (part of the experts is computed on the CPU, so results differ slightly between runs), but does not prove it. The change is off by default since
+    2026-12-23 on the feature branch (not built yet), with one small fix (a reset forgets a part saved ahead; it did not play a role here).
 - **Report 0170 (1+2: prompt reading traced, the serial loop, driver-managed host memory):**
   - **Long prompts wait for the checkpoint rule, not for a slow card.** After a chunk that ends at a checkpoint (every 16,384
     tokens, so every second 8K chunk) the 4070 does not read ahead; the first R9700 waits for it 7.6 of 23.2 s at 128K. Calculated gain
