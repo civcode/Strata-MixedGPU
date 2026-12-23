@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (reports 0157 and 0162 in, 2026-12-23; next: the review with the Human User).
+Turn holder: **Coding Agent** (handoff 0164, 2026-12-23: 1+1 draft settings, gate, front priority and B-drafting traces; draft-length checks for the 4070 alone and one R9700 alone; memory per process).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
