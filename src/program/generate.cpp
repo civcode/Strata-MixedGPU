@@ -1720,6 +1720,7 @@ struct MixedSplitHost {
     bool on() const { return link != nullptr; }
     bool drop_window(std::string& err) {
         pf_buf = -1;   // (any other call ends a prompt chunk read ahead: the front stage waits for it first)
+        pf_saved_n = -1;
         if (!window_open) return true;
         window_open = false;   // (vanilla runs the next window over a window nobody committed)
         return timed(kTSession, [&] { return link->session(strata::mixed_split::SessionOp::Abandon, 0, 0, err); });
@@ -1914,9 +1915,19 @@ struct MixedSplitHost {
     // Vanilla's chunk plan is unchanged: the front stage only starts each chunk earlier.  No chunk is read ahead past a
     // position where the front stage must save its part of a checkpoint (`pf_snapshot_due`, the first stage's rule):
     // it must hold exactly those tokens then.  STRATA_MIXED_PF_AHEAD=0: every chunk waits (no read ahead).
+    // At such a position the front stage's part is saved as soon as its own chunk is done (`pf_snapshot`, the call the
+    // first stage makes later, which `at` then answers from `pf_saved_*`), so the next chunk is read ahead there too
+    // (report 0170: 16K between checkpoints stopped the read-ahead at every second 8K chunk, and at every 16K one).
+    // STRATA_MIXED_CKPT_AHEAD=0: no read ahead past a checkpoint, as before.
     const float* pf_rows[2] = {nullptr, nullptr};
     int64_t pf_cap = 0;
     std::function<bool(int64_t done, int64_t n)> pf_snapshot_due;   // n: the chunk that ends at `done`
+    std::function<bool(int64_t done, std::string& err)> pf_snapshot;   // the front stage's part at `done`, with the arguments the first stage uses
+    int64_t pf_saved_n = -1, pf_saved_key = 0;   ///< the part saved ahead that the first stage has not asked for yet (-1: none)
+    static bool ckpt_ahead() {
+        static const bool on = [] { const char* v = std::getenv("STRATA_MIXED_CKPT_AHEAD"); return v == nullptr || std::atoi(v) != 0; }();
+        return on;
+    }
     int pf_buf = -1, pf_next = 0;        ///< the buffer of the chunk read ahead (-1: none); the buffer a new chunk takes
     int pf_used = -1;                    ///< the buffer of the chunk the first stage reads (or read last)
     int64_t pf_pos = -1, pf_n = 0;
@@ -1951,7 +1962,15 @@ struct MixedSplitHost {
         if (!timed(kTPrefill, [&] { return link->prefill_wait(b, err); })) { err = "mixed split: the front stage: " + err; return nullptr; }
         pf_next = 1 - b;
         pf_used = b;   // (free again once the first stage has read it: the drafter's prompt rows may go there)
-        if (next_n > 0 && pf_ahead() && !(pf_snapshot_due && pf_snapshot_due(pos0 + n, n))) {
+        bool ahead = next_n > 0 && pf_ahead();
+        if (ahead && pf_snapshot_due && pf_snapshot_due(pos0 + n, n)) {   // its state is exactly at pos0 + n now
+            std::string why;
+            ahead = ckpt_ahead() && pf_snapshot && pf_snapshot(pos0 + n, why);
+            if (ahead) pf_saved_n = pos0 + n;   // (`at` left its key in pf_saved_key)
+            else if (!why.empty())              // not fatal here: without the read ahead the first stage asks again, and that answer counts
+                std::fprintf(stderr, "strata serve: mixed split: the checkpoint part at %lld was not saved ahead: %s\n", (long long) (pos0 + n), why.c_str());
+        }
+        if (ahead) {
             // chunk c+1 into the other buffer: the first stage read the chunk before from it, and that chunk has
             // finished (its stream was synchronized at the chunk's end) before this one starts
             if (!pf_start(tokens + n, next_n, pos0 + n, pf_next, err)) { err = "mixed split: the front stage: " + err; return nullptr; }
@@ -1974,8 +1993,14 @@ struct MixedSplitHost {
     /// true without a vector).  `imgs`: the state's pictures (vanilla's ConversationCheckpoint::imgs; those below n count).
     template <class T, class K>
     bool at(strata::mixed_split::SessionOp op, const T* ids, int64_t n, bool steer, const std::vector<K>& imgs, std::string& err) {
+        const int64_t key = strata::mixed_split::state_key(ids, n, steer, imgs);
+        if (op == strata::mixed_split::SessionOp::Snapshot && pf_saved_n == n && pf_saved_key == key) {
+            pf_saved_n = -1;   // saved ahead: no call, so the chunk in flight stays
+            return true;
+        }
         if (!drop_window(err)) return false;
-        if (timed(kTSession, [&] { return link->session(op, strata::mixed_split::state_key(ids, n, steer, imgs), n, err); })) return true;
+        if (op == strata::mixed_split::SessionOp::Snapshot) pf_saved_key = key;
+        if (timed(kTSession, [&] { return link->session(op, key, n, err); })) return true;
         err = "mixed split: the front stage: " + err;
         return false;
     }
@@ -15288,21 +15313,28 @@ int main(int argc, char** argv) {
                 };
             }
 #if defined(STRATA_MIXED_SPLIT)
-            // MIXED SPLIT: where the first stage saves its part (the rule above), the front stage reads no chunk ahead
-            if (mixed_host.on())
+            // MIXED SPLIT: where the first stage saves its part (the rule above), the front stage saves its own before it reads on
+            if (mixed_host.on()) {
                 mixed_host.pf_snapshot_due = [&](int64_t done, int64_t) { return o.prompt_cache > 0 && o.prompt_cache_every > 0 && done >= part_next[0]; };
+                mixed_host.pf_snapshot = [&](int64_t done, std::string& e) {   // the call on_stage_chunk makes for stage 0
+                    return mixed_host.at(strata::mixed_split::SessionOp::Snapshot, cur.data(), done, cvec_cached, imgs_below(req_imgs, done), e);
+                };
+            }
 #endif
         }
 #if defined(STRATA_MIXED_SPLIT)
         else if (mixed_host.on()) {
             // MIXED SPLIT, one local stage (report 0102): checkpoint_at (on_chunk above) asks the front stage for its part
-            // at `done`, so it reads no chunk ahead past a checkpoint: the periodic and the tail rule of on_chunk, without
-            // its layer-major exception (reading one chunk less ahead is safe, a part at the wrong length ends the request)
+            // at `done`, so its part is saved before it reads past a checkpoint: the periodic and the tail rule of on_chunk,
+            // without its layer-major exception (a part too many is safe, a part at the wrong length ends the request)
             mixed_host.pf_snapshot_due = [&](int64_t done, int64_t n) {
                 const bool periodic = o.prompt_cache_every > 0 && done >= pp_next_check;
                 const bool tail = o.prompt_cache_tail && o.prompt_cache > 0 && o.prompt_cache_every > 0 && !pp_tail_saved &&
                                   pp_total - done > std::max<int64_t>(1, o.short_read) && pp_total - done <= n;
                 return periodic || tail;
+            };
+            mixed_host.pf_snapshot = [&](int64_t done, std::string& e) {   // the tokens and pictures checkpoint_at names
+                return mixed_host.at(strata::mixed_split::SessionOp::Snapshot, cur.data(), done, cvec_cached, imgs_below(req_imgs, done), e);
             };
         }
 #endif

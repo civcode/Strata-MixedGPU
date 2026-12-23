@@ -313,3 +313,10 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
   `mtp_kv` (the drafter's K/V is in this process) instead of `use_mtp` for the last stage's part, as the first stage's part already did:
   with the drafter on the front stage (1+2) every park was skipped with "invalid or overflowing K/V byte estimate" (report 0170).
   The drafter's own K/V is not parked, as in 1+1: after a return it starts without context (`drafter_floor_after`, `Unpark`).
+
+- `src/program/generate.cpp` (`MixedSplitHost`, inside `STRATA_MIXED_SPLIT`, 2026-12-23): **prompt chunks are read ahead past checkpoints.** Where a
+  checkpoint falls, the host asks the front stage for its part as soon as the front stage's own chunk is done, then starts its
+  next chunk; the later request from the first host stage (or `checkpoint_at`) for the same tokens is answered without a call.
+  Before, the front stage read nothing ahead there and the first host card waited a whole chunk (report 0170: 7.6 of 23.2 s of a
+  128K prompt on 1+2; with 16K chunks, as in 1+1, at every chunk). On by default, `STRATA_MIXED_CKPT_AHEAD=0` turns it off. The link protocol
+  is unchanged (7). Test: `test_checkpoint_ahead`. Not measured yet.

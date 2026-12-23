@@ -955,6 +955,39 @@ void test_prefill_ahead() {
     if (backend.calls != want) for (const std::string& c : backend.calls) std::fprintf(stderr, "  call: %s\n", c.c_str());
 }
 
+/// Report 0170: the front stage's part of a checkpoint is saved between a chunk's wait and the next chunk's start, so the
+/// next chunk can be read ahead; asked for while that chunk is in flight (when the first host stage gets there) is too late.
+void test_checkpoint_ahead() {
+    Pair s;
+    test::BookBackend backend;
+    int rc = -1;
+    std::string serr;
+    std::thread worker([&] { rc = serve_front(s.worker, backend, serr); });
+    SharedRegion region;
+    std::string err;
+    CHECK(SharedRegion::create({8 * sizeof(float) * 16, 64, 4096, 8 * sizeof(float) * 16, 64, 4096}, region, err));
+    RemoteFrontStage front(s.host, 5000);
+    CHECK(front.hello(test_identity(), region, err));
+    const std::vector<int32_t> ids = {1, 2, 3, 4, 5, 6};
+    CHECK(front.prefill_start(ids.data(), 2, 0, 0, err));
+    CHECK(front.prefill_wait(0, err));
+    CHECK(front.session(SessionOp::Snapshot, token_key(ids.data(), 2), 2, err));       // saved ahead, at the chunk's end
+    CHECK(front.prefill_start(ids.data() + 2, 2, 2, 1, err));                          // the next chunk goes on at once
+    CHECK(front.prefill_wait(1, err));                                                 // no call in between: it is still there
+    CHECK(front.prefill_start(ids.data() + 4, 2, 4, 0, err));
+    CHECK(!front.session(SessionOp::Snapshot, token_key(ids.data(), 4), 4, err));      // too late: the session holds 6
+    CHECK(!front.prefill_wait(0, err));                                                // and it ended the chunk's wait
+    // a request stopped here goes on from the checkpoint
+    CHECK(front.session(SessionOp::Restore, token_key(ids.data(), 2), 2, err));
+    CHECK(backend.book.history() == std::vector<int32_t>({1, 2}));
+    CHECK(backend.state == "1,2,");
+    CHECK(front.prefill_start(ids.data() + 2, 2, 2, 0, err));
+    CHECK(front.prefill_wait(0, err));
+    CHECK(front.shutdown(err));
+    worker.join();
+    CHECK(rc == 0);
+}
+
 // Report 0153: with several host cards the last stage sends the drafter's prompt rows (source 3, slot 8) from its own
 // thread while the first stage reads the next chunks over the same link.  Every call must get its own reply.
 void test_link_two_threads() {
@@ -1098,6 +1131,7 @@ int main(int argc, char** argv) {
     test_token_key();
     test_pipelined_link();
     test_prefill_ahead();
+    test_checkpoint_ahead();
     test_window_runner();
     test_session_ops();
 
