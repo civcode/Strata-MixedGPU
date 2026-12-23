@@ -91,6 +91,29 @@ def begin() -> dict:
     return {"since": datetime.datetime.now().strftime(SINCE_FMT), **devices()}
 
 
+def stalls(samples: list, min_seconds: float = 10.0) -> list:
+    """Stretches of a run where an AMD card shows 95% busy or more at 50-125 W (real work draws 170-390 W) while the NVIDIA cards
+    and the CPU idle: a GPU that waits for something that does not come (report 0168: 32 s with SDMA on, no kernel
+    line).  `samples`: system_probe.py's, one dict per reading.  -> one line each."""
+    out, run = [], []
+    for x in [*samples, None]:
+        hit = None
+        if x and (x.get("cpu") if x.get("cpu") is not None else 100) < 15:
+            gpus = x.get("gpu") or []
+            if all((g.get("busy") or 0) < 5 for g in gpus if g["name"].startswith("nvidia")):
+                hit = next((g for g in gpus if g["name"].startswith("amd") and (g.get("busy") or 0) >= 95
+                            and 50 <= (g.get("w") or 0) <= 125), None)
+        if hit:
+            run.append((x["t"], hit["name"], hit["w"]))
+            continue
+        if run and run[-1][0] - run[0][0] >= min_seconds:
+            at = datetime.datetime.fromtimestamp(run[0][0]).strftime("%H:%M:%S")
+            out.append(f"GPU stall: {run[0][1]} busy at {sum(r[2] for r in run) / len(run):.0f} W for "
+                       f"{run[-1][0] - run[0][0]:.0f} s from {at}, the other card and the CPU idle")
+        run = []
+    return out
+
+
 def end(before: dict) -> tuple[list, list]:
     """(symptoms, every kernel error line in scope)."""
     found, now = [], devices()

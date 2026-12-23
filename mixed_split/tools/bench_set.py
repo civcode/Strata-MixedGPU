@@ -532,6 +532,22 @@ def check_end(state: dict) -> tuple[list, list]:
     return [], []
 
 
+def probe_stalls(path: Path) -> list:
+    """after_run.stalls over a system probe file; a file that is missing or cut short is no symptom."""
+    samples = []
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                x = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(x, dict) and "gpu" in x and "t" in x:
+                samples.append(x)
+    except OSError as e:
+        print(f"stall check skipped: {e}", file=sys.stderr)
+    return after_run.stalls(samples)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, required=True)
@@ -692,6 +708,8 @@ def main() -> int:
             rows.append((name, rc, mins, f"check could not run: {e}"))
             print(f"{name}: the after-run check could not run twice; stopping (a tool error, not a symptom)")
             break
+        if a.sysprobe:                                   # a stall leaves no kernel line (report 0168)
+            found = found + probe_stalls(a.out / f"system-{name}.jsonl")
         (a.out / f"kernel-{name}.log").write_text("\n".join(kern) + ("\n" if kern else ""), encoding="utf-8")
         rows.append((name, rc, mins, "; ".join(found) or "normal"))
         print(f"{name}: exit {rc}, {mins:.1f} min, after-run check: {rows[-1][3]}")

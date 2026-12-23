@@ -18,6 +18,31 @@ import after_run as ar  # noqa: E402
 import bench_set as bs  # noqa: E402
 
 
+def reading(t, amd_busy=100, amd_w=87, nv_busy=0, cpu=2.0):
+    return {"t": t, "cpu": cpu, "gpu": [{"name": "nvidia 04:00.0", "busy": nv_busy, "w": 30},
+                                        {"name": "amd 03:00.0", "busy": amd_busy, "w": amd_w}]}
+
+
+class Stalls(unittest.TestCase):
+    def test_a_long_stretch_busy_at_low_power_is_a_stall(self):
+        s = [reading(100 + i / 4) for i in range(128)] + [reading(140, amd_w=250)]
+        self.assertEqual(len(ar.stalls(s)), 1)
+        self.assertIn("for 32 s", ar.stalls(s)[0])
+        self.assertEqual(len(ar.stalls(s[:-1])), 1)                    # also when the run ends inside it
+
+    def test_work_short_stretches_and_a_busy_cpu_are_not(self):
+        for kw in ({"amd_w": 200}, {"nv_busy": 40}, {"cpu": 40.0}, {"amd_busy": 60}):
+            self.assertEqual(ar.stalls([reading(100 + i, **kw) for i in range(60)]), [])
+        self.assertEqual(ar.stalls([reading(100 + i / 4) for i in range(16)]), [])       # 4 s (report 0166 had 3.5 s)
+
+    def test_probe_file_with_a_header_and_a_cut_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "system-x.jsonl"
+            p.write_text('{"cards": []}\n' + "\n".join(json.dumps(reading(i)) for i in range(30)) + '\n{"t": 31, "gp')
+            self.assertEqual(len(bs.probe_stalls(p)), 1)
+            self.assertEqual(bs.probe_stalls(Path(d) / "none.jsonl"), [])
+
+
 class Check(unittest.TestCase):
     def test_since_is_a_form_journalctl_takes(self):
         st = {"since": datetime.datetime.now().strftime(ar.SINCE_FMT)}

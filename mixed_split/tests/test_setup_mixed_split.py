@@ -245,6 +245,19 @@ class Config(Base):
         setup.mixed_split_config(one)
         self.assertNotIn("STRATA_MTP_STAGE0", one["env"])
 
+    def test_kernel_copy_for_expert_swaps_with_one_amd_card_only(self):
+        self.pick(gpus="0")
+        one = {**production_cfg(), "gpu": 0}
+        setup.mixed_split_config(one)
+        self.assertEqual(one["env"]["STRATA_HIP_ADAPT_KERNEL_COPY"], "1")
+        own = {**production_cfg(), "gpu": 0, "env": {"STRATA_HIP_ADAPT_KERNEL_COPY": "0"}}   # the person's own value stays
+        setup.mixed_split_config(own)
+        self.assertEqual(own["env"]["STRATA_HIP_ADAPT_KERNEL_COPY"], "0")
+        self.pick()
+        two = production_cfg()
+        setup.mixed_split_config(two)
+        self.assertNotIn("STRATA_HIP_ADAPT_KERNEL_COPY", two["env"])
+
     def test_vanilla_config_untouched(self):
         setup.MIXED_CHOICE = None
         cfg = production_cfg()

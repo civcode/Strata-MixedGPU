@@ -265,6 +265,7 @@ given to the host. Useful ones:
 | `"layer_split"` | `"auto"` for two or more; omit for one | Vanilla spreads the remaining layers over multiple AMD cards. With one AMD card and pipelining, the engine automatically puts two stages on that card. |
 | `"parallel"` | `1` | One request at a time. |
 | `"env"` | `{"HSA_ENABLE_SDMA": "0"}` | Required (safety rule above). |
+| `STRATA_HIP_ADAPT_KERNEL_COPY` | in `"env"` | Setup adds `"1"` with one AMD card, unless you set it. The card holds only part of its experts, and this makes the swaps from RAM faster while SDMA is off ([report 0168](../.ai/reports/report-0168.md): decode +4.4% at a simulated 16 GB with the drafter on the NVIDIA card, which is not setup's layout yet; one run). With two or more AMD cards that hold every expert it does nothing. |
 | (none) | | The server adds `--shared-expert-arena` itself: one copy of the experts in RAM for both engines. Setup no longer writes `--mmap-experts` (it did until 2026-12-18; a rerun of setup removes it), because reading through the file cache made prompts much slower on a card that holds only part of the experts ([report 0118](../.ai/reports/report-0118.md)). |
 | `--pipeline-windows` | in `"args"` | Setup adds `2` with two or more AMD cards and `0` (serial) with one, unless you pick another value. This follows vanilla Strata's own rule: two stages overlap only when the drafter sits on the first card, and with one AMD card it shares the last card. With one AMD card, `0` also keeps all the AMD layers in one stage. |
 

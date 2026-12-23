@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0168 in, 2026-12-23; next: the Human User decides on the 1+1 defaults and two small engine changes).
+Turn holder: **coding agent** (handoff 0169: the residency-table patch and the prompt kernel copy, `feat/pipelined-1plus1` `4dede2df3`; 2026-12-23). Setup now writes `STRATA_HIP_ADAPT_KERNEL_COPY=1` for one AMD card (the Human User, 2026-12-23); serial windows were its default already.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the

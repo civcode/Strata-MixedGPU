@@ -5514,7 +5514,7 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     two or more AMD cards, 0 with one: vanilla's own rule, two stages overlap only with the drafter on the first card, and
     with one AMD card the drafter shares the last card with its window), "parallel": 1, "HSA_ENABLE_SDMA": "0" in
     "env" (SDMA has a known fault in the AMD driver), and with two or more AMD cards pipelined "STRATA_MTP_STAGE0": "0"
-    (the drafter on the last card, report 0095).  This run's choice wins; a run that did not ask keeps the front
+    (the drafter on the last card, report 0095); with one, "STRATA_HIP_ADAPT_KERNEL_COPY": "1" (report 0168).  This run's choice wins; a run that did not ask keeps the front
     stage of the config it rewrites (`old`); a run that chose one make of card removes it."""
     front = None
     if cfg.get("backend") == "hip" and MIXED_CHOICE is True:
@@ -5539,6 +5539,8 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
                 cfg["env"].pop("HSA_ENABLE_SDMA")
                 if cfg["env"].get("STRATA_MTP_STAGE0") == "0":      # MixedGPU's drafter placement (below): not vanilla's
                     cfg["env"].pop("STRATA_MTP_STAGE0")
+                if cfg["env"].get("STRATA_HIP_ADAPT_KERNEL_COPY") == "1":      # the same
+                    cfg["env"].pop("STRATA_HIP_ADAPT_KERNEL_COPY")
                 if not cfg["env"]:
                     cfg.pop("env")
             ok("MixedGPU: off for this model")
@@ -5588,6 +5590,11 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         # pipelining on gfx12 (0.1.44), but with a front stage that card is part of the longest path (front + HIP0), and
         # the draft chain beside its window cost 117.2 against 131.7 tok/s (report 0095).  A value the person set stays
         cfg["env"]["STRATA_MTP_STAGE0"] = "0"
+    if n_amd == 1 and "STRATA_HIP_ADAPT_KERNEL_COPY" not in cfg["env"]:
+        # one AMD card holds only part of its experts, so the engine keeps swapping some in from RAM.  With SDMA off the
+        # runtime's own copies are slow; vanilla's kernel copy decodes faster (report 0168: 99.8 -> 104.1 tok/s at a simulated
+        # 16 GB, the drafter on the NVIDIA card).  A value the person set stays
+        cfg["env"]["STRATA_HIP_ADAPT_KERNEL_COPY"] = "1"
     if (cfg.get("parallel") or 1) > 1:
         warn("MixedGPU: one request at a time (parallel requests are not supported with it yet)")
     cfg["parallel"] = 1
