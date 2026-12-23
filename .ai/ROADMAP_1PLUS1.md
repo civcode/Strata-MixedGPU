@@ -198,6 +198,21 @@ keeps serial.
   tells whether it follows the position (the stage's load) or the card. Forcing a higher clock is a change to the
   card's power settings, which the project does not make; the finding goes to the Human User. About 35 minutes.
 
+- **Several clients at once: three recordings replayed at the same time** (the Human User, 2026-12-23: "replaying three recording[s] at
+  the same time to simulate multi client workload"; todo list, a candidate for a night run). `"parallel": 1`, so the clients share one queue and take turns, each with its
+  own long conversation: it measures what fast prompts and parked conversations are worth together, and exercises park and restore.
+  - **Needs:** the parking fix on 1+2 (`fd2a6fbd7`, tested in handoff 0171), and a replay tool for several clients: written
+    (`mixed_split/tools/replay_clients.py`). Prepared as handoff 0172 (2026-12-23), the day is open.
+  - **Load:** `session-0156a`, `-0156b`, `-0156c`, late slices (three trajectories of one task), recorded pauses kept, greedy.
+  - **Fixed time, not fixed work:** each client reads its conversation once untimed, then all three run for 10 minutes. A setup that cannot keep
+    three conversations reads 150K tokens or more at every switch and would need hours for a whole replay.
+  - **Setups:** `c3df14-32`, `2x`, 1+1 at 16 GB, `nv`; about 15 minutes each, an hour in all.
+  - **Report:** steps completed and tokens written (total, per client), time in the queue, time to first token, conversations parked / skipped /
+    restored / evicted, tokens read again, time per restore, RAM, non-finite events, stalls. The clients' order differs between setups: totals
+    compare, single steps do not.
+  - **Longer variant:** a few hundred switches on 1+2 only, for the old non-finite event after a restore (reports 0131 and 0132: 3 of 271
+    and 0 of 270 restores); 10 minutes give about 100 and prove nothing about it.
+
 ## Risks and what stops a milestone
 
 | Risk | Where it shows | What then |
