@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0164 in, 2026-12-23; next: the Human User decides).
+Turn holder: **Coding Agent** (handoff 0165, 2026-12-23: controlled MTP acceptance test, MTP the only draft source, no guessed windows: single cards against splits).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
