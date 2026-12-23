@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent** (handoff 0165, 2026-12-23: controlled MTP acceptance test, MTP the only draft source, no guessed windows: single cards against splits).
+Turn holder: **Chat AI** (report 0165 in, 2026-12-23; the drafter fix is on `feat/pipelined-1plus1`, not built yet; handoff 0166 waits on `chat/r9700-16gb`).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,14 @@ Turn holder: **Coding Agent** (handoff 0165, 2026-12-23: controlled MTP acceptan
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0165 (controlled MTP acceptance: MTP the only draft source, no guessed windows, serial loop; `0156a`
+  late):** one draft per window: `nv` 91.1 / 91.3%, `r1` 91.3%, `2x` 90.7%, `c3r` 91.9%, **`g4` 89.2%**; three: `nv`
+  81.7%, `g4` 76.7%. A split as such costs nothing; the drafter on the 4070 does, also on identical text (first draft
+  wrong 22 times against 5). Suspected cause: the front stage's drafter lost its context at every checkpoint restore
+  (41 of 42 turns). About half of report 0164's gap (5 of 11 points); the rest is what lookup and guessed windows
+  took. `g4-a3` serial 100.3 tok/s, as the pipelined `g4` in report 0164 (98.7 / 100.3, another session): a hint that
+  1+1's pipeline gains nothing here. **Fix on `feat/pipelined-1plus1`** (`Restore` keeps the drafter's cells, as
+  vanilla does): CPU tests and `check_off_is_vanilla.py` pass; engines not built, effect not measured.
 - **Report 0164 (1+1 decode, fair single-card baselines; `0156a` late, one replay each):** `--mtp-max-t M` counts
   the window's tokens (`2` = one MTP draft, `4` = three; report 0163's "2 drafts" is one). No setting closes the 1+1
   gap: `g4` as it is stays best (mean 99.5 tok/s, -8.6% against `nv` 108.8; thinking -15.8%, tool calls -1.3%;
