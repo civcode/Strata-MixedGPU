@@ -302,9 +302,9 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
   expert-swap round the serial loop on one card sends the changed residency entries with vanilla's `res_patch` kernel
   on the verifier's stream instead of the whole table with a copy the host waits for. `res_put` remembers what the device
   holds (`mx_res_dev`), and a pending patch lands before a whole table goes up. With `STRATA_DECODE_TIMING=1` a new line per request
-  splits a swap round into the wait for the copies and the table. Check: vanilla's `STRATA_ADAPT_CHECKRES=1`. Report 0168: at
-  least 1 ms of swap wait per window stays with every copy method. Not measured yet.
-- `mixed_split/include/strata/mixed_split/kernel_copy.hpp`, used (inside `STRATA_MIXED_SPLIT`) by `src/prefill/prefill.cpp` (the
-  streamed experts, ten copies) and `src/core/expert_cache.cpp` (`fill_slot_queued`, the lent slots' refill after a prompt), 2026-12-23:
-  `STRATA_MIXED_PROMPT_KERNEL_COPY=1`, HIP only, off by default, makes these host-to-device copies with vanilla's
-  `copy_from_mapped` kernel, as `STRATA_HIP_ADAPT_KERNEL_COPY` does for swaps. Not measured yet.
+  splits a swap round into the wait for the copies and the table. Check: vanilla's `STRATA_ADAPT_CHECKRES=1`. Report 0169: the table
+  took 4.9 to 5.6 ms a round, 0.03 to 0.05 with the patch; 0 mismatches; decode +6.4% on serial 1+1 (about 5% of it direct).
+
+- Removed 2026-12-23 (the Human User): `STRATA_MIXED_PROMPT_KERNEL_COPY`, a kernel copy for the experts streamed while a prompt is
+  read and for the lent slots' refill (in `4dede2df3` only). Report 0169: one of three starts stalled for about 170 s, cause
+  unknown; the clean ones hinted at 1-3% on 1+1 and nothing on one R9700.
