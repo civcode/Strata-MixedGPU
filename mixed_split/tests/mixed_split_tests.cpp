@@ -1081,9 +1081,11 @@ void test_drafter_link() {
         CHECK(!recv_drafter_status(t.host, 1000, loaded, max_t, why, err));
         CHECK(!recv_drafter_status(t.host, 50, loaded, max_t, why, err));   // nothing sent: a timeout
     }
-    bool cleared = false;   // the floor: fresh after a restored state, from 0 on a new sequence, kept otherwise
+    bool cleared = false;   // the floor: fresh after an unpark, from 0 on a new sequence, kept otherwise
     CHECK(drafter_floor_after(SessionOp::Unpark, 900, 0, cleared) == 900 && cleared);
-    CHECK(drafter_floor_after(SessionOp::Restore, 300, 900, cleared) == 300 && cleared);
+    CHECK(drafter_floor_after(SessionOp::Restore, 300, 0, cleared) == 0 && !cleared);     // a checkpoint of the live conversation: its cells stay
+    CHECK(drafter_floor_after(SessionOp::Restore, 900, 300, cleared) == 300 && !cleared);
+    CHECK(drafter_floor_after(SessionOp::Restore, 300, 900, cleared) == 300 && !cleared);   // below the floor: nothing real under it
     CHECK(drafter_floor_after(SessionOp::Reset, 0, 300, cleared) == 0 && !cleared);
     CHECK(drafter_floor_after(SessionOp::Snapshot, 500, 300, cleared) == 300 && !cleared);
     CHECK(drafter_floor_after(SessionOp::Park, 500, 300, cleared) == 300 && !cleared);

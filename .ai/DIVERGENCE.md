@@ -95,6 +95,10 @@ What `generate.cpp` adds:
   output head, runs the chain's stream at the default priority (`STRATA_MTP_PRIORITY` unset there), and raises the
   floor to the restored position after `Restore` / `Unpark` (the drafter's K/V is not saved with checkpoints or parks
   yet). The host's parks and restores pass no drafter K/V (`mtp_kv`). Unset or `0`: unchanged.
+  **Changed after report 0165:** `Restore` no longer raises the floor. A checkpoint holds the running state only and the
+  drafter's cells below it are still the live ones, as in vanilla; raising the floor made the drafter on the front stage
+  forget the conversation at every agent turn (MTP acceptance -2 points with one draft, -5 with three). `Unpark` still
+  starts the chain fresh.
 - **The guess gate** (opt-in: `STRATA_MIXED_CHAIN_GATE=1`, c3 only; link protocol 6). In the pipelined loop, a chain
   started fresh (after a wrong guess, or after a window that launched none) is launched for A's drafts only (`S_mtp - 1` outputs). Once A's size is known, the
   chain drafts on for B (`MtpDrafter::chain_extend`, up to `A.T - 1 + S_mtp` outputs) only when B could launch: A

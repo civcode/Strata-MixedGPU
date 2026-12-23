@@ -8659,7 +8659,7 @@ int main(int argc, char** argv) {
         if (mtp_remote) mtp.set_remote(&mixed_drafter, mtp_t);   // (load is then a no-op: the front stage's drafter)
         mixed_drafter.max_t = mtp_t;
         if (front_le > 0 && !o.mtp.empty()) {   // the front stage's drafter: one that does not load stays the host's
-            mtp.enable_cell_floor(true);         // (a restored state starts its chain fresh: drafter_floor_after)
+            mtp.enable_cell_floor(true);         // (an unparked conversation starts its chain fresh: drafter_floor_after)
             if (front_pipe) mtp.set_force_capture(true);   // (the host's --pipeline-windows: its chains, 8 rows)
             // the chain's stream at the default priority here, unless asked otherwise: the window it would preempt on this
             // card is the confirmed one the host waits for (report 0144: 11.54 against 9.81 ms per token, one traced start each)
@@ -17131,8 +17131,8 @@ int main(int argc, char** argv) {
             // ---- --front-drafter (handoff 0144): the host's MtpDrafter forwards its calls here (FrontStage::mtp_*).  The rows
             // come through the shared memory (slot 6, or a prompt row buffer the host's first stage has read), a chain's
             // outputs go back through slot 7 from host functions on the drafter's stream (MtpDrafter::set_chain_publish).
-            // Its K/V is not kept with checkpoints or parked conversations yet: a restored state starts the chain fresh
-            // (drafter_floor_after).
+            // Its K/V stays in place across a checkpoint restore, as vanilla's; it is not kept with parked conversations
+            // yet: an unparked one starts the chain fresh (drafter_floor_after).
             float* f_mtp_rows = nullptr;
             int64_t f_mtp_floor = 0;
             bool f_mtp_said = false;
@@ -17253,8 +17253,8 @@ int main(int argc, char** argv) {
                     }
                     if (cleared && !f_mtp_said) {
                         f_mtp_said = true;
-                        std::fprintf(stderr, "strata serve: front stage: the drafter's K/V is not kept with checkpoints or parked "
-                                             "conversations yet: after a restore its chain starts fresh at the restored position\n");
+                        std::fprintf(stderr, "strata serve: front stage: the drafter's K/V is not kept with parked conversations "
+                                             "yet: after an unpark its chain starts fresh at the restored position\n");
                     }
                     return true;
                 };

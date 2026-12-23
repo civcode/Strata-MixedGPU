@@ -102,14 +102,20 @@ inline bool chain_read(const DraftChainSlot* s, uint32_t seq, int from, int32_t*
 }
 
 /// The front stage's drafter after a session operation: the first cell its K/V may be read from (MtpDrafter's cell
-/// floor).  Its K/V is not kept with checkpoints or parked conversations yet, so a state restored from one (Restore,
-/// Unpark: the `b` tokens restored) has no drafter cells below it: the chain starts fresh there (`cleared`).  A new
-/// sequence (Reset) is rebuilt from cell 0.  Every other operation leaves the live state and the floor alone.
+/// floor).  A new sequence (Reset) is rebuilt from cell 0.  A checkpoint (Restore, at `b` tokens) moves the live
+/// conversation back: it holds the running state only, and the K/V cells below `b` are the live ones, the drafter's as
+/// the main layers' (vanilla keeps them too), so the floor stays where it was, or comes down to `b`.  (Until report 0165
+/// the floor went up to `b` here: the drafter forgot the conversation at every agent turn.)  A parked conversation
+/// (Unpark, `b` tokens) comes back without the drafter's K/V: its chain starts fresh there (`cleared`).  Every other
+/// operation leaves the live state and the floor alone.
 inline int64_t drafter_floor_after(SessionOp op, int64_t b, int64_t floor, bool& cleared) {
     cleared = false;
     switch (op) {
     case SessionOp::Reset: return 0;
-    case SessionOp::Restore:
+    case SessionOp::Restore: {
+        const int64_t at = b < 0 ? 0 : b;
+        return floor < at ? floor : at;
+    }
     case SessionOp::Unpark:
         cleared = true;
         return b < 0 ? 0 : b;
