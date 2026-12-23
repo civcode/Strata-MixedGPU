@@ -78,10 +78,10 @@ Turn holder: **Chat AI** (report 0170 in, 2026-12-23; next: the Human User decid
     chunk ends at a checkpoint and none is read ahead.
   - **Serial on 1+2:** 112.8 against 137.7 tok/s (-18%), 32% less card power. The pipeline stays.
   - **`HSA_USERPTR_FOR_PAGED_MEM=0` (with `HSA_SVM_FOR_PAGED_MEM=0`) acted but did not reduce the pauses.** 87-95% of the paused time falls in seconds with
-    background compaction (`vm.compaction_proactiveness` is 20), 46 GB of RAM available. A test with 0 is a system setting: the Human User's decision.
+    background compaction (`vm.compaction_proactiveness` is 20), 46 GB of RAM available. A test with 0 is a system setting; the Human User does not want it at the moment (2026-12-23).
   - **1+2 with the drafter on the 4070 parks no conversation** (12 of 12 skipped, "invalid or overflowing K/V byte estimate"). Chat AI's code
     reading: the last stage saves the drafter's K/V with its part, and with the drafter in the front process that state is empty here (`use_mtp`
-    where the first stage's branch already asks `mtp_kv`).
+    where the first stage's branch already asks `mtp_kv`). Fixed on the feature branch 2026-12-23, not built or tested yet.
 - **Report 0169 (the residency-table patch and the prompt kernel copy, `4dede2df3`; `session-0156a` late):**
   **`STRATA_MIXED_RES_PATCH=1` is the setting for serial 1+1.** The table was the fixed part of the swap wait: 4.9-5.6 ms a round,
   0.03-0.05 with the patch; 0 mismatches in both table checks. Decode 108.0 and 110.0 tok/s against 101.4-103.0 in three

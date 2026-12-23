@@ -170,6 +170,9 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   to offer, not a loss to discard (his records: `layer-split=34` decoded about 5% below `auto` in a live session, with
   the second R9700 quieter). Configs that move load between cards report, per physical card (PCI address): power,
   junction temperature and fan duty / RPM, beside tok/s.
+- **Quiet mode for 1+2 (the Human User, 2026-12-23: "lets document this setting as a silent mode"):** `c3df14-32` with
+  `--pipeline-windows 0 --mtp-max-t 4` (report 0170): 113 against 138 tok/s decode, 288 against 425 W on the three cards, the first
+  R9700's fan at 27% instead of 41%. In `docs/MIXED_SPLIT.md` (Tuning) on `feat/pipelined-1plus1`; users get it when that branch is merged.
 
 ## Safety in every turn with GPU runs
 
