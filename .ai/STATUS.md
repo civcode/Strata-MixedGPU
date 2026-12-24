@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (reports 0172, 0173 and 0174 are in; the read ahead past checkpoints is on by default on `feat/pipelined-1plus1` since `9de4dd5f5`, not built yet; the Human User decides what comes next; 2026-12-24). Setup writes `STRATA_HIP_ADAPT_KERNEL_COPY=1` for one AMD card; serial windows are its default already.
+Turn holder: **coding agent** (handoff 0175: a fresh setup of the merged release branch, setup's configs against the tested ones, and three agents at once with a 12 GB conversation cache for 1+2 and two R9700s; 2026-12-24).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,10 @@ Turn holder: **Chat AI** (reports 0172, 0173 and 0174 are in; the read ahead pas
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **`feat/pipelined-1plus1` (`9de4dd5f5`) merged into the release branch, and setup writes the settings of report 0174 (the Human User, 2026-12-24); not built or run yet.** The drafter goes
+  on the NVIDIA card when MixedGPU is chosen, with the tested draft options and variables; 15 layers beside one AMD card, 14 beside two, one fewer with a display.
+  An earlier config stays as it is until MixedGPU is chosen again. On 1+2 with 64 GB on the AMD cards setup writes `--mmap-experts` again: the cards hold every expert, the
+  shared arena would take 41 GB of RAM for nothing (report 0172 needs that RAM for conversations) and had more driver pauses (reports 0120, 0130).
 - **Report 0174 (the night run, 50 runs, `8477530fd` with the read ahead on; the nine slices, median difference to the 4070 alone of the same night):**
   - **1+1 at 16 GB: decode +1.2% (-1.1 to +4.5), prompts +127%: on par in decode** (report 0157: -6.8%); sessions 23% sooner. **1+1 at 32 GB: decode +10.8% (+7.9 to
     +16.4), prompts +198%, ahead on all nine slices,** the least energy per token (3.76 J). **1+2: +28.7% / +278%.** Medians, decode tok/s: 111.4 / 113.1 / 124.6 / 143.5.

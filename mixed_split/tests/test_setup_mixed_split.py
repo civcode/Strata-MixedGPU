@@ -54,7 +54,7 @@ def generated(gpu):
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.saved = (setup.MIXED_CHOICE, setup.MIXED_FRONT, setup.MIXED_LAYERS)
+        self.saved = (setup.MIXED_CHOICE, setup.MIXED_FRONT, setup.MIXED_LAYERS, setup.MIXED_HOST_GB)
         self.out = []
         for name in ("say", "ok", "warn"):
             p = mock.patch.object(setup, name, side_effect=lambda m="", n=name: self.out.append((n, m)))
@@ -62,7 +62,7 @@ class Base(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def tearDown(self):
-        setup.MIXED_CHOICE, setup.MIXED_FRONT, setup.MIXED_LAYERS = self.saved
+        setup.MIXED_CHOICE, setup.MIXED_FRONT, setup.MIXED_LAYERS, setup.MIXED_HOST_GB = self.saved
 
     def pick(self, display=True, **kw):
         with mock.patch.object(setup, "mixed_split_available", return_value=True), \
@@ -288,6 +288,20 @@ class Config(Base):
         self.assertEqual(setup.front_options(cfg["args"])["layers"], "14")
         self.assertEqual(setup.flag_value(cfg["args"], "--expert-cache"), "auto")   # the AMD cards'
         self.assertEqual(cfg["env"], PIPELINED_ENV)
+        self.assertEqual(cfg["args"].count("--mmap-experts"), 1)       # the cards hold every expert: no 41 GB copy in RAM
+        setup.MIXED_CHOICE = None                                      # and a later run that did not ask keeps all of it
+        again = {**generated([0, 1]), "env": dict(cfg["env"])}
+        setup.mixed_split_config(again, cfg)
+        self.assertEqual(sorted(again["args"]), sorted(cfg["args"]))
+        setup.mixed_split_config(again)
+        self.assertEqual(sorted(again["args"]), sorted(cfg["args"]))
+
+    def test_two_smaller_amd_cards_share_the_experts_in_ram(self):
+        self.pick(display=False)
+        setup.MIXED_HOST_GB = 32.0                                     # 2x 16 GB: they do not hold them all
+        cfg = generated([0, 1])
+        setup.mixed_split_config(cfg)
+        self.assertNotIn("--mmap-experts", cfg["args"])
 
     def test_the_tested_settings_of_1_plus_1(self):                   # report 0174's 11-16 and 11-32
         self.pick(display=False, gpus="0")
@@ -298,6 +312,7 @@ class Config(Base):
         self.assertEqual(setup.flag_value(cfg["args"], "--prefill"), "auto:16384")
         self.assertEqual(setup.front_options(cfg["args"])["args"], ["--vram-reserve-mib", "300"])
         self.assertEqual(setup.front_options(cfg["args"])["layers"], "15")
+        self.assertNotIn("--mmap-experts", cfg["args"])                # the shared arena (report 0118)
         self.assertEqual(cfg["env"], {"HSA_ENABLE_SDMA": "0", "STRATA_MIXED_FRONT_DRAFTER": "1",
                                       "STRATA_HIP_ADAPT_KERNEL_COPY": "1", "STRATA_MIXED_RES_PATCH": "1"})
 

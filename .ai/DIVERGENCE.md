@@ -331,4 +331,4 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
   (`STRATA_MIXED_FRONT_DRAFTER=1`); with two or more AMD cards also `STRATA_MIXED_C3`, `STRATA_MIXED_CHAIN_GATE`, `STRATA_MIXED_FRONT_PRIO` and
   `--spec 5 --mtp-max-t 2 --mtp-window 16384` (serial: `--mtp-max-t 4`); with one `STRATA_MIXED_RES_PATCH` beside `STRATA_HIP_ADAPT_KERNEL_COPY`. Layers offered: 15
   on a 16 GB card, one fewer beside two AMD cards, one fewer with a display. The front stage's `--expert-cache` is fixed (512 per layer) only for the tested
-  case. A run that does not ask keeps an earlier config's drafter place; a person's own `--spec` or drafter place stays. Off again: all of it is taken out.
+  case, and there, with 60 GB or more on the AMD cards, `--mmap-experts` is written (no copy of the experts in RAM). A run that does not ask keeps an earlier config's drafter place; a person's own `--spec` or drafter place stays. Off again: all of it is taken out.

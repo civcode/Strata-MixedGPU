@@ -48,7 +48,7 @@ each. RTX 4070 Ti SUPER and R9700s, IQ3_XXS:
 The prompt figures are low because a session's requests mostly add a few hundred to a few thousand tokens. A single long prompt is read
 at about 7,100 tok/s on all three cards, up to the full 256K context, and at about 3,700 tok/s with one R9700 at 16 GB (128K). The limit to
 16 GB is a simulation on a 32 GB card. Setup writes these settings since 2026-12-24, with small differences: `"layer_split": "auto"` where
-the run with two R9700s had `"32"`, setup's own VRAM reserve on the AMD cards, and none of the ROCm variables listed below.
+the run with two R9700s had `"32"`, setup's own VRAM reserve on the AMD cards, part of the context's K/V in RAM (`--kv-resident 32768`), and none of the ROCm variables listed below.
 
 **Earlier results.** On the tested setup with the best configuration found (IQ3_XXS, the config below), a 15-minute coding-agent session
 ran at **146 tokens per second** of decoding over the whole session, 163 while writing tool calls, with 83.6% of drafts
@@ -87,8 +87,8 @@ with `"layer_split": "auto"` for the AMD cards, `--mmap-experts`, `--kv int8`, a
 2. **Stop the server with Ctrl-C and let it finish.** It saves state and releases the GPUs on the way out. Do not use
    `kill -9` on a running engine: a GPU process killed by force can leave the driver in a bad state.
 
-Also keep swap enabled and some RAM free. The host and the front stage share one copy of the model's experts in RAM:
-the server makes a shared expert arena for both (Linux; about the size of the experts, as for one engine). If it
+Also keep swap enabled and some RAM free. Unless the cards hold every expert, the host and the front stage share one copy of the
+model's experts in RAM: the server makes a shared expert arena for both (Linux; about the size of the experts, as for one engine). If it
 cannot, it falls back to reading the experts through the file cache (`--mmap-experts`), which is much slower when the
 AMD card holds only part of the experts.
 
@@ -285,7 +285,8 @@ given to the host. Useful ones:
 | `STRATA_MIXED_FRONT_DRAFTER` | `"1"` in `"env"` | The draft layer runs on the NVIDIA card (about 1.3 GB there). Setup writes it since 2026-12-24 when you choose MixedGPU; a config from before keeps its drafter on the last AMD card until you run `./setup.sh --setup` and choose MixedGPU again. If the NVIDIA card cannot load it, the last AMD card does. `"0"` keeps it there. |
 | `STRATA_MIXED_C3`, `STRATA_MIXED_CHAIN_GATE`, `STRATA_MIXED_FRONT_PRIO` | `"1"` in `"env"` | Two or more AMD cards with `--pipeline-windows 2`: the NVIDIA card is a pipeline stage of its own, stops drafting on a weak guess, and runs its decode windows before the drafter. Setup writes them. |
 | `STRATA_HIP_ADAPT_KERNEL_COPY`, `STRATA_MIXED_RES_PATCH` | `"1"` in `"env"` | One AMD card: it holds only part of its experts, and these make the swaps from RAM faster ([0168](../.ai/reports/report-0168.md): +4%, [0169](../.ai/reports/report-0169.md): +5 to 6% decode at a simulated 16 GB). Setup writes them, unless you set them. With two or more AMD cards that hold every expert they do nothing. |
-| (none) | | The server adds `--shared-expert-arena` itself: one copy of the experts in RAM for both engines. Setup no longer writes `--mmap-experts` (it did until 2026-12-18; a rerun of setup removes it), because reading through the file cache made prompts much slower on a card that holds only part of the experts ([report 0118](../.ai/reports/report-0118.md)). |
+| `--mmap-experts` | in `"args"`, only when the cards hold every expert | Setup writes it for an NVIDIA card with 16 GB and AMD cards with 64 GB together (this model in IQ3_XXS): no copy of the experts in RAM then, which leaves about 45 GB free on a 64 GB PC, for example for parked conversations. |
+| (none) | | Otherwise the server adds `--shared-expert-arena` itself: one copy of the experts in RAM for both engines. Setup does not write `--mmap-experts` there (it did until 2026-12-18; a rerun of setup removes it), because reading through the file cache made prompts much slower on a card that holds only part of the experts ([report 0118](../.ai/reports/report-0118.md)). |
 | `--pipeline-windows` | in `"args"` | Setup adds `2` with two or more AMD cards and `0` (serial) with one, unless you pick another value. This follows vanilla Strata's own rule: two stages overlap only when the drafter sits on the first card, and with one AMD card the engine's pipeline gained nothing even with the drafter on the NVIDIA card ([report 0166](../.ai/reports/report-0166.md)). With one AMD card, `0` also keeps all the AMD layers in one stage. |
 
 Refused beside the mixed split (the engine stops with a message): `--split-skip-if-fits`, `--batch` / `--slots`,

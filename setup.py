@@ -5279,6 +5279,7 @@ FRONT_RESERVE_MIB = 300                # the front stage's --vram-reserve-mib on
 MIXED_CHOICE = None                    # True: this run sets the mixed split up; False: this run chose one make of card; None: not asked
 MIXED_FRONT = None                     # this run's NVIDIA card (a gpus() entry), MIXED_LAYERS its layer count
 MIXED_LAYERS = None
+MIXED_HOST_GB = 0.0                    # the VRAM of this run's AMD cards together
 MIXED_FLAGS = ("--front-exe", "--front-layers", "--front-arg")
 MIXED_REFUSED = {"--split-skip-if-fits": 0, "--batch": 1, "--slots": 1, "--peer-device": 1, "--expert-cache-remote": 1}
 MIXED_SOURCES = ("mixed_split/CMakeLists.txt", "mixed_split/include", "mixed_split/src")
@@ -5374,7 +5375,7 @@ def mixed_single_gpu(a) -> None:
 def mixed_split_pick(a, found, amd_ok) -> None:
     """The mixed split was asked for: the NVIDIA card (the one with the most VRAM), its share of the layers, and every
     AMD card Strata can use (the host's layer split), unless --gpus names them."""
-    global MIXED_CHOICE, MIXED_FRONT, MIXED_LAYERS
+    global MIXED_CHOICE, MIXED_FRONT, MIXED_LAYERS, MIXED_HOST_GB
     if not mixed_split_available():
         fail("the mixed split (NVIDIA + AMD) is set up from a Strata checkout on Linux", "use --backend hip or --backend cuda")
     nv = [g for g in found if gpu_problem(g) is None and int(g["arch"]) >= CUDA13_MIN_ARCH]
@@ -5391,6 +5392,7 @@ def mixed_split_pick(a, found, amd_ok) -> None:
     mixed_single_gpu(a)
     wanted = {int(x) for x in str(a.gpus).split(",") if x.strip().isdigit()} if a.gpus else {a.gpu}
     host = [g for g in amd_ok if g["index"] in wanted] or list(amd_ok)
+    MIXED_HOST_GB = sum(float(g.get("vram_gb") or 0) for g in host)
     # the most layers whose experts all fit beside the drafter (report 0174: with some missing, the CPU computes them and every
     # window gets longer): one fewer for the second verifier of a pipelined decode, and one for a desktop's VRAM
     default = max(2, min(30, round(FRONT_LAYERS_TESTED * float(MIXED_FRONT.get("vram_gb") or 16) / 16)
@@ -5596,8 +5598,15 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     # the experts once in RAM for both engines: the server makes a shared arena for a MixedGPU config (serve/server.py,
     # mixed_split_arena; report 0118: +17 to +45% prompt at a simulated 16 GB against the file cache).  Setup wrote a
     # bare --mmap-experts until 2026-12-18; it is left out now, so the shared arena can be made.  The RAM modes
-    # (--resident-experts, --resident-budget-gib) and a shared arena the person named stay
-    if "--mmap-experts" in out and not any(x in out for x in ("--resident-experts", "--resident-budget-gib")):
+    # (--resident-experts, --resident-budget-gib) and a shared arena the person named stay.
+    # The exception: cards that hold every expert.  The arena is then 41 GB of RAM that nobody reads; with --mmap-experts 45 GB
+    # stay free for parked conversations (three agents at once: report 0172), and every 1+2 figure since report 0133 was measured so.
+    # Only in the tested case (the front stage's fixed cache, 14 layers or fewer, says so) with 60 GB or more on the AMD cards
+    whole = "--expert-cache" in front["args"] and (
+        MIXED_HOST_GB >= 60 if MIXED_CHOICE is True else "--mmap-experts" in out + [str(x) for x in (old or {}).get("args") or []])
+    if whole and not any(x in out for x in ("--mmap-experts", "--resident-experts", "--resident-budget-gib", "--shared-expert-arena")):
+        out.append("--mmap-experts")
+    if not whole and "--mmap-experts" in out and not any(x in out for x in ("--resident-experts", "--resident-budget-gib")):
         out.remove("--mmap-experts")
         ok("MixedGPU: --mmap-experts left out: the server shares one expert arena in RAM between both engines")
     old_gpu = (old or {}).get("gpu")
