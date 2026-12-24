@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **coding agent** (handoff 0175: a fresh setup of the merged release branch, setup's configs against the tested ones, and three agents at once with a 12 GB conversation cache for 1+2 and two R9700s; 2026-12-24).
+Turn holder: **Chat AI** (report 0175 is in: setup's 1+1 is right, its 1+2 reads short prompts slower; the Human User decides on the next handoff; 2026-12-24).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,7 +68,14 @@ Turn holder: **coding agent** (handoff 0175: a fresh setup of the merged release
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
-- **`feat/pipelined-1plus1` (`9de4dd5f5`) merged into the release branch, and setup writes the settings of report 0174 (the Human User, 2026-12-24); not built or run yet.** The drafter goes
+- **Report 0175 (fresh setup of the merged branch, agent-session slice, one run each):**
+  - **1+1 (32 GB): setup's config equals the tested one** (decode 125.4 / 125.5, prompts 1,115 / 1,116 tok/s). The merged engine reproduces report 0174.
+  - **1+2: decode 146.5 / 149.6 (undecided), prompts 1,114 / 1,515 (-26%), open.** About 0.2 s more per prompt, 17 s of a 363 s session. First suspect: `--kv-resident 32768` (tested: 0), which buys
+    nothing where the cards hold every expert. Not excluded: split 31 against 32, the reserve, `HIP_FORCE_DEV_KERNARG`. The documentation's 1+2 prompt figures are the tested config's.
+  - **Three agents at once with a 12 GB conversation cache: a draw,** 1+2 60 steps / 117 tok/s, two R9700s 63 / 114. **This replaces report 0172's 52 against 26,** which came from the 8 GB limit.
+    1+2 is quieter (hottest fan 42% against 72% on average) and lost 38 s to driver pauses against 8 s.
+  - Proposals: automatic cache maximum 8 -> 16 GB with the 4070's part counted (12 GB tested, 16 calculated); no "needs ~70 GB of RAM" warning where setup writes `--mmap-experts`.
+- **`feat/pipelined-1plus1` (`9de4dd5f5`) merged into the release branch, and setup writes the settings of report 0174 (the Human User, 2026-12-24); built and run in report 0175.** The drafter goes
   on the NVIDIA card when MixedGPU is chosen, with the tested draft options and variables; 15 layers beside one AMD card, 14 beside two, one fewer with a display.
   An earlier config stays as it is until MixedGPU is chosen again. On 1+2 with 64 GB on the AMD cards setup writes `--mmap-experts` again: the cards hold every expert, the
   shared arena would take 41 GB of RAM for nothing (report 0172 needs that RAM for conversations) and had more driver pauses (reports 0120, 0130).
