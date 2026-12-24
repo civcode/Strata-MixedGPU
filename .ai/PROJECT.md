@@ -143,7 +143,8 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
     all reading time, so many short prompts with a fixed cost each. Give the reading time in seconds beside it; single long prompts (quick bench) keep their length as label.
   - **Session time and speedup (the Human User, 2026-12-24):** every report with replays shows both, from `replay_session.py summary ... --ref nv`. The session time is for the same number of written tokens
     in every setup (the recording's), because setups write up to a fifth more or less in a replay; the speedup includes the agent's pauses. A stated speedup is the median over the nine
-    slices with its range; one slice is named as one slice.
+    slices with its range; one slice is named as one slice. **Not for publication yet (found 2026-12-24):** a replay reads 2.2 to 2.8 times the new tokens of the recorded session,
+    because the recorded replies are not the ones the server just wrote. Decode is not affected; the reading share, and so the session time and the speedup, are too large.
   - **The development slice, `session-0156a` late** (`--start 66 --limit 42`): for comparing configs. Report 0157
     chose it because its differences between configs lie closest to the medians over the nine slices. Its absolute
     rates are low (49% thinking, a long context): about 5% below the typical slice in decode.

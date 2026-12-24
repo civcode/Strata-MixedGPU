@@ -38,14 +38,15 @@ The NVIDIA card sits on a narrow link (PCIe 4.0 x4 over OCuLink); no wider link 
 coding-agent sessions with contexts of up to 240K tokens, replayed in nine slices of about 10 minutes; medians over the nine, one run
 each. RTX 4070 Ti SUPER and R9700s, IQ3_XXS:
 
-| | Decode, tok/s | | Prompts, average over all of a session, tok/s | | Time for the session |
-|---|---:|---|---:|---|---|
-| RTX 4070 Ti SUPER alone | 111 | | 511 | | |
-| + one R9700 limited to 16 GB | 113 | +1%: no measurable difference | 1,196 | +127% | -23% |
-| + one R9700, 32 GB | 125 | **+11%** (+8 to +16) | 1,594 | **+198%** | -25% |
-| + two R9700s | 144 | **+29%** (+23 to +35) | 1,964 | **+278%** | -37% |
+| | Decode, tok/s | | Prompts, average over all of a session, tok/s | |
+|---|---:|---|---:|---|
+| RTX 4070 Ti SUPER alone | 111 | | 511 | |
+| + one R9700 limited to 16 GB | 113 | +1%: no measurable difference | 1,196 | +127% |
+| + one R9700, 32 GB | 125 | **+11%** (+8 to +16) | 1,594 | **+198%** |
+| + two R9700s | 144 | **+29%** (+23 to +35) | 1,964 | **+278%** |
 
-The prompt figure is every newly read token of a session over all the time spent reading. It is low because the requests mostly add a few hundred to a
+How much sooner a whole session is done is not stated here yet: a replay reads more than twice the new tokens of the recorded session, because the
+model's own answers differ from the recorded ones and are read again as text. The prompt figure is every newly read token of a session over all the time spent reading. It is low because the requests mostly add a few hundred to a
 few thousand tokens, and each has a fixed cost. A single long prompt is read
 at about 7,100 tok/s on all three cards, up to the full 256K context, and at about 3,700 tok/s with one R9700 at 16 GB (128K). The limit to
 16 GB is a simulation on a 32 GB card, and those runs kept fewer of the context's K/V cells in VRAM (4,096 per layer) than a real 16 GB card would

@@ -294,7 +294,8 @@ def cmd_summary(a):
     table = session_table([(n, session_time(Path(d), s, a.tokens)) for d, (n, s) in zip(a.dirs, runs)], a.ref)
     if table:
         text += '\n'.join(table) + ('\n\nSession time: reading as measured, writing the same number of tokens at the run\'s decode rate, and the rest of '
-                                    'the wall time.\n')
+                                    'the wall time.  A replay reads more than the live session did: the recorded replies differ from the ones just written and are '
+                                    'read again (2.2 to 2.8 times the new tokens on session-0156), so these speedups are too large for a live session.\n')
     if a.markdown:
         open(a.markdown, 'w').write(text)
     print(text)

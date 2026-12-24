@@ -68,6 +68,10 @@ Turn holder: **Human User** (2026-12-24: "we achieved our performacen goals"). N
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Found 2026-12-24 (Chat AI, from reports 0156, 0157, 0174): replays read 2.2 to 2.8 times the new tokens of the recorded sessions** (678K against 286K over the nine slices). The likely cause: the model writes other
+  words than in the recording, so the next request's history is not in the cache from that reply on. On the 4070 the replays read for about 1,312 s; the 90 recorded minutes leave at most 609 s for reading and pauses. Decode figures and
+  comparisons of prompt speed stand; wall times, session times and speedups overstate the gain of a live session. Estimate for the live 90 minutes: 1+1 at 16 GB about 1.1x, at 32 GB 1.2x, 1+2 1.4x
+  (one slice of the replay: 1.29x, 1.45x, 1.66x). The time column is out of the documentation.
 - **Report 0179 (1+1, the picture reader on the CPU and on demand, vanilla's `"elastic": true`; one run each):**
   - **The loader works:** starts with the first picture (2.0 s in all), 1.0 s for the next, stops after 120 s, starts again; three drawn pictures read right. 0.9 GB of RAM while it runs. Not tested: small text, large photos.
   - **The freed VRAM (about 780 experts on the R9700) is worth little:** 32 GB prompts -1.0%, decode +0.5%, CPU 38 against 41%; 16 GB (simulated) prompts +5.2%, decode +2.1%, one run. About 0.5 GB more RAM free.
