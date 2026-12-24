@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **coding agent** (handoff 0181: a five-minute test of the sound level meter in the benchmark data; 2026-12-24). After it, on the Human User's word: the three whole recordings with `--as-live` and every setup, one night, for the published session times.
+Turn holder: **coding agent** (handoff 0182: remove unused builds; the Human User approves the list before anything is deleted; 2026-12-24). After it, on the Human User's word: the three whole recordings with `--as-live` and every setup, one night, with the sound level, for the published session times.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -69,7 +69,11 @@ Turn holder: **coding agent** (handoff 0181: a five-minute test of the sound lev
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
 - **Sound level in every sampled run (the Human User, 2026-12-24):** `system_probe.py` stores the reading of the SLM-441 meter beside fan, power and temperature when `slm` is installed
-  (https://github.com/civcode/slm-441), and its report shows average (Leq), median, L90 and loudest. Without the program or the meter the runs are as before. Tested with the simulated meter only.
+  (https://github.com/civcode/slm-441), and its report shows average (Leq), median, L90 and loudest. Without the program or the meter the runs are as before. Works with the real meter (report 0181).
+  - **Report 0181 (1+2, 25 requests, 2 minutes; one meter position, distance not noted):** one reading a second, no gaps. Idle median 33.4 dB(A), L90 32.5; steady load 38.4; loudest 51.2, in the
+    warm-up prompt, with the 4070's fan at 90 to 100% for 8 s. The level follows the fans (correlation 0.92), 10 to 40 s behind the load.
+  - **For reports:** the timed part only (the warm-up adds about 2.5 dB to the whole run's average); median and L90 beside the average; the meter's distance; levels from different positions are not compared.
+    `slm serve` runs as the transient user service `slm-serve`; after a restart of the machine it must be started again.
 - **Report 0180: the corrected replay (`replay_session.py run --as-live`) reproduces the live session** (the 4070 alone, agent-session slice, one run): new tokens 26,758 against 26,872 live (-0.4%), reading 92.7 s
   against 91.4 (+1.4%), total for the recorded tokens 587.6 s against 594.1 (-1.1%). The pinned state works beside a front stage too (69 of 69), nothing was parked.
   - **1+2 on this slice: 1.46x the 4070 alone** (402.7 s; reading 27.0 s, decode 146.9 tok/s). Whole sessions, estimated from it: 1.35x to 1.4x. 1+1 and the whole R9700 are not measured this way yet.
