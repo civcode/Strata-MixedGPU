@@ -70,6 +70,37 @@ class Units(unittest.TestCase):
         self.assertEqual(sp.classify(['python3', '/r/serve/server.py']), 'server')
         self.assertEqual(sp.classify(['node', '/usr/lib/pi/cli.js', '--mode', 'json']), 'pi')
         self.assertEqual(sp.classify(['cc1plus', 'x.cpp']), 'build')
+        self.assertEqual(sp.classify(['/h/.cargo/bin/slm', 'watch', '--json']), 'probe')
+
+
+class SoundLevel(unittest.TestCase):
+    def row(self, at, db, w='A'):
+        return {'sound': {'at': at, 'db': db, 'weighting': w}}
+
+    def test_average_is_over_energy_and_counts_a_reading_once(self):
+        rows = [self.row('1', 40.0)] * 4 + [self.row('2', 50.0), {'sound': None}, {}]      # sampled four times, read once
+        s = sp.sound_stats(rows)
+        self.assertEqual((s['readings'], s['leq'], s['median'], s['l90'], s['peak']), (2, 47.4, 45.0, 40.0, 50.0))
+        self.assertIsNone(sp.sound_stats([{'sound': None}, {}]))
+
+    def test_weightings_are_not_averaged(self):
+        s = sp.sound_stats([self.row('1', 40.0), self.row('2', 50.0, 'C')])
+        self.assertEqual(s['weighting'], 'mixed: A, C')
+        self.assertNotIn('leq', s)
+
+    def test_no_old_value_no_held_maximum_no_program(self):
+        s = sp.Sound([])
+        s.start()
+        s.join(5)
+        self.assertIsNone(s.latest())                                                    # no program: nothing, and no error
+        s._latest = (time.monotonic(), {'db': 40.0})
+        self.assertIsNotNone(s.latest())
+        s._latest = (time.monotonic() - 10, {'db': 40.0})
+        self.assertIsNone(s.latest())
+        s = sp.Sound(['echo', '{"time":"t","level_db":60.0,"weighting":"A","max_hold":true}'])
+        s.start()
+        s.join(5)
+        self.assertIsNone(s.latest())
 
 
 class Sampling(unittest.TestCase):
@@ -93,8 +124,11 @@ class Sampling(unittest.TestCase):
             nv = d / 'nvidia-smi'
             write(nv, '#!/bin/sh\nwhile true; do echo "0, 00000000:01:00.0, 180.5, 90, 15000, 55, 47, 2610, 3105, 10501, 285.0, 0x0000000000000004"; sleep 0.05; done\n')
             nv.chmod(0o755)
+            slm = d / 'slm'
+            write(slm, '#!/bin/sh\necho "not json"\ni=0; while true; do i=$((i+1)); echo "{\\"time\\":\\"t$i\\",\\"level_db\\":41.5,\\"weighting\\":\\"A\\",\\"max_hold\\":false}"; sleep 0.05; done\n')
+            slm.chmod(0o755)
             out = d / 'system-r1.jsonl'
-            smp = sp.Sampler(str(out), 100, interval=0.05, pss_every=2, proc=proc, sys_root=sysr, nvidia_cmd=[str(nv)])
+            smp = sp.Sampler(str(out), 100, interval=0.05, pss_every=2, proc=proc, sys_root=sysr, nvidia_cmd=[str(nv)], sound_cmd=[str(slm)])
             th = threading.Thread(target=smp.run)
             th.start()
             for e in range(2000000, 12000000, 1000000):
@@ -116,6 +150,8 @@ class Sampling(unittest.TestCase):
             self.assertEqual(set(last['procs']), {'server', 'engine', 'front', 'pi', 'build'})
             self.assertTrue(any(r['procs']['engine']['pss'] == 300 for r in rows))   # 300*1024 kB
             self.assertTrue(any(r['procs']['engine']['pss'] is None for r in rows))  # not every sample
+            self.assertEqual((last['sound']['db'], last['sound']['weighting']), (41.5, 'A'))
+            self.assertIsNotNone(smp.sound.proc.poll())                              # the meter is free again
             self.assertEqual(last['mem']['used'], 40000)
             self.assertTrue(any(r['cpu_w'] for r in rows))
             # a run's phases next to it give joules per token
@@ -129,6 +165,7 @@ class Sampling(unittest.TestCase):
             self.assertIn('clock MHz lowest while busy | 2350', text)
             self.assertIn('held down (NVIDIA reasons) | 100.0', text)
             self.assertIn('fan RPM peak | 1850', text)
+            self.assertIn('sound level dB average (Leq) | 41.5', text)
 
     def test_rapl_unreadable(self):
         with tempfile.TemporaryDirectory() as d:

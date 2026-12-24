@@ -68,6 +68,8 @@ Turn holder: **Human User** (handoff 0180 is reported: the corrected replay repr
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Sound level in every sampled run (the Human User, 2026-12-24):** `system_probe.py` stores the reading of the SLM-441 meter beside fan, power and temperature when `slm` is installed
+  (https://github.com/civcode/slm-441), and its report shows average (Leq), median, L90 and loudest. Without the program or the meter the runs are as before. Tested with the simulated meter only.
 - **Report 0180: the corrected replay (`replay_session.py run --as-live`) reproduces the live session** (the 4070 alone, agent-session slice, one run): new tokens 26,758 against 26,872 live (-0.4%), reading 92.7 s
   against 91.4 (+1.4%), total for the recorded tokens 587.6 s against 594.1 (-1.1%). The pinned state works beside a front stage too (69 of 69), nothing was parked.
   - **1+2 on this slice: 1.46x the 4070 alone** (402.7 s; reading 27.0 s, decode 146.9 tok/s). Whole sessions, estimated from it: 1.35x to 1.4x. 1+1 and the whole R9700 are not measured this way yet.

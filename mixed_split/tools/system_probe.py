@@ -20,6 +20,10 @@
   clock is held down).  Busy while the clock drops and the junction nears its limit, or the power sits at its cap, is
   throttling.
 
+- sound: the level of an SLM-441 USB sound level meter in dB, its weighting (A or C) and the time of the reading, from one
+  `slm watch --json --wait` loop (https://github.com/civcode/slm-441), about once a second; null without the program, the
+  meter or a current reading, and while the meter holds its maximum.  Nothing on the meter is changed.
+
 The GPUs' firmware averages power over its own window (roughly a second), so samples close together can repeat a value;
 energy is the sum of power x interval.
 
@@ -28,7 +32,7 @@ process group (average and peak), and per GPU utilisation (average and peak), av
 phases.jsonl (phase_probe.py) is in the results folder next to it, also generated tokens and joules per token (all GPUs,
 and all GPUs plus CPU package where read).
 """
-import argparse, json, os, signal, subprocess, sys, threading, time
+import argparse, json, math, os, shutil, signal, subprocess, sys, threading, time
 from pathlib import Path
 
 PROC = Path("/proc")
@@ -126,6 +130,8 @@ def descendants(root, proc=PROC):
 def classify(cmdline):
     c = " ".join(cmdline)
     exe = os.path.basename(cmdline[0]) if cmdline else ""
+    if exe == "slm":
+        return "probe"
     if "strata-vision" in c:
         return "vision"
     if "serve/server.py" in c or "serve\\server.py" in c:
@@ -318,25 +324,91 @@ class Nvidia(threading.Thread):
                 self.proc.kill()
 
 
+# ---------------------------------------------------------------- sound level meter
+
+def slm_command():
+    """`slm` from the PATH or cargo's folder (a detached run often has no ~/.cargo/bin in its PATH); None without it."""
+    exe = shutil.which("slm") or shutil.which("slm", path=str(Path.home() / ".cargo" / "bin"))
+    return [exe, "watch", "--json", "--wait"] if exe else None
+
+
+class Sound(threading.Thread):
+    """The newest reading of the sound level meter.  `slm` asks its service when that runs (`slm serve`), else the meter itself."""
+    STALE_S = 3.0                                        # a meter that is gone gives no line: a gap, never an old value
+
+    def __init__(self, cmd=None):
+        super().__init__(daemon=True)
+        self.cmd = cmd if cmd is not None else slm_command()
+        self.proc, self._latest, self._halted = None, None, False
+
+    def run(self):
+        if not self.cmd:
+            return
+        try:
+            self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        except OSError:
+            return
+        if self._halted:
+            self.proc.terminate()
+        for line in self.proc.stdout:
+            try:
+                r = json.loads(line)
+                self._latest = (time.monotonic(), None if r.get("max_hold") else
+                                {"db": float(r["level_db"]), "weighting": r.get("weighting"), "at": r.get("time")})
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+
+    def latest(self):
+        seen = self._latest
+        return seen[1] if seen and time.monotonic() - seen[0] <= self.STALE_S else None
+
+    def stop(self):
+        self._halted = True
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+
+
+def sound_stats(rows):
+    """Average (energy, Leq: a plain mean of decibels is too low), median, the level exceeded 90% of the time (L90: the steady
+    noise without voices and doors) and the loudest reading; every reading once.  No average over dB(A) and dB(C)."""
+    seen = {(x.get("at"), x["db"]): x for x in (r.get("sound") for r in rows) if x}
+    db = sorted(x["db"] for x in seen.values())
+    if not db:
+        return None
+    kinds = sorted({str(x.get("weighting")) for x in seen.values()})
+    if len(kinds) > 1:
+        return {"readings": len(db), "weighting": "mixed: " + ", ".join(kinds)}
+    return {"readings": len(db), "weighting": kinds[0],
+            "leq": round(10 * math.log10(sum(10 ** (x / 10) for x in db) / len(db)), 1),
+            "median": round((db[(len(db) - 1) // 2] + db[len(db) // 2]) / 2, 1),
+            "l90": db[int(0.1 * (len(db) - 1))], "peak": db[-1]}
+
+
 # ---------------------------------------------------------------- sampler
 
 class Sampler:
-    def __init__(self, out, root, interval=0.25, pss_every=4, proc=PROC, sys_root=SYS, nvidia_cmd=None):
+    def __init__(self, out, root, interval=0.25, pss_every=4, proc=PROC, sys_root=SYS, nvidia_cmd=None, sound_cmd=None):
         self.out, self.root, self.interval, self.pss_every = out, root, interval, max(1, pss_every)
         self.proc, self.sys = proc, sys_root
         self.halt = threading.Event()
         self.nv = Nvidia(int(interval * 1000), nvidia_cmd)
+        self.sound = Sound(sound_cmd)
 
     def run(self):
         cards = amd_cards(self.sys)
         rapl, rapl_note = rapl_files(self.sys)
         self.nv.start()
+        self.sound.start()
         prev_cpu, prev_e, n = read_cpu(self.proc), None, 0
         names = {}
         with open(self.out, "a", encoding="utf-8") as f:
             time.sleep(min(2.0, self.interval * 4))     # nvidia-smi's first line (and its query fallback)
             f.write(json.dumps({"start": time.time(), "interval_s": self.interval, "pss_every": self.pss_every,
-                                "nvidia_query": self.nv.query,
+                                "nvidia_query": self.nv.query, "sound_cmd": bool(self.sound.cmd),
                                 "root": self.root, "amd": [c[0] for c in cards],
                                 "amd_power_file": [str(c[2]) if c[2] else None for c in cards],
                                 "rapl": [str(p) for p, _ in rapl], "rapl_note": rapl_note}) + "\n")
@@ -376,10 +448,12 @@ class Sampler:
                         g["pss"] += read_pss_mib(pid, self.proc) or 0
                 gpus = [read_amd(c) for c in cards] + [dict(v) for _, v in sorted(self.nv.latest.items())]
                 f.write(json.dumps({"t": round(t, 3), "dt": round(dt, 3), "cpu": total, "cores": cores,
-                                    "cpu_w": cpu_w, "mem": read_mem(self.proc), "procs": procs, "gpu": gpus}) + "\n")
+                                    "cpu_w": cpu_w, "mem": read_mem(self.proc), "procs": procs, "gpu": gpus,
+                                    "sound": self.sound.latest()}) + "\n")
                 f.flush()
                 n += 1
         self.nv.stop()
+        self.sound.stop()
 
 
 # ---------------------------------------------------------------- report
@@ -434,6 +508,7 @@ def summarize(path):
          if any(r.get("cpu_w") is not None for r in rows) else None,
          "ram_used_avg": avg(r["mem"]["used"] for r in rows), "ram_used_peak": peak(r["mem"]["used"] for r in rows),
          "swap_peak": peak(r["mem"]["swap_used"] for r in rows), "rapl_note": (head or {}).get("rapl_note")}
+    s["sound"] = sound_stats(rows)
     groups = sorted({g for r in rows for g in r.get("procs", {})})
     s["procs"] = {g: {"pss_avg": avg(r["procs"].get(g, {}).get("pss") for r in rows if g in r.get("procs", {})),
                       "pss_peak": peak(r["procs"].get(g, {}).get("pss") for r in rows if g in r.get("procs", {})),
@@ -489,6 +564,11 @@ def report(runs):
         ("ram_used_peak", "RAM used MiB peak"), ("swap_peak", "swap used MiB peak"), ("gpu_kj", "GPU energy kJ (all)"),
         ("tokens", "generated tokens"), ("j_per_token_gpu", "J per token (GPUs)"),
         ("j_per_token_gpu_cpu", "J per token (GPUs + CPU package)"))]
+    if any(sums[n]["sound"] for n in names):
+        rows += [[label] + [(sums[n]["sound"] or {}).get(k) for n in names] for k, label in (
+            ("leq", "sound level dB average (Leq)"), ("median", "sound level dB median"),
+            ("l90", "sound level dB exceeded 90% of the time (L90)"), ("peak", "sound level dB loudest"),
+            ("weighting", "sound level weighting"), ("readings", "sound level readings"))]
     parts = ["### system\n\n" + table(["", *names], rows)]
     gpus = sorted({g for n in names for g in sums[n]["gpus"]})
     rows = []
