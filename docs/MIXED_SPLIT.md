@@ -48,7 +48,7 @@ each. RTX 4070 Ti SUPER and R9700s, IQ3_XXS:
 The prompt figures are low because a session's requests mostly add a few hundred to a few thousand tokens. A single long prompt is read
 at about 7,100 tok/s on all three cards, up to the full 256K context, and at about 3,700 tok/s with one R9700 at 16 GB (128K). The limit to
 16 GB is a simulation on a 32 GB card. Setup writes these settings since 2026-12-24, with small differences: `"layer_split": "auto"` where
-the run with two R9700s had `"32"`, setup's own VRAM reserve on the AMD cards, part of the context's K/V in RAM (`--kv-resident 32768`), and none of the ROCm variables listed below.
+the run with two R9700s had `"32"`, setup's own VRAM reserve on the AMD cards, and none of the ROCm variables listed below.
 
 **Earlier results.** On the tested setup with the best configuration found (IQ3_XXS, the config below), a 15-minute coding-agent session
 ran at **146 tokens per second** of decoding over the whole session, 163 while writing tool calls, with 83.6% of drafts
