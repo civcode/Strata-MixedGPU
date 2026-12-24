@@ -296,9 +296,9 @@ def config_for(inp: SetupInputs, lib) -> SetupConfig:
     # --kv-streaming on|off overrides the RAM test (the owner's rule); WSL stays off - it cannot stream.
     stream_need = kv_streaming_need_gb(model, ctx, kv)
     stream_fits = ram >= stream_need
-    holds_all = getattr(lib, "mixed_holds_all", None)             # MIXED_SPLIT: the cards hold every expert and the whole context's KV
-    if ctx >= 65536 and a.kv_streaming != "on" and holds_all is not None and holds_all(f"{fam['name']}-{model}", len(chosen or [])):
-        ok("KV streaming off: the cards hold every expert and the whole KV cache, and prompts are read faster so (--kv-streaming on "
+    kv_in_vram = getattr(lib, "mixed_kv_in_vram", None)           # MIXED_SPLIT: the cards hold the whole context's KV
+    if ctx >= 65536 and a.kv_streaming != "on" and kv_in_vram is not None and kv_in_vram(f"{fam['name']}-{model}", len(chosen or [])):
+        ok("KV streaming off: the cards hold the whole KV cache, and prompts are read faster so (--kv-streaming on "
            "turns it on)")
     elif is_wsl() and ctx >= 65536:
         ok("WSL: KV streaming off (the driver pins only about 1 GB of RAM); the KV cache stays in VRAM")

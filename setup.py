@@ -5286,6 +5286,7 @@ MIXED_REFUSED = {"--split-skip-if-fits": 0, "--batch": 1, "--slots": 1, "--peer-
 MIXED_SOURCES = ("mixed_split/CMakeLists.txt", "mixed_split/include", "mixed_split/src")
 FRONT_DIR = ROOT / "engine-front"
 FRONT_LAYERS_TESTED = 15               # Qwen3.8-Flash-Next IQ3_XXS, an RTX 4070 Ti SUPER (16 GB) without a display and one R9700 (report 0174); 14 beside two
+MIXED_KV_HOST_GB = 30                  # one AMD card from here on keeps the whole context's KV in VRAM (tested: 32 GB, report 0177)
 FRONT_EXPERTS_PER_LAYER = 512          # this model's: what the front stage's expert cache needs for each of its layers
 # the drafter on the NVIDIA card (the front stage's process), report 0174's settings: "env" entries setup writes
 MIXED_ENV_PIPELINED = {"STRATA_MIXED_FRONT_DRAFTER": "1",      # two or more AMD cards, --pipeline-windows 2
@@ -5396,17 +5397,18 @@ def mixed_split_pick(a, found, amd_ok) -> None:
     host = [g for g in amd_ok if g["index"] in wanted] or list(amd_ok)
     MIXED_HOST_GB = sum(float(g.get("vram_gb") or 0) for g in host)
     # the most layers whose experts all fit beside the drafter (report 0174: with some missing, the CPU computes them and every
-    # window gets longer): one fewer for the second verifier of a pipelined decode, and one for a desktop's VRAM
+    # window gets longer): one fewer for the second verifier of a pipelined decode, or for the whole context's KV beside one AMD card
+    # with the room for its own (mixed_kv_in_vram), and one for a desktop's VRAM
     default = max(2, min(30, round(FRONT_LAYERS_TESTED * float(MIXED_FRONT.get("vram_gb") or 16) / 16)
-                         - (len(host) > 1) - bool(MIXED_FRONT["display"])))
+                         - (len(host) > 1 or MIXED_HOST_GB >= MIXED_KV_HOST_GB) - bool(MIXED_FRONT["display"])))
     if a.front_layers is not None:
         if not 2 <= a.front_layers <= 40:
             fail("--front-layers takes a number of layers from 2 to 40", f"e.g. --front-layers {default}")
         MIXED_LAYERS = a.front_layers
     else:
         say(f"  MixedGPU: the first layers of the model run on {gpu_name(MIXED_FRONT)}, the rest on the AMD cards.")
-        say(f"  Tested on a 16 GB card without a display, with Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS: 15 layers beside one AMD card,")
-        say(f"  14 beside two. It should hold every expert of its layers, and the draft layer. Fewer layers leave more of its VRAM")
+        say(f"  Tested on a 16 GB card without a display, with Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS: 15 layers beside one 16 GB AMD card,")
+        say(f"  14 beside 32 GB or two cards. It should hold every expert of its layers, and the draft layer. Fewer layers leave more of its VRAM")
         say(f"  for experts. You can change it later: --front-layers in the model's strata-<model>.json.")
         MIXED_LAYERS = int(ask("Layers on the NVIDIA card?", [str(i) for i in range(2, 41)], str(default), a.yes or a.check))
     ok(f"MixedGPU: layers 0-{MIXED_LAYERS - 1} on {MIXED_FRONT['name']} (CUDA), the rest on {mixed_cards(host)} (HIP); "
@@ -5525,10 +5527,11 @@ def mixed_strip(args: list) -> list:
 
 def mixed_front_slots(cfg: dict, n_amd: int) -> list:
     """--expert-cache for the front stage where auto comes out short: beside two AMD cards, 14 layers and the drafter, auto kept
-    6,905 of 7,168 slots with 850 MiB free (report 0154); all of them fit (reports 0159-0174).  Only what was tested: a 16 GB card
+    6,905 of 7,168 slots with 850 MiB free (report 0154); all of them fit (reports 0159-0174).  Beside one 32 GB card with the whole KV
+    in VRAM it kept 7,130 with 725 MiB free, and the CPU's load doubled for the missing 38 (report 0177).  Only what was tested: a 16 GB card
     or larger without a display, this model and quantization.  Anything else stays on auto."""
     name = str(cfg.get("model_name") or "").lower()
-    if (n_amd < 2 or MIXED_FRONT.get("display") or float(MIXED_FRONT.get("vram_gb") or 0) < 15.5 or
+    if ((n_amd < 2 and MIXED_HOST_GB < MIXED_KV_HOST_GB) or MIXED_FRONT.get("display") or float(MIXED_FRONT.get("vram_gb") or 0) < 15.5 or
             int(MIXED_LAYERS) > FRONT_LAYERS_TESTED - 1 or "qwen3.8-flash-next" not in name or "iq3_xxs" not in name):
         return []
     return ["--expert-cache", str(int(MIXED_LAYERS) * FRONT_EXPERTS_PER_LAYER)]
@@ -5538,6 +5541,12 @@ def mixed_holds_all(name: str, n_amd: int) -> bool:
     """This run's cards hold every expert (the tested 16 + 2x 32 GB, this model): setup writes --mmap-experts, so there is no copy of
     the experts in RAM and a long context needs none of setup's RAM estimate (report 0175: 43 GB of 60 stayed free at 256K)."""
     return MIXED_CHOICE is True and MIXED_HOST_GB >= 60 and bool(mixed_front_slots({"model_name": name}, n_amd))
+
+
+def mixed_kv_in_vram(name: str, n_amd: int) -> bool:
+    """This run's cards keep the whole context's KV in VRAM: where they hold every expert (report 0176: streaming it from RAM made 1+2's
+    prompts 26% slower), and beside one 32 GB AMD card, which gives about 1,200 expert slots for it (report 0177: prompts +31%)."""
+    return MIXED_CHOICE is True and bool(mixed_front_slots({"model_name": name}, n_amd)) and (n_amd == 1 or MIXED_HOST_GB >= 60)
 
 
 def mixed_draft_args(out: list, cfg: dict, n_amd: int, pipelined: bool) -> None:
@@ -5614,9 +5623,10 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         mixed_holds_all(cfg.get("model_name"), n_amd) if MIXED_CHOICE is True else "--mmap-experts" in out + [str(x) for x in (old or {}).get("args") or []])
     if whole and not any(x in out for x in ("--mmap-experts", "--resident-experts", "--resident-budget-gib", "--shared-expert-arena")):
         out.append("--mmap-experts")
-    if whole and not MIXED_KV_STREAM and "--kv-resident" in out and "--kv-resident" not in [str(x) for x in cfg.get(user_args.USER_KEY) or []]:
-        # the same cards have room for the whole context's K/V too: streaming it from RAM only made every prompt about 0.2 s slower
-        # (reports 0175, 0176)
+    in_vram = mixed_kv_in_vram(cfg.get("model_name"), n_amd) if MIXED_CHOICE is True else (      # a run that did not ask: as the old config
+        "--expert-cache" in front["args"] and old is not None and "--kv-resident" not in [str(x) for x in old.get("args") or []])
+    if in_vram and not MIXED_KV_STREAM and "--kv-resident" in out and "--kv-resident" not in [str(x) for x in cfg.get(user_args.USER_KEY) or []]:
+        # room for the whole context's K/V: streaming it from RAM made every prompt about 0.2 s slower (reports 0175 to 0177)
         i = out.index("--kv-resident")
         del out[i:i + 2]
         ok("MixedGPU: the cards hold the whole KV cache, so it is not streamed from RAM")      # (a run that did not ask: main() said "on")

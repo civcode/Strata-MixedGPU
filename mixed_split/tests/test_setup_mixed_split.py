@@ -79,10 +79,14 @@ class Pick(Base):
         self.assertTrue(setup.MIXED_CHOICE)
         self.assertEqual(a.gpus, "0,1")
         self.assertEqual(setup.MIXED_FRONT["index"], 0)
-        for display, cards, layers in ((False, {}, 14), (False, {"gpus": "0"}, 15), (True, {}, 13), (True, {"gpu": 1}, 14)):
-            with self.subTest(display=display, cards=cards):          # report 0174: 14 beside two AMD cards, 15 beside one
+        for display, cards, layers in ((False, {}, 14), (False, {"gpus": "0"}, 14), (True, {}, 13), (True, {"gpu": 1}, 13)):
+            with self.subTest(display=display, cards=cards):          # reports 0174, 0177: 14 beside two AMD cards or 32 GB
                 self.pick(display=display, **cards)
                 self.assertEqual(setup.MIXED_LAYERS, layers)
+        with mock.patch.object(setup, "mixed_split_available", return_value=True), \
+                mock.patch.object(setup, "gpu_drives_display", return_value=False):
+            setup.mixed_split_pick(args(gpus="0"), [NV], [{**AMD[0], "vram_gb": 16.0}])
+        self.assertEqual(setup.MIXED_LAYERS, 15)                       # one 16 GB AMD card
 
     def test_front_layers_flag_and_named_cards_win(self):
         a = self.pick(front_layers=12, gpus="1,0")
@@ -319,8 +323,9 @@ class Config(Base):
         name = "qwen3.8-flash-next-IQ3_XXS"
         self.pick(display=False)
         self.assertTrue(setup.mixed_holds_all(name, 2))
-        self.assertFalse(setup.mixed_holds_all(name, 1))
         self.assertFalse(setup.mixed_holds_all("qwen3.8-flash-next-Q4_K_XL", 2))
+        setup.MIXED_HOST_GB = 32.0                                     # one 32 GB card does not hold them all
+        self.assertFalse(setup.mixed_holds_all(name, 1))
         setup.MIXED_CHOICE = False                                     # vanilla's warning stays without MixedGPU
         self.assertFalse(setup.mixed_holds_all(name, 2))
 
@@ -331,8 +336,29 @@ class Config(Base):
         setup.mixed_split_config(cfg)
         self.assertNotIn("--mmap-experts", cfg["args"])
 
-    def test_the_tested_settings_of_1_plus_1(self):                   # report 0174's 11-16 and 11-32
+    def test_one_32_gb_amd_card_keeps_the_kv_in_vram(self):           # report 0177's 32b, with every expert of the 4070's layers
         self.pick(display=False, gpus="0")
+        cfg = generated(0)
+        setup.mixed_split_config(cfg)
+        front = setup.front_options(cfg["args"])
+        self.assertEqual((front["layers"], front["args"]), ("14", ["--vram-reserve-mib", "300", "--expert-cache", "7168"]))
+        self.assertNotIn("--kv-resident", cfg["args"])
+        self.assertNotIn("--mmap-experts", cfg["args"])                # it does not hold every expert: the shared arena
+        self.assertEqual(setup.flag_value(cfg["args"], "--pipeline-windows"), "0")
+        self.assertEqual(setup.flag_value(cfg["args"], "--prefill"), "auto:16384")
+        setup.MIXED_CHOICE = None                                      # a later run that did not ask keeps it
+        again = {**generated(0), "env": dict(cfg["env"])}
+        setup.mixed_split_config(again, cfg)
+        self.assertEqual(sorted(again["args"]), sorted(cfg["args"]))
+        setup.MIXED_CHOICE = True
+        self.pick(display=False, gpus="0", front_layers=15)            # 15 layers leave the 4070 no room for it
+        own = generated(0)
+        setup.mixed_split_config(own)
+        self.assertEqual(setup.flag_value(own["args"], "--kv-resident"), "32768")
+
+    def test_the_tested_settings_of_1_plus_1(self):                   # report 0174's 11-16
+        self.pick(display=False, gpus="0")
+        setup.MIXED_HOST_GB, setup.MIXED_LAYERS = 16.0, 15
         cfg = generated(0)
         setup.mixed_split_config(cfg)
         self.assertEqual(draft(cfg), ["4", None, None])                # the engine makes it three MTP drafts, lookups of six tokens
