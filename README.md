@@ -61,7 +61,7 @@ Against the RTX 4070 Ti SUPER alone, over three recorded agent sessions (medians
 | with one R9700, 32 GB | +11% | 3 times as fast |
 | with two R9700s | +29% | 3.8 times as fast |
 
-Details: [docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md#performance).
+The 16 GB case is a simulation and will be measured again. Details: [docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md#performance).
 
 The machine, its configuration and every result: **[docs/TEST_SETUP.md](docs/TEST_SETUP.md)**.
 

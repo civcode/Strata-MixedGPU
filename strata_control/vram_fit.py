@@ -288,6 +288,8 @@ def fit_start(cfg: dict, args: list, vram_mib: float | None, backend: str | None
         return args, None, ""
     if cfg.get("layer_split") or "--layer-split" in args:
         return args, None, ""
+    if "--front-exe" in args:                             # MIXED_SPLIT: a layer split over two makes; `vram_mib` is the NVIDIA card's, the options are
+        return args, None, ""                             # the AMD card's (report 0177: a 16 GB reserve there cut the KV window to 4,096 cells)
 
     def flag(name):
         return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else None

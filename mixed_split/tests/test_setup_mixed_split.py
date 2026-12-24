@@ -306,6 +306,15 @@ class Config(Base):
         setup.mixed_split_config(again)
         self.assertEqual(sorted(again["args"]), sorted(cfg["args"]))
 
+    def test_the_server_does_not_size_the_amd_card_by_the_nvidia_cards_memory(self):      # report 0177
+        from strata_control import vram_fit
+        cfg = generated(0)
+        cfg["args"] += ["--vram-reserve-mib", "16550"]
+        short = vram_fit.fit_start(cfg, list(cfg["args"]), 16376, "cuda")[0]
+        self.assertEqual(setup.flag_value(short, "--kv-resident"), "4096")      # vanilla's check, one card
+        mixed = cfg["args"] + ["--front-exe", "/f/strata", "--front-layers", "15"]
+        self.assertEqual(vram_fit.fit_start(cfg, list(mixed), 16376, "cuda"), (mixed, None, ""))
+
     def test_no_ram_estimate_where_the_cards_hold_every_expert(self):
         name = "qwen3.8-flash-next-IQ3_XXS"
         self.pick(display=False)

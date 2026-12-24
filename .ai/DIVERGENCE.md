@@ -338,3 +338,7 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
   layers of a total for both, because the front stage keeps its own part of each parked conversation. Never less than vanilla's size; an explicit
   `--conversation-cache-mib` is not touched. Test: `test_cache_budget`.
 - `setup.py`: no RAM estimate for a long context where the cards hold every expert (`mixed_holds_all`, two marked hooks in `main()`).
+
+- `strata_control/vram_fit.py` (`fit_start`, marked `MIXED_SPLIT`, 2026-12-24, report 0177): no check of the free VRAM beside a front stage. It took the NVIDIA card's size and
+  the AMD card's options, and vanilla skips layer splits here too. `strata_control/setup_config.py`: one marked branch leaves KV streaming out where
+  the cards hold everything (report 0176).

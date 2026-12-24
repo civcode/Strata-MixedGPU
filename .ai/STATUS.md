@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **coding agent** (handoff 0177: the whole context's K/V in VRAM on 1+1, at 32 and 16 GB, six replays, no build; 2026-12-24).
+Turn holder: **Chat AI** (report 0177 is in; the server's VRAM check is fixed for MixedGPU; the Human User decides on the runs that confirm 1+1's new settings; 2026-12-24).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,13 @@ Turn holder: **coding agent** (handoff 0177: the whole context's K/V in VRAM on 
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0177 (1+1, agent-session slice, one run each):**
+  - **32 GB: 14 layers and the whole K/V in VRAM on both cards: prompts 1,408 / 1,072 tok/s (+31%; +25% against report 0174's run),** decode 122.6 / 123.7 (undecided), wall time -4.9%. The
+    R9700's streaming costs about 11% of the prompt speed, the 4070's another 18%. It costs the R9700 1,181 expert slots, and CPU load goes from 24 to 57% (the 4070 is 38 experts short: `--expert-cache 7168`
+    should fit, not tested).
+  - **The simulated 16 GB runs were not what their configs say:** the server's check (`fit_start`) took the 4070's 16 GB and the R9700's 16,550 MiB reserve and lowered the K/V window to 4,096
+    cells. The runs checked, 0150 to 0174, have it, report 0174's 16 GB figures included. All 1+1 comparisons among themselves stand; against the 4070 alone (32,768) and for a real 16 GB card
+    they must be repeated. Fixed: the check is left out beside a front stage. A real 8 GB NVIDIA card was affected too (calculated).
 - **Report 0176 (agent-session slice, three replays):** `--kv-resident 32768` was what slowed setup's 1+2: with 0 setup's config reads 1,518 tok/s (tested 1,515), with 32768 the tested one 1,128. It
   costs 0.2 to 0.35 s a prompt and 13 to 15% on a 171K prompt; decode undecided. 0 needs 650 to 880 MiB more on each R9700 and 700 on the 4070 and saves 3.4 GB of RAM. Merged (`ed88818cb`): setup leaves
   the option out where the cards hold every expert; its message follows now (not run by the agent yet). The automatic conversation cache came out at 11,520 MiB on 1+2, as the rule
