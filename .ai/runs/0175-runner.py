@@ -15,7 +15,7 @@ elif mode == 'replay':
     rec = Path(os.environ.get('RECORDINGS', '~/workspace/strata-local-archive/recordings')).expanduser() / 'session-20261222T125524Z.jsonl'
     if not rec.is_file():
         raise SystemExit(f'no recording {rec.name}')
-    os.environ['RECORDING'], os.environ['REPLAY_ARGS'] = str(rec), '--start 110 --limit 73'
+    os.environ['RECORDING'], os.environ['REPLAY_ARGS'] = str(rec), ('--start 110 --limit 73 ' + os.environ.get('REPLAY_EXTRA', '')).strip()
     runpy.run_path(str(here.with_name('0164-runner.py')), run_name='__main__')
 else:
     raise SystemExit('expected replay|clients NAME')

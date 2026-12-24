@@ -2,7 +2,8 @@
 """Replay a recorded agent session (record_proxy.py) against a freshly started Strata server, and summarise runs.
 
     replay_session.py run RECORDING OUT_DIR [--url http://127.0.0.1:8081] [--sampling greedy|recorded]
-        [--no-pauses | --pause-scale X] [--start M [--cold]] [--limit N] [--sample-s 30]
+        [--no-pauses | --pause-scale X] [--start M [--cold]] [--limit N] [--sample-s 30] [--as-live]
+    replay_session.py recorded RECORDING [--start M] [--limit N]
     replay_session.py summary OUT_DIR [OUT_DIR ...] [--ref NAME] [--tokens N] [--markdown FILE]
 
 `run` sends the recording's chat-completion requests in order, each with its recorded body, so every replay reads the
@@ -16,6 +17,12 @@ when it was recorded).  Changes to each request:
   - `stream: true` with usage, so time to first token and Strata's timings come back.
 Pauses: by default the replay waits between requests as long as the agent did (its tool runs; Strata's expert cache
 adapts then); `--no-pauses` drops them, `--pause-scale` scales them.
+`--as-live`: the model's own answer in a replay is not the recorded one, so the next request's history is not in the server's
+cache from that answer on, and it is read again as text: 2.2 to 2.8 times the new tokens of the live session (session-0156).
+With this option an untimed request first puts the recorded answer into the cache (the history up to it, one generated token,
+the state there pinned with Strata's "strata_prefix"), and the timed request reads only what was new when recording.  It is
+done where the recording says that the answer was in the cache then.  Its time counts nowhere; `recorded` prints the
+recording's own figures, which a replay on the recording's config should reproduce.
 Start the server fresh for each run (the replay begins with an empty cache, as the session did); stop it with Ctrl-C /
 SIGINT afterwards.  Output in OUT_DIR: requests.jsonl (one line per request: prompt and cached tokens, generated
 tokens, time to first token, prefill and decode tok/s, drafts, chunk counts per phase, whether prompt_tokens matched
@@ -109,6 +116,25 @@ def warm_request(allr, start, sampling):
     return prev, json.dumps(body, ensure_ascii=False).encode()
 
 
+def live_pair(prev: dict, r: dict, sampling: str) -> tuple | None:
+    """--as-live, for request `r` after `prev`: (the untimed body that puts prev's recorded answer into the cache, the timed body);
+    None where `r` does not go on from prev's messages and one answer, or where the live session did not have the answer cached."""
+    body = json.loads(prepare(r, sampling))
+    old, new = json.loads(prev['request']).get('messages') or [], body.get('messages') or []
+    k = len(old) + 1                                      # the history up to and with the recorded answer
+    if len(new) <= k or new[:k - 1] != old or new[k - 1].get('role') != 'assistant':
+        return None
+    cached = ((r.get('usage') or {}).get('prompt_tokens_details') or {}).get('cached_tokens')
+    before = (prev.get('usage') or {}).get('prompt_tokens')
+    if cached is not None and before and cached <= before:
+        return None                                       # it was read again live too (its thinking left out, say)
+    body['strata_prefix'] = {'messages': k}               # resumes at the pinned state: the engine then parks nothing in the timed request
+    after = {**{x: v for x, v in new[k].items() if x in ('role', 'tool_call_id', 'name')}, 'content': '.'}
+    prep = {**body, 'messages': new[:k] + [after], 'max_tokens': 1}
+    prep.pop('max_completion_tokens', None)
+    return tuple(json.dumps(b, ensure_ascii=False).encode() for b in (prep, body))
+
+
 def phases(chunks):
     """Tokens (chunks) and seconds per phase; a chunk's time is the gap since the previous chunk (the first one's
     gap is the time to first token, which is prefill, so it is left out)."""
@@ -146,27 +172,38 @@ def cmd_run(a):
         th.start()
     pth, pstop, pres = phase_tps.start_collector(a.url.rstrip('/') + '/metrics', str(out / 'phase_samples.jsonl'))
     t_run = time.time()
-    errors = 0
+    errors, prep_s = 0, 0.0
     with open(out / 'requests.jsonl', 'w') as h:
         for i, r in enumerate(recs):
+            raw, prep = prepare(r, a.sampling), None
+            prev = recs[i - 1] if i else allr[a.start - 1] if a.start > 0 and not a.cold else None
+            pair = live_pair(prev, r, a.sampling) if a.as_live and prev else None
+            if pair:                                      # before the pause: the server has it to settle, as after a live answer
+                t_prep = time.time()
+                prep = send(a.url, r['path'], pair[0], os.environ.get(a.api_key_env) if a.api_key_env else None)
+                prep_s += time.time() - t_prep
+                raw = pair[1]
             if i and not a.no_pauses:
                 gap = (r.get('t_start') or 0) - (recs[i - 1].get('t_end') or 0)
                 if gap > 0:
                     time.sleep(gap * a.pause_scale)
-            res = send(a.url, r['path'], prepare(r, a.sampling), os.environ.get(a.api_key_env) if a.api_key_env else None)
+            res = send(a.url, r['path'], raw, os.environ.get(a.api_key_env) if a.api_key_env else None)
             u, t = res['usage'] or {}, res['timings'] or {}
             ru = r.get('usage') or {}
             line = dict(n=i + 1, seq=r.get('seq'), prompt_tokens=u.get('prompt_tokens'),
                         prompt_tokens_recorded=ru.get('prompt_tokens'),
                         prompt_matches=u.get('prompt_tokens') == ru.get('prompt_tokens') if ru.get('prompt_tokens') else None,
                         cached_tokens=(u.get('prompt_tokens_details') or {}).get('cached_tokens'),
+                        cached_recorded=(ru.get('prompt_tokens_details') or {}).get('cached_tokens'),
+                        prompt_ms_recorded=(r.get('timings') or {}).get('prompt_ms'),
+                        answer_cached_first=bool(pair), prep_error=prep['error'] if prep else None,
                         completion_tokens=u.get('completion_tokens'), completion_recorded=ru.get('completion_tokens'),
                         ttft_s=res['chunks'][0][0] if res['chunks'] else None, wall_s=res['wall_s'],
                         prompt_tok_s=t.get('prompt_per_second'), prompt_ms=t.get('prompt_ms'), prompt_n=t.get('prompt_n'),
                         decode_tok_s=t.get('predicted_per_second'), predicted_ms=t.get('predicted_ms'),
                         predicted_n=t.get('predicted_n'), draft_n=t.get('draft_n'), draft_accepted=t.get('draft_n_accepted'),
                         phases=phases(res['chunks']), finish=res['finish'], error=res['error'])
-            errors += bool(res['error'])
+            errors += bool(res['error']) + bool(prep and prep['error'])
             h.write(json.dumps(line) + '\n')
             h.flush()
             print(f"#{i + 1:3d}/{len(recs)} prompt {line['prompt_tokens']} (rec {line['prompt_tokens_recorded']}) "
@@ -183,7 +220,7 @@ def cmd_run(a):
         phase_tps.write_plot([out / 'phase_samples.jsonl'], out / 'phase_tps.html', 30)
         print(f"plot: {out / 'phase_tps.html'}")
     s.update(recording=os.path.expanduser(a.recording), sampling=a.sampling, pauses=not a.no_pauses,
-             pause_scale=a.pause_scale, wall_s=round(time.time() - t_run, 1), errors=errors)
+             pause_scale=a.pause_scale, wall_s=round(time.time() - t_run - prep_s, 1), errors=errors, as_live=a.as_live, untimed_s=round(prep_s, 1))
     json.dump(s, open(out / 'summary.json', 'w'), indent=1)
     print(json.dumps({k: s[k] for k in ('requests', 'generated_tokens', 'decode_seconds', 'engine_decode_tps',
                                          'draft_acceptance_pct', 'errors')}, indent=1))
@@ -294,11 +331,30 @@ def cmd_summary(a):
     table = session_table([(n, session_time(Path(d), s, a.tokens)) for d, (n, s) in zip(a.dirs, runs)], a.ref)
     if table:
         text += '\n'.join(table) + ('\n\nSession time: reading as measured, writing the same number of tokens at the run\'s decode rate, and the rest of '
-                                    'the wall time.  A replay reads more than the live session did: the recorded replies differ from the ones just written and are '
-                                    'read again (2.2 to 2.8 times the new tokens on session-0156), so these speedups are too large for a live session.\n')
+                                    'the wall time.  Without --as-live a replay reads 2.2 to 2.8 times the new tokens of the live session '
+                                    '(session-0156), so its speedups are too large for one.\n')
     if a.markdown:
         open(a.markdown, 'w').write(text)
     print(text)
+    return 0
+
+
+def recorded(recs: list) -> dict:
+    """The live session's own figures for these requests, as Strata reported them while recording."""
+    u = [r.get('usage') or {} for r in recs]
+    t = [r.get('timings') or {} for r in recs]
+    new = [x['prompt_tokens'] - ((x.get('prompt_tokens_details') or {}).get('cached_tokens') or 0) for x in u if x.get('prompt_tokens')]
+    ms = lambda k: sum(x.get(k) or 0 for x in t) / 1000
+    total = (recs[-1].get('t_end') or 0) - (recs[0].get('t_start') or 0)
+    return dict(requests=len(recs), with_usage=len(new), new_tokens=sum(new), written=sum(x.get('completion_tokens') or 0 for x in u),
+                reading=ms('prompt_ms'), writing=ms('predicted_ms'), rest=total - ms('prompt_ms') - ms('predicted_ms'), total=total)
+
+
+def cmd_recorded(a):
+    recs = load(a.recording)[a.start:]
+    s = recorded(recs[:a.limit] if a.limit else recs)
+    print('| requests | with usage | new prompt tokens | written tokens | reading s | writing s | rest (pauses) s | total s |\n|' + '---|' * 8)
+    print(f"| {s['requests']} | {s['with_usage']} | {s['new_tokens']} | {s['written']} | " + ' | '.join(f'{s[k]:.0f}' for k in ('reading', 'writing', 'rest', 'total')) + ' |')
     return 0
 
 
@@ -338,6 +394,12 @@ def main():
     r.add_argument('--sample-s', type=float, default=30)
     r.add_argument('--rss-match', default=r'strata|server\.py|front')
     r.add_argument('--api-key-env', default=None)
+    r.add_argument('--as-live', action='store_true', help='put each recorded answer into the cache first, untimed, so a request reads '
+                   'what was new when recording')
+    w = sub.add_parser('recorded', help="the recording's own reading, writing and total time")
+    w.add_argument('recording')
+    w.add_argument('--start', type=int, default=0)
+    w.add_argument('--limit', type=int, default=0)
     c = sub.add_parser('slice', help='the --limit for a replay of about N minutes')
     c.add_argument('recording')
     c.add_argument('--minutes', type=float, default=10)
@@ -348,7 +410,7 @@ def main():
     s.add_argument('--ref', help='the setup the speedups are against, e.g. nv: the run of that name, or SLICE-nv')
     s.add_argument('--tokens', type=int, default=0, help='written tokens for the session time (default: as recorded)')
     a = ap.parse_args()
-    return cmd_run(a) if a.cmd == 'run' else cmd_slice(a) if a.cmd == 'slice' else cmd_summary(a)
+    return cmd_run(a) if a.cmd == 'run' else cmd_recorded(a) if a.cmd == 'recorded' else cmd_slice(a) if a.cmd == 'slice' else cmd_summary(a)
 
 
 if __name__ == '__main__':

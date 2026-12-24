@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Human User** (2026-12-24: "we achieved our performacen goals"). No handoff is open. Before a new preview version: the final figures over the nine slices with setup's own configs (1+1's settings of today have one slice each; one whole R9700 has not run on this engine), then the merge into `main` and a tag, on the Human User's word.
+Turn holder: **coding agent** (handoff 0180: does the corrected replay, `replay_session.py run --as-live`, reproduce the live session; two replays, no build; 2026-12-24). After it: the three whole recordings replayed with every setup, if it does.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the

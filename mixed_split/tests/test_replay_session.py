@@ -95,3 +95,76 @@ def test_summary_command_prints_both(tmp_path, capsys):
     assert replay_session.main() == 0
     text = capsys.readouterr().out
     assert 'average of all prompts' in text and 'speedup against nv' in text and '1.00x' in text
+
+
+SYS, ASK = {"role": "system", "content": "s"}, {"role": "user", "content": "do it"}
+CALL = {"role": "assistant", "content": "", "reasoning_content": "hm", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "f", "arguments": "{}"}}]}
+RESULT = {"role": "tool", "tool_call_id": "c1", "content": "a long result"}
+
+
+def record(messages, prompt, cached, written, t0, t1, seq=1):
+    return {"method": "POST", "path": "/v1/chat/completions", "seq": seq, "t_start": t0, "t_end": t1,
+            "request": json.dumps({"messages": messages, "max_completion_tokens": 900, "temperature": 1}),
+            "usage": {"prompt_tokens": prompt, "completion_tokens": written, "prompt_tokens_details": {"cached_tokens": cached}},
+            "timings": {"prompt_ms": 500, "predicted_ms": 1000}}
+
+
+FIRST = record([SYS, ASK], 100, 0, 40, 10.0, 12.0)
+SECOND = record([SYS, ASK, CALL, RESULT], 160, 139, 30, 12.3, 14.3, seq=2)
+
+
+def test_as_live_puts_the_recorded_answer_into_the_cache_first():
+    prep, timed = map(json.loads, replay_session.live_pair(FIRST, SECOND, "greedy"))
+    assert prep["messages"] == [SYS, ASK, CALL, {"role": "tool", "tool_call_id": "c1", "content": "."}]
+    assert prep["max_tokens"] == 1 and "max_completion_tokens" not in prep
+    assert timed["messages"] == [SYS, ASK, CALL, RESULT] and timed["max_tokens"] == 30
+    assert prep["strata_prefix"] == timed["strata_prefix"] == {"messages": 3}      # the same pinned state
+    assert prep["temperature"] == timed["temperature"] == 0
+
+
+def test_as_live_only_where_the_live_session_had_the_answer_cached():
+    pair = replay_session.live_pair
+    again = record([SYS, ASK, CALL, RESULT], 160, 96, 30, 12, 14)                  # live it was read again
+    assert pair(FIRST, again, "greedy") is None
+    pruned = record([SYS, {"role": "user", "content": "other"}, CALL, RESULT], 160, 139, 30, 12, 14)
+    assert pair(FIRST, pruned, "greedy") is None                                   # another history: a compaction, say
+    assert pair(FIRST, record([SYS, ASK, CALL], 160, 139, 30, 12, 14), "greedy") is None      # nothing after the answer
+    unknown = record([SYS, ASK, CALL, RESULT], 160, 139, 30, 12, 14)
+    unknown["usage"] = None
+    assert pair(FIRST, unknown, "greedy") is not None
+
+
+def test_recorded_figures_are_the_live_sessions():
+    s = replay_session.recorded([FIRST, SECOND])
+    assert (s["requests"], s["new_tokens"], s["written"]) == (2, 121, 70)
+    assert (round(s["reading"], 3), round(s["writing"], 3), round(s["total"], 3), round(s["rest"], 3)) == (1.0, 2.0, 4.3, 1.3)
+
+
+def test_as_live_run_leaves_the_untimed_requests_out(tmp_path, monkeypatch):
+    rec = tmp_path / "rec.jsonl"
+    rec.write_text("".join(json.dumps(r) + "\n" for r in (FIRST, SECOND)))
+    sent = []
+
+    def send(url, path, raw, key=None):
+        b = json.loads(raw)
+        sent.append(b)
+        if b["max_tokens"] == 1:
+            replay_session.time.sleep(0.4)
+        return dict(usage={"prompt_tokens": 160, "completion_tokens": 5, "prompt_tokens_details": {"cached_tokens": 139}},
+                    timings={"prompt_ms": 10, "prompt_n": 21, "prompt_per_second": 2100, "predicted_ms": 50, "predicted_n": 5,
+                             "predicted_per_second": 100}, finish="stop", error=None, chunks=[(0.01, "content")], wall_s=0.06)
+
+    class Quiet:
+        def join(self, timeout=None): pass
+        def set(self): pass
+    monkeypatch.setattr(replay_session, "send", send)
+    monkeypatch.setattr(replay_session.phase_tps, "start_collector", lambda *a: (Quiet(), Quiet(), {}))
+    out = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", ["replay_session.py", "run", str(rec), str(out), "--as-live", "--sample-s", "0"])
+    assert replay_session.main() == 0
+    assert [b["max_tokens"] for b in sent] == [40, 1, 30]                          # the first request has no answer before it
+    s = json.loads((out / "summary.json").read_text())
+    assert s["as_live"] and s["untimed_s"] >= 0.4 and 0.2 <= s["wall_s"] < 0.45   # the pause of 0.3 s stays
+    rows = [json.loads(l) for l in (out / "requests.jsonl").read_text().splitlines()]
+    assert [r["answer_cached_first"] for r in rows] == [False, True]
+    assert rows[1]["cached_recorded"] == 139 and rows[1]["prompt_ms_recorded"] == 500
