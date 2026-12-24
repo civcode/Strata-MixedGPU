@@ -55,7 +55,7 @@ tool calls. Speed depends strongly on the task.
 
 Against the RTX 4070 Ti SUPER alone, over three recorded agent sessions (medians, one run each):
 
-| | Decode | Reading prompts |
+| | Decode | Reading prompts, average over a session |
 |---|---|---|
 | with one R9700 limited to 16 GB | on par (+1%) | 2.3 times as fast |
 | with one R9700, 32 GB | +11% | 3 times as fast |

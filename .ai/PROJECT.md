@@ -139,6 +139,8 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   config (the one whose ranking best matches all nine in the replay test). Confirmation (final candidates, published
   figures): all nine slices; solid when the three recordings rank it the same way.
   **Two slices, two jobs** (the Human User, 2026-12-23):
+  - **Naming the prompt figure of a replay (the Human User, 2026-12-24):** "Prompts, average of all, tok/s", never just "Prompt, tok/s": it is every newly read token over
+    all reading time, so many short prompts with a fixed cost each. Give the reading time in seconds beside it; single long prompts (quick bench) keep their length as label.
   - **The development slice, `session-0156a` late** (`--start 66 --limit 42`): for comparing configs. Report 0157
     chose it because its differences between configs lie closest to the medians over the nine slices. Its absolute
     rates are low (49% thinking, a long context): about 5% below the typical slice in decode.

@@ -224,8 +224,8 @@ def cmd_summary(a):
                      'overall': m['overall']['tps'], 'src': '/metrics'} if m else
                     {k: s['phases'][k]['tok_s'] for k in ('reasoning', 'content', 'tool_calls')} | {'overall': None, 'src': 'chunks'})
     lines = ['| run | requests | generated | decode s | engine decode tok/s | draft acceptance % | ttft median s | '
-             'overall tok/s | thinking tok/s | answering tok/s | tool calls tok/s | phases from | prompt read | prompt tok/s | '
-             'prompt tok/s median | prompt mismatches |', '|' + '---|' * 16]
+             'overall tok/s | thinking tok/s | answering tok/s | tool calls tok/s | phases from | prompt read | prompt tok/s, average of all prompts | '
+             'prompt tok/s, median prompt | prompt mismatches |', '|' + '---|' * 16]
     for n, s in runs:
         p = s['_ph']
         lines.append(f"| {n} | {s['requests']} | {s['generated_tokens']} | {s['decode_seconds']} | {s['engine_decode_tps']} | "
