@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (`chat/setup-1plus1-reader` is merged on the Human User's word; next: the final nine-slice figures and a preview version, when the Human User wants them; 2026-12-24).
+Turn holder: **Human User** (2026-12-24: "we achieved our performacen goals"). No handoff is open. Before a new preview version: the final figures over the nine slices with setup's own configs (1+1's settings of today have one slice each; one whole R9700 has not run on this engine), then the merge into `main` and a tag, on the Human User's word.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
