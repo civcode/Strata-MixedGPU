@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **coding agent** (handoff 0178: 1+1 at 32 GB with a lower CPU load and as setup will write it, 1+1 at 16 GB with a real card's K/V window; four replays, no build; setup's change waits on `chat/setup-1plus1-kv`; 2026-12-24).
+Turn holder: **Chat AI** (report 0178 is in, setup's 1+1 change for 32 GB is merged; the Human User decides on 16 GB and on the final nine-slice run; 2026-12-24).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,12 @@ Turn holder: **coding agent** (handoff 0178: 1+1 at 32 GB with a lower CPU load 
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0178 (1+1, agent-session slice, one run each):**
+  - **32 GB, setup's own config: prompts 1,413, decode 126.3 tok/s, CPU 41%; merged (`adadef797`).** Against the settings before (`32a`): prompts +32%, decode +2% (undecided). The fixed cache on the 4070 took CPU load
+    from 57 to 37%; the rest above 24% is most likely the R9700's missing experts (about 3,000; 4,000 with the picture reader and the 700 MiB reserve).
+  - **16 GB (simulated) with a real card's K/V window: decode 118.1, prompts 838,** 6% and 2.2 times the 4070 alone (another session). The 4,096-cell window of the earlier runs had changed little (decode +3.5%, prompts
+    -2.5% now). **The whole K/V in VRAM with 14 layers: prompts +15% (967), decode equal (118.9), 2 GB more RAM free.** Not in setup yet: no run with the picture reader and setup's reserve (about 4,240 of 17,408 slots
+    left on the R9700).
 - **Report 0177 (1+1, agent-session slice, one run each):**
   - **32 GB: 14 layers and the whole K/V in VRAM on both cards: prompts 1,408 / 1,072 tok/s (+31%; +25% against report 0174's run),** decode 122.6 / 123.7 (undecided), wall time -4.9%. The
     R9700's streaming costs about 11% of the prompt speed, the 4070's another 18%. It costs the R9700 1,181 expert slots, and CPU load goes from 24 to 57% (the 4070 is 38 experts short: `--expert-cache 7168`
