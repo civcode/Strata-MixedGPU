@@ -296,6 +296,15 @@ class Config(Base):
         setup.mixed_split_config(again)
         self.assertEqual(sorted(again["args"]), sorted(cfg["args"]))
 
+    def test_no_ram_estimate_where_the_cards_hold_every_expert(self):
+        name = "qwen3.8-flash-next-IQ3_XXS"
+        self.pick(display=False)
+        self.assertTrue(setup.mixed_holds_all(name, 2))
+        self.assertFalse(setup.mixed_holds_all(name, 1))
+        self.assertFalse(setup.mixed_holds_all("qwen3.8-flash-next-Q4_K_XL", 2))
+        setup.MIXED_CHOICE = False                                     # vanilla's warning stays without MixedGPU
+        self.assertFalse(setup.mixed_holds_all(name, 2))
+
     def test_two_smaller_amd_cards_share_the_experts_in_ram(self):
         self.pick(display=False)
         setup.MIXED_HOST_GB = 32.0                                     # 2x 16 GB: they do not hold them all

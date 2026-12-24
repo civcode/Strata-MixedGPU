@@ -335,6 +335,10 @@ options when it runs again.
   than it wants, use fewer layers or a smaller reserve. With one R9700 at 16 GB, 16 and 17 layers no longer fitted: the CPU had to compute
   the missing experts, its load rose from 41 to 71% and every decode window took 9 to 14% longer
   ([report 0174](../.ai/reports/report-0174.md)). With two R9700s, 13 layers read long prompts 3 to 5% faster than 14 and decode the same.
+- **Several agents in turns:** the server keeps the conversations it switches away from in RAM (`--conversation-cache-mib`). Unless you set it, that is
+  40% of the free RAM up to 16 GB (vanilla: 8 GB). Three agents with 150 to 180K tokens each need about 11 GB on two AMD cards; with less, a
+  switch reads the whole conversation again ([report 0175](../.ai/reports/report-0175.md)). The NVIDIA card's part of a conversation comes on top of a value
+  you set yourself.
 - **The front stage's expert cache with two AMD cards:** `auto` stops short of what fits beside the drafter, so setup writes
   `--front-arg --expert-cache --front-arg 7168` (14 layers of 512 experts) for this model in IQ3_XXS on a 16 GB card without a display. If you
   change `--front-layers`, change it too (512 per layer), or remove it.

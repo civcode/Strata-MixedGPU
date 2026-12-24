@@ -7,7 +7,7 @@ import os, runpy, sys
 from pathlib import Path
 here = Path(__file__).resolve()
 mode, name = sys.argv[1:3]
-os.environ['HANDOFF'] = 'handoff-0175'
+os.environ.setdefault('HANDOFF', 'handoff-0175')      # report 0176 sets its own
 if mode == 'clients':
     sys.argv = [sys.argv[0], name]
     runpy.run_path(str(here.with_name('0172-runner.py')), run_name='__main__')

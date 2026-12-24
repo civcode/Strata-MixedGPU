@@ -4,6 +4,7 @@
 // Usage: mixed_split_tests <absolute path of mixed_split_mock_worker>
 
 #include "stub_backend.hpp"
+#include "strata/mixed_split/cache_budget.hpp"
 #include "strata/mixed_split/row_check.hpp"
 #include "strata/mixed_split/front_placement.hpp"
 #include "strata/mixed_split/front_runner.hpp"
@@ -957,6 +958,20 @@ void test_prefill_ahead() {
 }
 
 /// STRATA_MIXED_ROWS_CHECK's checksum: every byte counts, at every length, and rows written over while they are read are seen.
+void test_cache_budget() {   // the conversation cache's automatic size (reports 0172, 0175)
+    using strata::mixed_split::auto_cache_mib;
+    const auto GiB = [](uint64_t n) { return std::optional<uint64_t>(n << 30); };
+    CHECK(auto_cache_mib(0, GiB(4), 2560, 0, 48) == 0);             // off stays off
+    CHECK(auto_cache_mib(0, {}, 2560, 14, 48) == 0);
+    CHECK(auto_cache_mib(2048, GiB(8), 2560, 15, 48) == 2048);      // little RAM: vanilla's size, with a front stage or without
+    CHECK(auto_cache_mib(2048, GiB(8), 2560, 0, 48) == 2048);
+    CHECK(auto_cache_mib(8192, GiB(30), 2560, 0, 48) == 11264);     // AMD cards alone: 40% of 27.5 GiB
+    CHECK(auto_cache_mib(8192, GiB(45), 2560, 0, 48) == 16384);     // the maximum
+    CHECK(auto_cache_mib(8192, GiB(45), 2560, 14, 48) == 11520);    // the host's 34 of 48 layers' share of it
+    CHECK(auto_cache_mib(8192, GiB(25), 2560, 14, 48) == 8192);     // never under vanilla's
+    CHECK(auto_cache_mib(8192, GiB(1000), 0, 0, 48) == 16384);
+}
+
 void test_row_check() {
     std::vector<unsigned char> a(1000);
     for (size_t i = 0; i < a.size(); ++i) a[i] = (unsigned char) (i * 7);
@@ -1162,6 +1177,7 @@ int main(int argc, char** argv) {
     test_prefill_ahead();
     test_checkpoint_ahead();
     test_row_check();
+    test_cache_budget();
     test_window_runner();
     test_session_ops();
 

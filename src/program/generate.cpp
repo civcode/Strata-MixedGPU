@@ -222,6 +222,7 @@ bool draft_vocab_whole_head();       // STRATA_METAL_DRAFT_VOCAB=full
 #include "strata/mixed_split/front_link.hpp"
 #include "strata/mixed_split/front_placement.hpp"
 #include "strata/mixed_split/front_runner.hpp"
+#include "strata/mixed_split/cache_budget.hpp"
 #include "strata/mixed_split/front_session.hpp"
 #include "strata/mixed_split/row_check.hpp"
 #include "strata/mixed_split/worker_process.hpp"
@@ -14480,7 +14481,15 @@ int main(int argc, char** argv) {
                                      before ? (double) *before / (1ull << 30) : 0.0, cache_room ? (double) *cache_room / (1ull << 30) : 0.0);
                     }
                 }
+#if defined(STRATA_MIXED_SPLIT)
+                // MIXED SPLIT (report 0175): up to 16 GiB, not 8 (three agents' conversations of 170K tokens did not fit), and the front
+                // stage's part of each parked conversation, which its process keeps, counts in what goes beyond 8
+                o.conversation_cache_mib = strata::mixed_split::auto_cache_mib(
+                    strata::core::auto_conversation_cache_mib(cache_room, o.conversation_cache_min_free_mib), cache_room,
+                    o.conversation_cache_min_free_mib, mixed_host.on() ? o.front_layers : 0, g.n_layers);
+#else
                 o.conversation_cache_mib = strata::core::auto_conversation_cache_mib(cache_room, o.conversation_cache_min_free_mib);
+#endif
                 if (o.conversation_cache_mib > 0)
                     std::fprintf(stderr, "strata serve: conversation cache sized from the free RAM: %lld MiB for up to %d parked "
                                          "conversations, so an agent's next turn reuses its prompt (--conversation-cache-mib N sets it, 0 turns it off)\n",

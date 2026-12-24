@@ -5532,6 +5532,12 @@ def mixed_front_slots(cfg: dict, n_amd: int) -> list:
     return ["--expert-cache", str(int(MIXED_LAYERS) * FRONT_EXPERTS_PER_LAYER)]
 
 
+def mixed_holds_all(name: str, n_amd: int) -> bool:
+    """This run's cards hold every expert (the tested 16 + 2x 32 GB, this model): setup writes --mmap-experts, so there is no copy of
+    the experts in RAM and a long context needs none of setup's RAM estimate (report 0175: 43 GB of 60 stayed free at 256K)."""
+    return MIXED_CHOICE is True and MIXED_HOST_GB >= 60 and bool(mixed_front_slots({"model_name": name}, n_amd))
+
+
 def mixed_draft_args(out: list, cfg: dict, n_amd: int, pipelined: bool) -> None:
     """The draft options tested with the drafter on the NVIDIA card (reports 0163, 0170, 0174), over setup's own --spec 4.  With one AMD
     card setup's own are the tested ones.  A person who set --spec by hand chose the draft windows: nothing changes then.
@@ -5603,7 +5609,7 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     # stay free for parked conversations (three agents at once: report 0172), and every 1+2 figure since report 0133 was measured so.
     # Only in the tested case (the front stage's fixed cache, 14 layers or fewer, says so) with 60 GB or more on the AMD cards
     whole = "--expert-cache" in front["args"] and (
-        MIXED_HOST_GB >= 60 if MIXED_CHOICE is True else "--mmap-experts" in out + [str(x) for x in (old or {}).get("args") or []])
+        mixed_holds_all(cfg.get("model_name"), n_amd) if MIXED_CHOICE is True else "--mmap-experts" in out + [str(x) for x in (old or {}).get("args") or []])
     if whole and not any(x in out for x in ("--mmap-experts", "--resident-experts", "--resident-budget-gib", "--shared-expert-arena")):
         out.append("--mmap-experts")
     if not whole and "--mmap-experts" in out and not any(x in out for x in ("--resident-experts", "--resident-budget-gib")):
@@ -10452,7 +10458,7 @@ def main() -> int:
         say("  Context length = how much text the model can see at once (your chat, files, tool output).")
         say("  Longer needs more VRAM for it, so fewer experts fit on the GPU:")
         for i, c in enumerate(CONTEXTS, 1):
-            need_c = ctx_ram_need(model, c, low_ram)
+            need_c = None if mixed_holds_all(f"{fam['name']}-{model}", len(chosen)) else ctx_ram_need(model, c, low_ram)      # MIXED_SPLIT
             note = ("   (recommended for your GPU)" if c == rec_ctx else "") + \
                    ("   (experimental: setup adds rope scaling)" if c > 262144 else "") + \
                    (f"   (needs ~{need_c:.0f} GB RAM, this PC has {ram:.0f}: may run out of memory)"
@@ -10463,6 +10469,8 @@ def main() -> int:
     # #406 #364: a context past the RAM rule (an explicit --context, a pick in the list, or the earlier install's) is
     # kept, with what it risks.  It used to become 128K: users ran 256K fine where setup's estimate said no.
     need_gb = ctx_ram_need(model, ctx, low_ram)
+    if mixed_holds_all(f"{fam['name']}-{model}", len(chosen)):      # MIXED_SPLIT: no experts in RAM, so the estimate does not apply
+        need_gb = None
     if need_gb is not None and ram < need_gb and ctx > 131072:
         warn(f"{ctx // 1024}K with {model} needs ~{need_gb:.0f} GB of RAM by setup's estimate "
              f"({MODELS[model]['arena_gb']:.0f} GB of experts + the context + room for the rest); this PC has "

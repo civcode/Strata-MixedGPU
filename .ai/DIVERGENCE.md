@@ -332,3 +332,9 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
   `--spec 5 --mtp-max-t 2 --mtp-window 16384` (serial: `--mtp-max-t 4`); with one `STRATA_MIXED_RES_PATCH` beside `STRATA_HIP_ADAPT_KERNEL_COPY`. Layers offered: 15
   on a 16 GB card, one fewer beside two AMD cards, one fewer with a display. The front stage's `--expert-cache` is fixed (512 per layer) only for the tested
   case, and there, with 60 GB or more on the AMD cards, `--mmap-experts` is written (no copy of the experts in RAM). A run that does not ask keeps an earlier config's drafter place; a person's own `--spec` or drafter place stays. Off again: all of it is taken out.
+
+- `src/program/generate.cpp` (inside `STRATA_MIXED_SPLIT`) and `mixed_split/include/strata/mixed_split/cache_budget.hpp`, 2026-12-24 (reports 0172, 0175): the automatic
+  size of the conversation cache goes up to 16 GiB (vanilla: 8), still 40% of the free RAM; beside a front stage, what goes beyond 8 GiB is the host's share by
+  layers of a total for both, because the front stage keeps its own part of each parked conversation. Never less than vanilla's size; an explicit
+  `--conversation-cache-mib` is not touched. Test: `test_cache_budget`.
+- `setup.py`: no RAM estimate for a long context where the cards hold every expert (`mixed_holds_all`, two marked hooks in `main()`).
