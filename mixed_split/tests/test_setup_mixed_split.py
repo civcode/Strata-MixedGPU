@@ -80,13 +80,14 @@ class Pick(Base):
         self.assertEqual(a.gpus, "0,1")
         self.assertEqual(setup.MIXED_FRONT["index"], 0)
         for display, cards, layers in ((False, {}, 14), (False, {"gpus": "0"}, 14), (True, {}, 13), (True, {"gpu": 1}, 13)):
-            with self.subTest(display=display, cards=cards):          # reports 0174, 0177: 14 beside two AMD cards or 32 GB
+            with self.subTest(display=display, cards=cards):          # reports 0174, 0177, 0178: 14 beside AMD cards of 16 GB or more
                 self.pick(display=display, **cards)
                 self.assertEqual(setup.MIXED_LAYERS, layers)
         with mock.patch.object(setup, "mixed_split_available", return_value=True), \
                 mock.patch.object(setup, "gpu_drives_display", return_value=False):
-            setup.mixed_split_pick(args(gpus="0"), [NV], [{**AMD[0], "vram_gb": 16.0}])
-        self.assertEqual(setup.MIXED_LAYERS, 15)                       # one 16 GB AMD card
+            for gb, layers in ((16.0, 14), (12.0, 15)):                # a smaller card keeps the KV streaming, and the 4070 a layer more
+                setup.mixed_split_pick(args(gpus="0"), [NV], [{**AMD[0], "vram_gb": gb}])
+                self.assertEqual(setup.MIXED_LAYERS, layers)
 
     def test_front_layers_flag_and_named_cards_win(self):
         a = self.pick(front_layers=12, gpus="1,0")
@@ -356,9 +357,31 @@ class Config(Base):
         setup.mixed_split_config(own)
         self.assertEqual(setup.flag_value(own["args"], "--kv-resident"), "32768")
 
-    def test_the_tested_settings_of_1_plus_1(self):                   # report 0174's 11-16
+    def test_the_picture_reader_of_1_plus_1_is_on_the_cpu_and_on_demand(self):
         self.pick(display=False, gpus="0")
-        setup.MIXED_HOST_GB, setup.MIXED_LAYERS = 16.0, 15
+        for asked, n, want in ((None, 1, "cpu"), ("yes", 1, "cpu"), ("gpu", 1, "gpu"), (None, 2, "gpu")):
+            self.assertEqual(setup.mixed_reader("gpu", asked, n), want)
+        self.assertEqual(setup.mixed_reader("none", None, 1), "none")
+        for gpu, own, want in ((False, {}, True), (True, {}, None), (False, {"elastic": False}, False)):
+            cfg = {**generated(0), "vision": {"exe": "r", "gpu": gpu, **own}}
+            setup.mixed_split_config(cfg)
+            self.assertIs(cfg["vision"].get("elastic"), want)
+        self.pick(display=False)
+        cfg = {**generated([0, 1]), "vision": {"exe": "r", "gpu": False}}
+        setup.mixed_split_config(cfg)
+        self.assertNotIn("elastic", cfg["vision"])                     # 1+2: as vanilla
+
+    def test_the_on_demand_cpu_reader_does_not_start_with_the_server(self):
+        from serve.server import Vision, apply_vision_defaults
+        cfg = {**generated(0), "vision": {"exe": "strata-vision", "mmproj": "m", "model": "t", "gpu": False, "elastic": True}}
+        self.assertEqual(apply_vision_defaults(dict(cfg))["args"], cfg["args"])      # no VRAM reserve for it
+        v = Vision(cfg["vision"])
+        self.assertTrue(v.elastic and v.stopped and not v.alive())
+        self.assertNotIn("--gpu", v.spawn[0])
+
+    def test_the_tested_settings_of_1_plus_1(self):                   # report 0174's 11-16: an AMD card under 16 GB still gets them
+        self.pick(display=False, gpus="0")
+        setup.MIXED_HOST_GB, setup.MIXED_LAYERS = 12.0, 15
         cfg = generated(0)
         setup.mixed_split_config(cfg)
         self.assertEqual(draft(cfg), ["4", None, None])                # the engine makes it three MTP drafts, lookups of six tokens

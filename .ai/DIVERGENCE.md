@@ -344,3 +344,5 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
   the cards hold everything (report 0176).
 - `setup.py` (2026-12-24, report 0177): beside one AMD card of 30 GB or more setup offers 14 layers, fixes the front stage's `--expert-cache` (512 per layer) and leaves
   `--kv-resident` out (`mixed_kv_in_vram`), as beside two cards that hold every expert. A 16 GB AMD card keeps 15 layers and the KV streaming.
+- `setup.py` (2026-12-24, report 0178 and the Human User): the settings above also beside one 16 GB AMD card (`MIXED_KV_HOST_GB` 15.5). Beside one AMD card the picture reader runs on the CPU
+  (`mixed_reader`, one marked hook in `main()`) and on demand (vanilla's `"elastic": true`).

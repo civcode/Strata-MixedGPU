@@ -5286,7 +5286,7 @@ MIXED_REFUSED = {"--split-skip-if-fits": 0, "--batch": 1, "--slots": 1, "--peer-
 MIXED_SOURCES = ("mixed_split/CMakeLists.txt", "mixed_split/include", "mixed_split/src")
 FRONT_DIR = ROOT / "engine-front"
 FRONT_LAYERS_TESTED = 15               # Qwen3.8-Flash-Next IQ3_XXS, an RTX 4070 Ti SUPER (16 GB) without a display and one R9700 (report 0174); 14 beside two
-MIXED_KV_HOST_GB = 30                  # one AMD card from here on keeps the whole context's KV in VRAM (tested: 32 GB, report 0177)
+MIXED_KV_HOST_GB = 15.5                # one AMD card from here on keeps the whole context's KV in VRAM (32 GB: report 0177, 16 GB: 0178)
 FRONT_EXPERTS_PER_LAYER = 512          # this model's: what the front stage's expert cache needs for each of its layers
 # the drafter on the NVIDIA card (the front stage's process), report 0174's settings: "env" entries setup writes
 MIXED_ENV_PIPELINED = {"STRATA_MIXED_FRONT_DRAFTER": "1",      # two or more AMD cards, --pipeline-windows 2
@@ -5407,8 +5407,8 @@ def mixed_split_pick(a, found, amd_ok) -> None:
         MIXED_LAYERS = a.front_layers
     else:
         say(f"  MixedGPU: the first layers of the model run on {gpu_name(MIXED_FRONT)}, the rest on the AMD cards.")
-        say(f"  Tested on a 16 GB card without a display, with Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS: 15 layers beside one 16 GB AMD card,")
-        say(f"  14 beside 32 GB or two cards. It should hold every expert of its layers, and the draft layer. Fewer layers leave more of its VRAM")
+        say(f"  Tested on a 16 GB card without a display, with Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS: 14 layers beside AMD cards of 16 GB")
+        say(f"  or more. It should hold every expert of its layers, and the draft layer. Fewer layers leave more of its VRAM")
         say(f"  for experts. You can change it later: --front-layers in the model's strata-<model>.json.")
         MIXED_LAYERS = int(ask("Layers on the NVIDIA card?", [str(i) for i in range(2, 41)], str(default), a.yes or a.check))
     ok(f"MixedGPU: layers 0-{MIXED_LAYERS - 1} on {MIXED_FRONT['name']} (CUDA), the rest on {mixed_cards(host)} (HIP); "
@@ -5545,8 +5545,16 @@ def mixed_holds_all(name: str, n_amd: int) -> bool:
 
 def mixed_kv_in_vram(name: str, n_amd: int) -> bool:
     """This run's cards keep the whole context's KV in VRAM: where they hold every expert (report 0176: streaming it from RAM made 1+2's
-    prompts 26% slower), and beside one 32 GB AMD card, which gives about 1,200 expert slots for it (report 0177: prompts +31%)."""
+    prompts 26% slower), and beside one AMD card of 16 GB or more, which gives about 1,100 expert slots for it (reports 0177, 0178:
+    prompts +31% at 32 GB, +15% at 16 GB, decode the same)."""
     return MIXED_CHOICE is True and bool(mixed_front_slots({"model_name": name}, n_amd)) and (n_amd == 1 or MIXED_HOST_GB >= 60)
+
+
+def mixed_reader(vision: str, asked, n_amd: int) -> str:
+    """The picture reader beside one AMD card: on the CPU also from 24 GB on (vanilla: on the card), because there it takes the room of
+    about 770 experts that the CPU then computes; mixed_split_config lets it start with the first picture, so it takes no RAM either.
+    Two or more cards have the room.  --vision gpu|cpu is kept."""
+    return "cpu" if MIXED_CHOICE is True and n_amd == 1 and vision == "gpu" and asked in (None, "yes") else vision
 
 
 def mixed_draft_args(out: list, cfg: dict, n_amd: int, pipelined: bool) -> None:
@@ -5674,6 +5682,10 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         # 16 GB), and so does sending only the changed residency entries (report 0169: +5 to 6%).  A value the person set stays
         for k, v in MIXED_ENV_ONE_AMD.items():
             env.setdefault(k, v)
+    if MIXED_CHOICE is True and n_amd == 1 and isinstance(cfg.get("vision"), dict) and cfg["vision"].get("gpu") is False:
+        # the CPU reader starts with the first picture and stops after 120 s without one (vanilla's key): about 1 GB of RAM the rest
+        # of the time, where 1+1 had 4 to 7 GB free (reports 0177, 0178).  A value the person set stays
+        cfg["vision"].setdefault("elastic", True)
     out += ["--front-exe", str(front["exe"]), "--front-layers", str(front["layers"])]
     for x in front["args"]:
         out += ["--front-arg", str(x)]
@@ -10532,6 +10544,7 @@ def main() -> int:
         # Unsloth's files on AMD: pictures on by default, the reader by the 24 GB rule (hip_vision; docs/QUANTS.md)
         vision = hip_vision(a.vision if a.vision is not None or not images_default(model, family, ram, gpu)
                             else "yes", float((gpu or {}).get("vram_gb") or 0.0))
+        vision = mixed_reader(vision, a.vision, len(chosen))      # MIXED_SPLIT
     elif a.vision:
         vision = flash_vision_encoder(a.vision, gpu) if a.vision != "no" else "none"
         vision = "none" if vision in ("no", "none") else vision
