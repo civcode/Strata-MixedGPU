@@ -5612,6 +5612,11 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         mixed_holds_all(cfg.get("model_name"), n_amd) if MIXED_CHOICE is True else "--mmap-experts" in out + [str(x) for x in (old or {}).get("args") or []])
     if whole and not any(x in out for x in ("--mmap-experts", "--resident-experts", "--resident-budget-gib", "--shared-expert-arena")):
         out.append("--mmap-experts")
+    if whole and "--kv-resident" in out and "--kv-resident" not in [str(x) for x in cfg.get(user_args.USER_KEY) or []]:
+        # the same cards have room for the whole context's K/V too: streaming it from RAM only made every prompt about 0.2 s slower
+        # (reports 0175, 0176)
+        i = out.index("--kv-resident")
+        del out[i:i + 2]
     if not whole and "--mmap-experts" in out and not any(x in out for x in ("--resident-experts", "--resident-budget-gib")):
         out.remove("--mmap-experts")
         ok("MixedGPU: --mmap-experts left out: the server shares one expert arena in RAM between both engines")

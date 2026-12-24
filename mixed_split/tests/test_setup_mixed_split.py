@@ -289,6 +289,10 @@ class Config(Base):
         self.assertEqual(setup.flag_value(cfg["args"], "--expert-cache"), "auto")   # the AMD cards'
         self.assertEqual(cfg["env"], PIPELINED_ENV)
         self.assertEqual(cfg["args"].count("--mmap-experts"), 1)       # the cards hold every expert: no 41 GB copy in RAM
+        self.assertNotIn("--kv-resident", cfg["args"])                 # and the whole context's K/V (report 0176)
+        own = {**generated([0, 1]), "user_args": ["--kv-resident", "32768"]}
+        setup.mixed_split_config(own)
+        self.assertEqual(setup.flag_value(own["args"], "--kv-resident"), "32768")      # the person's own stays
         setup.MIXED_CHOICE = None                                      # and a later run that did not ask keeps all of it
         again = {**generated([0, 1]), "env": dict(cfg["env"])}
         setup.mixed_split_config(again, cfg)
@@ -322,6 +326,7 @@ class Config(Base):
         self.assertEqual(setup.front_options(cfg["args"])["args"], ["--vram-reserve-mib", "300"])
         self.assertEqual(setup.front_options(cfg["args"])["layers"], "15")
         self.assertNotIn("--mmap-experts", cfg["args"])                # the shared arena (report 0118)
+        self.assertEqual(setup.flag_value(cfg["args"], "--kv-resident"), "32768")      # VRAM is short here
         self.assertEqual(cfg["env"], {"HSA_ENABLE_SDMA": "0", "STRATA_MIXED_FRONT_DRAFTER": "1",
                                       "STRATA_HIP_ADAPT_KERNEL_COPY": "1", "STRATA_MIXED_RES_PATCH": "1"})
 
