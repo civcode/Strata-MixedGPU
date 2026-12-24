@@ -49,7 +49,8 @@ Per card: fan % / W, averages.
 | | 120 | 31 | 35.0 | 34.2 | 37.6 | 33 / 115 | 34 / 99 | 30 / 112 |
 | | 150 | 7 | 34.5 | 34.1 | 35.3 | 32 / 98 | 34 / 82 | 30 / 108 |
 
-- **Power without fans is not heard:** at 24 to 26 s both R9700s drew 220 to 300 W with their fans still at 27 to 28%, and the level stayed near the idle room's until the 4070's fan went up.
+- **Power without fans is not heard:** at 24 to 26 s both R9700s drew 220 to 300 W with their fans still at 27 to 28%, and
+  the level was still 34 to 35 dB, although the 4070's fan was already at 51 to 57%. It rose to 47 to 51 dB when that fan reached 90 to 100%.
 - **The fans lag behind the load** by 10 to 40 s, and the sound with them. A short test says little about the noise of a long run.
 
 ## For the next runs
