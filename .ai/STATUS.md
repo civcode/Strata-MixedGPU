@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI** (report 0178 is in, setup's 1+1 change for 32 GB is merged; the Human User decides on 16 GB and on the final nine-slice run; 2026-12-24).
+Turn holder: **coding agent** (handoff 0179: 1+1 with the picture reader off the card and started on demand, a picture test and three replays, no build; setup's change waits on `chat/setup-1plus1-reader`, nothing is merged; 2026-12-24).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
