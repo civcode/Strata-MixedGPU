@@ -94,6 +94,44 @@ struct StubBackend : FrontBackend {
         if (!pf_err.empty()) { err = pf_err; pf_err.clear(); return false; }
         return true;
     }
+    /// the drafter: a prompt pass records its source, a draft returns token + 100 with probability 0.5, a chain writes
+    /// its outputs (token + 200) into the chain slot (slot 7 of an eight-slot region) as the engine's host functions do
+    bool mtp_prefill(int src, int64_t n, int64_t cell0, int64_t prompt_len, const int32_t* next_tokens, std::string&) override {
+        calls.push_back("mtp_prefill " + std::to_string(src) + " " + std::to_string(n) + " " + std::to_string(cell0) + " " +
+                        std::to_string(prompt_len) + " " + std::to_string(next_tokens[n - 1]));
+        return true;
+    }
+    bool mtp_draft(const DraftCall& c, DraftOut& out, std::string&) override {
+        calls.push_back("mtp_draft " + std::to_string(c.T) + " " + std::to_string(c.p) + " " + std::to_string(c.a) + " " +
+                        std::to_string(c.max_drafts));
+        out.n_drafts = c.T - 1;
+        for (int i = 0; i + 1 < c.T; ++i) {
+            out.drafts.push_back(c.tokens[(size_t) i] + 100);
+            out.probs.push_back(0.5f);
+        }
+        return true;
+    }
+    bool mtp_chain(const DraftCall& c, std::string&) override {
+        calls.push_back("mtp_chain " + std::to_string(c.T) + " " + std::to_string(c.n_out) + " " + std::to_string(c.force.size()) +
+                        " " + std::to_string(c.seq));
+        if (region.slots() < 8) return true;
+        auto* slot = static_cast<DraftChainSlot*>(region.slot(7));
+        chain_begin(slot, c.seq);
+        for (int j = 0; j < c.n_out; ++j)
+            chain_publish(slot, j, j < (int) c.force.size() ? c.force[(size_t) j] : c.tokens[0] + 200 + j, 0.25f, j + 1 == c.n_out);
+        return true;
+    }
+    bool mtp_chain_extend(uint32_t seq, int n_out, std::string&) override {   // outputs past the chain's: tokens 300 + j
+        calls.push_back("mtp_chain_extend " + std::to_string(seq) + " " + std::to_string(n_out));
+        if (region.slots() < 8) return true;
+        auto* slot = static_cast<DraftChainSlot*>(region.slot(7));
+        for (int j = (int) slot->ready; j < n_out; ++j) chain_publish(slot, j, 300 + j, 0.75f, j + 1 == n_out);
+        return true;
+    }
+    bool mtp_kv_restore(int64_t upto, std::string&) override {
+        calls.push_back("mtp_kv_restore " + std::to_string(upto));
+        return true;
+    }
 };
 
 /// The front stage's session bookkeeping as the engine's front backend uses it, with a string for the session state:

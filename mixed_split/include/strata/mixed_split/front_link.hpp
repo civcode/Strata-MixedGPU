@@ -9,14 +9,19 @@
 #include "strata/mixed_split/front_stage.hpp"
 #include "strata/mixed_split/shared_region.hpp"
 
+#include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <vector>
 
 namespace strata::mixed_split {
 
-constexpr uint32_t kLinkProtocol = 4;   // 2: Images; 3: PlRun / PlCommit / PlUndo, a hand-off per window parity;
-                                        // 4: PfStart / PfWait, two prompt row buffers
+constexpr uint32_t kLinkProtocol = 7;   // 2: Images; 3: PlRun / PlCommit / PlUndo, a hand-off per window parity;
+                                        // 4: PfStart / PfWait, two prompt row buffers; 5: the drafter on the front stage
+                                        // (MtpStatus, MtpPrefill, MtpDraft, MtpChain, MtpKvRestore; slots 6 and 7);
+                                        // 6: MtpChainExtend (the guess gate); 7: slot 8, the drafter's prompt rows
+                                        // of its own (MtpPrefill source 3: several host cards)
 constexpr uint32_t kLinkMagic = 0x314c4653;          // "SFL1"
 constexpr size_t kLinkMaxPayload = size_t(16) << 20; // tokens of one prompt chunk, with room to spare
 
@@ -49,11 +54,23 @@ uint64_t model_fingerprint(const std::string& pack_dir, const std::vector<std::s
 /// PlRun (`a` T, `b` pos0, `c` parity, the tokens), PlCommit (`a` n_keep, `c` parity), PlUndo (`c` parity): the
 /// pipelined windows (FrontStage::pl_run, pl_commit, pl_undo).  PfStart (`a` n, `b` pos0, `c` buffer, the tokens),
 /// PfWait (`c` buffer): a prompt chunk read ahead (FrontStage::prefill_start, prefill_wait).  Every other operation
-/// ends a chunk in flight that nobody waited for.
+/// but the drafter's ends a chunk in flight that nobody waited for.
+/// The drafter (FrontStage::mtp_*): MtpPrefill (`a` n, `b` cell0, `c` source; int64 prompt length + n tokens), MtpDraft
+/// (`a` T, `b` p, `c` a; int32 max drafts, float min_p, T tokens; the reply carries the drafts), MtpChain (`a` T, `b` p,
+/// `c` a; int32 n_force, n_out, n_early, seq, T tokens, n_force tokens), MtpKvRestore (`a` upto), MtpChainExtend (`a`
+/// n_out, `c` the chain's seq).  MtpStatus is the
+/// one frame the worker sends unasked: before the hello, whether it loaded the drafter (send_drafter_status).
 enum class Op : uint16_t {
     Hello = 1, Run = 2, Commit = 3, Prefill = 4, Session = 5, Shutdown = 6, Images = 7, PlRun = 8, PlCommit = 9, PlUndo = 10,
-    PfStart = 11, PfWait = 12, Reply = 100
+    PfStart = 11, PfWait = 12, MtpPrefill = 13, MtpDraft = 14, MtpChain = 15, MtpKvRestore = 16, MtpStatus = 17,
+    MtpChainExtend = 18, Reply = 100
 };
+constexpr bool drafter_op(Op op) { return (op >= Op::MtpPrefill && op <= Op::MtpKvRestore) || op == Op::MtpChainExtend; }
+
+/// The drafter's placement, settled before the hello (the host sizes its own VRAM by it): the worker started with a
+/// drafter to load says whether it did (`max_t`: its rows; `why`: what failed), and the host waits for that first.
+bool send_drafter_status(int fd, bool loaded, int max_t, const std::string& why, std::string& err);
+bool recv_drafter_status(int fd, int timeout_ms, bool& loaded, int& max_t, std::string& why, std::string& err);
 
 /// FrontImages on the wire (little-endian, both processes on one host).  `decode` checks the layout against the
 /// identity: positions inside the prompt, images in order and apart, n_embd floats per row.
@@ -99,7 +116,9 @@ int serve_front_greeted(int fd, FrontBackend& backend, const LinkIdentity& id, s
 /// The host's side: a FrontStage whose calls travel to the worker.
 class RemoteFrontStage final : public FrontStage {
 public:
-    /// `fd` is borrowed.  `timeout_ms` bounds every wait for a reply (< 0: no limit).
+    /// `fd` is borrowed.  `timeout_ms` bounds every wait for a reply (< 0: no limit).  Calls may come from several
+    /// threads (a layer split's last host stage sends the drafter's prompt rows from its own thread): each call's
+    /// request and reply are one exchange under a lock.
     RemoteFrontStage(int fd, int timeout_ms) : fd_(fd), timeout_ms_(timeout_ms) {}
 
     /// Identity and hand-off memory; must succeed before any other call.
@@ -115,21 +134,27 @@ public:
     bool pl_undo(int parity, std::string& err) override;
     bool prefill_start(const int32_t* tokens, int64_t n, int64_t pos0, int buf, std::string& err) override;
     bool prefill_wait(int buf, std::string& err) override;
+    bool mtp_prefill(int src, int64_t n, int64_t cell0, int64_t prompt_len, const int32_t* next_tokens, std::string& err) override;
+    bool mtp_draft(const DraftCall& c, DraftOut& out, std::string& err) override;
+    bool mtp_chain(const DraftCall& c, std::string& err) override;
+    bool mtp_chain_extend(uint32_t seq, int n_out, std::string& err) override;
+    bool mtp_kv_restore(int64_t upto, std::string& err) override;
 
     /// Ask the worker to end its serve loop.  After this (or any transport error) the link is closed for calls.
     bool shutdown(std::string& err);
 
     /// A transport or protocol error has closed the link; every later call fails with the same message.
-    bool broken() const { return broken_; }
+    bool broken() const { return broken_.load(); }
 
 private:
     int fd_;
     int timeout_ms_;
     uint64_t seq_ = 0;
     bool greeted_ = false;
-    bool broken_ = false;
-    std::string broken_why_;
-    bool call(Frame& req, int pass_fd, std::string& err);
+    std::atomic<bool> broken_{false};
+    std::string broken_why_;   // (written under mu_, or at the hello before any other call)
+    std::mutex mu_;            // one request and its reply at a time
+    bool call(Frame& req, int pass_fd, std::string& err, std::vector<uint8_t>* reply = nullptr);
 };
 
 } // namespace strata::mixed_split

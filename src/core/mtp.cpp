@@ -289,6 +289,9 @@ bool MtpDrafter::make_q4_head(std::string& err) {
 
 bool MtpDrafter::load(const std::string& rt_dir, const ModelGeometry& g, SessionState& ss, int max_t, std::string& err,
                       int64_t window, const MtpDrafter* shared) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (remote_ != nullptr) return true;   // MIXED SPLIT: the drafter is the front stage's (set_remote)
+#endif
 #if defined(STRATA_GPU_METAL)
     (void) window; (void) shared;
     g_ = &g;
@@ -650,6 +653,9 @@ bool MtpDrafter::experts_reclaim(std::string& err) {
 }
 
 uint64_t MtpDrafter::bind_bytes(uint64_t head_row_bytes, int64_t n_vocab) const {
+#if defined(STRATA_MIXED_SPLIT)
+    if (remote_ != nullptr) return 0;
+#endif
     uint64_t bytes = head_logits_ ? 0 : (uint64_t) max_t_ * (uint64_t) n_vocab * sizeof(float);
     if (dhead_ == nullptr && owns_draft_head_ && !full_head_env()) {
         if (FILE* f = std::fopen(vocab_file().c_str(), "rb")) {
@@ -786,6 +792,13 @@ void draft_head_hint(int64_t n_tokens, int64_t row_bytes) {
 
 bool MtpDrafter::bind(const WeightTable& wt, const NativeHead* head, const float* window_R, std::string& err,
                       const MtpDrafter* shared) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (remote_ != nullptr) {   // MIXED SPLIT: the host's rows only; the front stage's drafter is bound there
+        window_R_ = window_R;
+        return true;
+    }
+    if (keep_bind_) return true;   // MIXED SPLIT, the front stage: bound before its expert cache was sized
+#endif
 #if defined(STRATA_GPU_METAL)
     (void) wt; (void) head; (void) window_R; (void) err; (void) shared;
     return true;
@@ -1517,6 +1530,12 @@ bool MtpDrafter::capture_step(int j, bool coupled, std::string& err) {
 }
 
 void MtpDrafter::kv_restore(int64_t upto) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (remote_ != nullptr) {
+        remote_->kv_restore(upto);
+        return;
+    }
+#endif
     const OnDevice on_device(device_);
     if (st_.kv_mode != 2 || upto <= 0) return;
     // the ring's blocks below `upto`, from the host copy: a checkpoint resume may have left later cells in them
@@ -1527,6 +1546,9 @@ void MtpDrafter::kv_restore(int64_t upto) {
 }
 
 bool MtpDrafter::prepare_prefill(std::string& err) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (remote_ != nullptr) return true;
+#endif
     const OnDevice on_device(device_);
     const int64_t per_row = 1 + 4 + g_->n_head;
     if (pf_cap_ < (int64_t) max_t_ * per_row) {
@@ -1558,6 +1580,9 @@ static bool prefill_per_group_sync() {
 }
 
 bool MtpDrafter::reserve_prefill(int64_t n, std::string& err) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (remote_ != nullptr) return true;
+#endif
     const OnDevice on_device(device_);
     if (prefill_per_group_sync()) {
         for (int T = 1; T <= max_t_; ++T)
@@ -1586,6 +1611,15 @@ bool MtpDrafter::reserve_prefill(int64_t n, std::string& err) {
 
 bool MtpDrafter::prefill(const float* R_rows, const int32_t* next_tokens, int64_t n, int64_t cell0, std::string& err,
                          bool sync) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (remote_ != nullptr) {
+        (void) sync;   // the front stage has read the rows when the call returns
+        const Clock::time_point t0 = Clock::now();
+        const bool ok = remote_->prefill(R_rows, next_tokens, n, cell0, prompt_len_, err);
+        ms_prefill += ms_since(t0);
+        return ok;
+    }
+#endif
 #if defined(STRATA_GPU_METAL)
     (void) R_rows; (void) sync;   // the rows are the decode window's own (the Metal drafter reads them in place)
     return strata::metal_engine::mtp_prefill(next_tokens, n, cell0, err);
@@ -1724,6 +1758,23 @@ DraftTiming g_dt;
 
 bool MtpDrafter::draft(int T, const int32_t* tokens, int64_t p, int a, int32_t* drafts, std::string& err,
                        float* probs, float min_p, int* n_drafts, DraftResult* result) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (remote_ != nullptr) {   // the front stage runs draft_long over the same rows
+        if (result) *result = {};
+        if (T < 1 || T > strata::kernels::kVerifyLongT || a < 0 || a >= T) { err = "mtp: draft arguments out of range"; return false; }
+        if (chain_live_) { err = "mtp: a pipelined chain is still in flight"; return false; }
+        const float* rows = (src_R_ != nullptr && src_R_ != window_R_) ? src_R_ : window_R_;
+        if (rows == nullptr) { err = "mtp: no window rows bound"; return false; }
+        const Clock::time_point t0 = Clock::now();
+        int n = 0;
+        if (!remote_->draft(rows, T, tokens, p, a, max_drafts_, min_p, drafts, probs, &n, err)) return false;
+        if (n_drafts) *n_drafts = n;
+        if (result) *result = {n, std::min(max_t_ - 1, max_drafts_)};
+        ms_draft += ms_since(t0);
+        ++rounds;
+        return true;
+    }
+#endif
     if (result) { *result = {}; if (n_drafts) *n_drafts = 0; }
     if (!decode_ready(err)) return false;   // the steps read the 512 experts (record_rest)
 #if defined(STRATA_GPU_METAL)
@@ -1917,6 +1968,9 @@ bool MtpDrafter::draft(int T, const int32_t* tokens, int64_t p, int a, int32_t* 
 
 bool MtpDrafter::draft_long(int T, const int32_t* tokens, int64_t p, int a, int32_t* drafts, std::string& err,
                             float* probs, float min_p, int* n_drafts, DraftResult* result) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (remote_ != nullptr) return draft(T, tokens, p, a, drafts, err, probs, min_p, n_drafts, result);
+#endif
     if (T < 1 || T > strata::kernels::kVerifyLongT || a < 0 || a >= T) {
         err = "mtp: draft arguments out of range";
         return false;
@@ -1949,6 +2003,9 @@ bool MtpDrafter::stage_source_R(int T, std::string& err) {
 }
 
 bool MtpDrafter::prepare_chain(std::string& err) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (remote_ != nullptr) return true;
+#endif
     const OnDevice on_device(device_);
     if (!force_on_ || h_force_ == nullptr) { err = "mtp: chains need set_force_capture before load"; return false; }
     for (int T = 1; T <= max_t_; ++T)
@@ -1969,6 +2026,28 @@ bool MtpDrafter::prepare_chain(std::string& err) {
 
 bool MtpDrafter::chain_launch(int T, const int32_t* tokens, int64_t p, int a, const int32_t* force, int n_force,
                               int n_out, int n_early, std::string& err) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (remote_ != nullptr) {
+        if (chain_live_) { err = "mtp: a chain is already in flight"; return false; }
+        if (T < 1 || T > max_t_ || a < 0 || a >= T || n_out < 1 || n_out > max_t_ - 1 || n_force < 0 || n_force > n_out ||
+            n_force > 16) {
+            err = "mtp: chain arguments out of range";
+            return false;
+        }
+        const float* rows = (src_R_ != nullptr && src_R_ != window_R_) ? src_R_ : window_R_;
+        if (rows == nullptr) { err = "mtp: no window rows bound"; return false; }
+        const Clock::time_point t0 = Clock::now();
+        if (!remote_->chain_launch(rows, T, tokens, p, a, force, n_force, n_out, n_early, err)) return false;
+        chain_cell0_ = p + a;
+        chain_early_ = std::max(0, std::min(n_early, n_out));
+        steps_seen_ = 0;
+        chain_live_ = true;
+        chain_n_ = n_out;
+        ms_draft += ms_since(t0);
+        ++rounds;
+        return true;
+    }
+#endif
     const OnDevice on_device(device_);
     if (!decode_ready(err)) return false;   // the chain's step graphs read the 512 experts
     if (chain_live_) { err = "mtp: a chain is already in flight"; return false; }
@@ -2000,19 +2079,39 @@ bool MtpDrafter::chain_launch(int T, const int32_t* tokens, int64_t p, int a, co
     h_row_[0] = a;
     h_row_[1] = 0;
     std::atomic_thread_fence(std::memory_order_seq_cst);
+#if defined(STRATA_MIXED_SPLIT)
+    if (stage_mark_) stage_mark_(stage_ctx_, cs_, false);
+#endif
     if (!stage_source_R(T, err)) return false;
+#if defined(STRATA_MIXED_SPLIT)
+    if (stage_mark_) stage_mark_(stage_ctx_, cs_, true);
+#endif
     chain_early_ = std::max(0, std::min(n_early, n_out));
     bool ok = cudaGraphLaunch(round_exec_[T], cs_) == cudaSuccess;
     if (ok && chain_early_ >= 1) ok = cudaEventRecord(ev_step_[0], cs_) == cudaSuccess;
+#if defined(STRATA_MIXED_SPLIT)
+    auto publish = [&](int j) {   // the front stage: output j to the host, once its step has run
+        if (!ok || publish_ == nullptr) return;
+        pub_[j] = PublishArg{this, j, j + 1 == n_out};
+        ok = cudaLaunchHostFunc(cs_, publish_cb, &pub_[j]) == cudaSuccess;
+    };
+    publish(0);
+#endif
     for (int j = 1; ok && j < n_out; ++j) {
         ok = cudaGraphLaunch(step_exec_[j], cs_) == cudaSuccess;
         if (ok && j < chain_early_) ok = cudaEventRecord(ev_step_[j], cs_) == cudaSuccess;
+#if defined(STRATA_MIXED_SPLIT)
+        publish(j);
+#endif
     }
     if (!ok || cudaEventRecord(ev_chain_, cs_) != cudaSuccess) {
         err = std::string("mtp chain: ") + cudaGetErrorString(cudaGetLastError());
         return false;
     }
     (void) cudaStreamQuery(cs_);   // WDDM: submit now
+#if defined(STRATA_MIXED_SPLIT)
+    chain_cell0_ = p + a;
+#endif
     steps_seen_ = 0;
     chain_live_ = true;
     chain_n_ = n_out;
@@ -2022,6 +2121,13 @@ bool MtpDrafter::chain_launch(int T, const int32_t* tokens, int64_t p, int a, co
 }
 
 int MtpDrafter::chain_outputs_ready(std::string& err) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (remote_ != nullptr) {
+        if (!chain_live_) return chain_n_;
+        bool done = false;
+        return remote_chain_read(err, done) ? steps_seen_ : -1;
+    }
+#endif
     if (!chain_live_) return chain_n_;
     const OnDevice on_device(device_);
     while (steps_seen_ < chain_early_) {
@@ -2036,6 +2142,20 @@ int MtpDrafter::chain_outputs_ready(std::string& err) {
 }
 
 int MtpDrafter::chain_poll(std::string& err) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (remote_ != nullptr) {
+        if (!chain_live_) return 1;
+        bool done = false;
+        if (!remote_chain_read(err, done)) {
+            chain_live_ = false;
+            return -1;
+        }
+        if (!done) return 0;
+        chain_live_ = false;
+        for (int j = chain_n_; j < 8; ++j) { chain_tok_[j] = 0; chain_prob_[j] = 0.0f; }
+        return 1;
+    }
+#endif
     if (!chain_live_) return 1;
     const OnDevice on_device(device_);
     const cudaError_t q = cudaEventQuery(ev_chain_);
@@ -2052,6 +2172,13 @@ int MtpDrafter::chain_poll(std::string& err) {
 
 bool MtpDrafter::draft_first(int T, const float* R_row, int32_t token, int64_t cell, int32_t* drafts, std::string& err,
                              float* probs, float min_p, int* n_drafts, DraftResult* result) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (remote_ != nullptr) {
+        (void) T; (void) R_row; (void) token; (void) cell; (void) drafts; (void) probs; (void) min_p; (void) n_drafts;
+        err = "mtp: the first round is not forwarded to the front stage's drafter";
+        return false;
+    }
+#endif
     if (result) { *result = {}; if (n_drafts) *n_drafts = 0; }
     if (!decode_ready(err)) return false;   // the first round's steps read the 512 experts
 #if defined(STRATA_GPU_METAL)
@@ -2074,4 +2201,76 @@ bool MtpDrafter::draft_first(int T, const float* R_row, int32_t token, int64_t c
     return draft(T, toks.data(), cell, 0, drafts, err, probs, min_p, n_drafts, result);
 }
 
+#if defined(STRATA_MIXED_SPLIT)
+// MIXED SPLIT, the front stage: runs on the runtime's callback thread after output j's step (no CUDA call here)
+void MtpDrafter::publish_cb(void* arg) {
+    const PublishArg& pa = *static_cast<const PublishArg*>(arg);
+    MtpDrafter& d = *pa.d;
+    const int32_t tok = ((volatile int32_t*) d.h_out_)[pa.j];
+    const float prob = ((volatile float*) d.h_prob_)[pa.j];
+    if (d.publish_ != nullptr) d.publish_(d.publish_user_, pa.j, tok, prob, pa.last);
+}
+
+// MIXED SPLIT (the guess gate): the chain launched last drafts on to `n_out` outputs
+bool MtpDrafter::chain_extend(int n_out, std::string& err) {
+    if (n_out <= chain_n_) return true;
+    if (chain_n_ < 1 || n_out > max_t_ - 1 || n_out > 8) { err = "mtp: chain extension out of range"; return false; }
+    if (remote_ != nullptr) {
+        const Clock::time_point t0 = Clock::now();
+        if (!remote_->chain_extend(n_out, err)) return false;
+        chain_n_ = n_out;
+        chain_early_ = n_out;
+        chain_live_ = true;
+        ms_draft += ms_since(t0);
+        return true;
+    }
+    const OnDevice on_device(device_);
+    if (!force_on_ || ev_chain_ == nullptr) { err = "mtp: chains need prepare_chain"; return false; }
+    for (int j = chain_n_; j < n_out; ++j)
+        if (step_exec_[j] == nullptr) { err = "mtp: chain graphs not prepared"; return false; }
+    const Clock::time_point t0 = Clock::now();
+    const int64_t NH = g_->n_head;
+    for (int j = chain_n_; j < n_out; ++j) {   // the new steps' cells (rows chain_launch left alone)
+        const int row = max_t_ + j - 1;
+        const int64_t cell = chain_cell0_ + j;
+        h_step_[row * 4 + 0] = (int32_t) cell;
+        h_step_[row * 4 + 1] = (int32_t) (cell + 1);
+        h_step_[row * 4 + 2] = (int32_t) ((cell + 1) / 4);
+        h_step_[row * 4 + 3] = (int32_t) (cell + 1);
+        for (int64_t h = 0; h < NH; ++h) h_pos_[row * NH + h] = (int32_t) cell;
+    }
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    cudaStream_t s = cs_;   // behind the chain (on the front stage at the default priority: below its windows with
+                            // STRATA_MIXED_FRONT_PRIO=1)
+    bool ok = true;
+    auto publish = [&](int j) {   // the front stage: output j to the host, once its step has run
+        if (!ok || publish_ == nullptr) return;
+        pub_[j] = PublishArg{this, j, j + 1 == n_out};
+        ok = cudaLaunchHostFunc(s, publish_cb, &pub_[j]) == cudaSuccess;
+    };
+    for (int j = chain_n_; ok && j < n_out; ++j) {
+        ok = cudaGraphLaunch(step_exec_[j], s) == cudaSuccess && cudaEventRecord(ev_step_[j], s) == cudaSuccess;
+        publish(j);
+    }
+    if (!ok || cudaEventRecord(ev_chain_, s) != cudaSuccess) {
+        err = std::string("mtp chain extension: ") + cudaGetErrorString(cudaGetLastError());
+        return false;
+    }
+    (void) cudaStreamQuery(s);
+    chain_n_ = n_out;
+    chain_early_ = n_out;
+    chain_live_ = true;
+    ms_draft += ms_since(t0);
+    return true;
+}
+
+// MIXED SPLIT, the host: the front stage's outputs landed so far (chain_tok_ / chain_prob_), whether the chain ended
+bool MtpDrafter::remote_chain_read(std::string& err, bool& done) {
+    int landed = 0;
+    if (!remote_->chain_read(steps_seen_, chain_tok_, chain_prob_, landed, done, err)) return false;
+    if (done) landed = chain_n_;
+    steps_seen_ = std::max(steps_seen_, std::min(landed, done ? chain_n_ : chain_early_));
+    return true;
+}
+#endif
 }  // namespace strata::core

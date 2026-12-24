@@ -5283,7 +5283,15 @@ MIXED_FLAGS = ("--front-exe", "--front-layers", "--front-arg")
 MIXED_REFUSED = {"--split-skip-if-fits": 0, "--batch": 1, "--slots": 1, "--peer-device": 1, "--expert-cache-remote": 1}
 MIXED_SOURCES = ("mixed_split/CMakeLists.txt", "mixed_split/include", "mixed_split/src")
 FRONT_DIR = ROOT / "engine-front"
-FRONT_LAYERS_TESTED = 15               # Qwen3.8-Flash-Next, an RTX 4070 Ti SUPER (16 GB) beside two R9700 (reports 0075-0086)
+FRONT_LAYERS_TESTED = 15               # Qwen3.8-Flash-Next IQ3_XXS, an RTX 4070 Ti SUPER (16 GB) without a display and one R9700 (report 0174); 14 beside two
+FRONT_EXPERTS_PER_LAYER = 512          # this model's: what the front stage's expert cache needs for each of its layers
+# the drafter on the NVIDIA card (the front stage's process), report 0174's settings: "env" entries setup writes
+MIXED_ENV_PIPELINED = {"STRATA_MIXED_FRONT_DRAFTER": "1",      # two or more AMD cards, --pipeline-windows 2
+                       "STRATA_MIXED_C3": "1",                 # the NVIDIA card a pipeline stage of its own
+                       "STRATA_MIXED_CHAIN_GATE": "1", "STRATA_MIXED_FRONT_PRIO": "1"}
+MIXED_ENV_SERIAL = {"STRATA_MIXED_FRONT_DRAFTER": "1"}
+MIXED_ENV_ONE_AMD = {"STRATA_HIP_ADAPT_KERNEL_COPY": "1", "STRATA_MIXED_RES_PATCH": "1"}      # expert swaps: reports 0168, 0169
+MIXED_ENV = {**MIXED_ENV_PIPELINED, **MIXED_ENV_ONE_AMD, "STRATA_MTP_STAGE0": "0"}            # all of it, to take out again
 
 
 def mixed_split_available() -> bool:
@@ -5381,18 +5389,22 @@ def mixed_split_pick(a, found, amd_ok) -> None:
     if not a.gpus and a.gpu is None:
         a.gpus = ",".join(str(g["index"]) for g in amd_ok)
     mixed_single_gpu(a)
-    default = max(2, min(30, round(FRONT_LAYERS_TESTED * float(MIXED_FRONT.get("vram_gb") or 16) / 16)))
+    wanted = {int(x) for x in str(a.gpus).split(",") if x.strip().isdigit()} if a.gpus else {a.gpu}
+    host = [g for g in amd_ok if g["index"] in wanted] or list(amd_ok)
+    # the most layers whose experts all fit beside the drafter (report 0174: with some missing, the CPU computes them and every
+    # window gets longer): one fewer for the second verifier of a pipelined decode, and one for a desktop's VRAM
+    default = max(2, min(30, round(FRONT_LAYERS_TESTED * float(MIXED_FRONT.get("vram_gb") or 16) / 16)
+                         - (len(host) > 1) - bool(MIXED_FRONT["display"])))
     if a.front_layers is not None:
         if not 2 <= a.front_layers <= 40:
             fail("--front-layers takes a number of layers from 2 to 40", f"e.g. --front-layers {default}")
         MIXED_LAYERS = a.front_layers
     else:
         say(f"  MixedGPU: the first layers of the model run on {gpu_name(MIXED_FRONT)}, the rest on the AMD cards.")
-        say(f"  Tested: 15 layers on a 16 GB card, with Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS. Fewer layers leave more of its VRAM")
+        say(f"  Tested on a 16 GB card without a display, with Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS: 15 layers beside one AMD card,")
+        say(f"  14 beside two. It should hold every expert of its layers, and the draft layer. Fewer layers leave more of its VRAM")
         say(f"  for experts. You can change it later: --front-layers in the model's strata-<model>.json.")
         MIXED_LAYERS = int(ask("Layers on the NVIDIA card?", [str(i) for i in range(2, 41)], str(default), a.yes or a.check))
-    wanted = {int(x) for x in str(a.gpus).split(",") if x.strip().isdigit()} if a.gpus else {a.gpu}
-    host = [g for g in amd_ok if g["index"] in wanted] or list(amd_ok)
     ok(f"MixedGPU: layers 0-{MIXED_LAYERS - 1} on {MIXED_FRONT['name']} (CUDA), the rest on {mixed_cards(host)} (HIP); "
        "one request at a time; experimental (docs/MIXED_SPLIT.md)")
 
@@ -5507,28 +5519,56 @@ def mixed_strip(args: list) -> list:
     return out
 
 
+def mixed_front_slots(cfg: dict, n_amd: int) -> list:
+    """--expert-cache for the front stage where auto comes out short: beside two AMD cards, 14 layers and the drafter, auto kept
+    6,905 of 7,168 slots with 850 MiB free (report 0154); all of them fit (reports 0159-0174).  Only what was tested: a 16 GB card
+    or larger without a display, this model and quantization.  Anything else stays on auto."""
+    name = str(cfg.get("model_name") or "").lower()
+    if (n_amd < 2 or MIXED_FRONT.get("display") or float(MIXED_FRONT.get("vram_gb") or 0) < 15.5 or
+            int(MIXED_LAYERS) > FRONT_LAYERS_TESTED - 1 or "qwen3.8-flash-next" not in name or "iq3_xxs" not in name):
+        return []
+    return ["--expert-cache", str(int(MIXED_LAYERS) * FRONT_EXPERTS_PER_LAYER)]
+
+
+def mixed_draft_args(out: list, cfg: dict, n_amd: int, pipelined: bool) -> None:
+    """The draft options tested with the drafter on the NVIDIA card (reports 0163, 0170, 0174), over setup's own --spec 4.  With one AMD
+    card setup's own are the tested ones.  A person who set --spec by hand chose the draft windows: nothing changes then.
+    (Single quotes: setup_flags() reads the double-quoted options as setup's, and would drop a person's own from an old config.)"""
+    mine = {str(x) for x in cfg.get(user_args.USER_KEY) or []}
+    if n_amd < 2 or '--spec' in mine:
+        return
+    for flag, value in (('--spec', "5"), ('--mtp-max-t', "2" if pipelined else "4"), ('--mtp-window', "16384")):
+        if flag in mine:
+            continue
+        if flag in out:
+            out[out.index(flag) + 1] = value
+        else:
+            out += [flag, value]
+
+
 def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     """The run config of a mixed split (write_setup_config, after the earlier config's keys and the person's options are
     carried over), in vanilla's own keys: the front stage's options in "args", none of the options the engine refuses
     beside them, --mmap-experts unless the experts are shared another way, --pipeline-windows unless the person set it (2 with
     two or more AMD cards, 0 with one: vanilla's own rule, two stages overlap only with the drafter on the first card, and
     with one AMD card the drafter shares the last card with its window), "parallel": 1, "HSA_ENABLE_SDMA": "0" in
-    "env" (SDMA has a known fault in the AMD driver), and with two or more AMD cards pipelined "STRATA_MTP_STAGE0": "0"
-    (the drafter on the last card, report 0095); with one, "STRATA_HIP_ADAPT_KERNEL_COPY": "1" (report 0168).  This run's choice wins; a run that did not ask keeps the front
-    stage of the config it rewrites (`old`); a run that chose one make of card removes it."""
+    "env" (SDMA has a known fault in the AMD driver), and the drafter on the NVIDIA card with the settings of report 0174 (MIXED_ENV_*,
+    mixed_draft_args).  This run's choice wins; a run that did not ask keeps the front stage of the config it rewrites (`old`),
+    and the drafter where that config has it; a run that chose one make of card removes it."""
     front = None
+    gpu = cfg.get("gpu")
+    n_amd = len(gpu) if isinstance(gpu, list) else 1 if isinstance(gpu, int) else 0
     if cfg.get("backend") == "hip" and MIXED_CHOICE is True:
         front = {"exe": str(FRONT_DIR / EXE), "layers": str(int(MIXED_LAYERS)),
                  "args": (["--gpu", str(MIXED_FRONT["index"])] if MIXED_FRONT.get("nvidia_count", 1) > 1 else []) +
                          # a card without a display: a smaller reserve, so its expert cache holds every expert of its
                          # layers at 262K context too (report 0105: 7,513 -> 7,680 slots, chat decode 84 -> 98 tok/s)
-                         ([] if MIXED_FRONT.get("display") else ["--vram-reserve-mib", str(FRONT_RESERVE_MIB)])}
+                         ([] if MIXED_FRONT.get("display") else ["--vram-reserve-mib", str(FRONT_RESERVE_MIB)]) +
+                         mixed_front_slots(cfg, n_amd)}
     elif cfg.get("backend") == "hip" and MIXED_CHOICE is None:
         front = front_options(cfg.get("args")) or front_options((old or {}).get("args"))
     had = any(str(x) in MIXED_FLAGS for x in cfg.get("args") or []) or (
         MIXED_CHOICE is False and bool(front_options((old or {}).get("args"))))
-    gpu = cfg.get("gpu")
-    n_amd = len(gpu) if isinstance(gpu, list) else 1 if isinstance(gpu, int) else 0
     if front is not None and n_amd == 0:
         warn("MixedGPU: no AMD card is selected; it runs without MixedGPU")
         front = None
@@ -5537,10 +5577,9 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
             cfg["args"] = mixed_strip(cfg.get("args") or [])
             if isinstance(cfg.get("env"), dict) and cfg["env"].get("HSA_ENABLE_SDMA") == "0":
                 cfg["env"].pop("HSA_ENABLE_SDMA")
-                if cfg["env"].get("STRATA_MTP_STAGE0") == "0":      # MixedGPU's drafter placement (below): not vanilla's
-                    cfg["env"].pop("STRATA_MTP_STAGE0")
-                if cfg["env"].get("STRATA_HIP_ADAPT_KERNEL_COPY") == "1":      # the same
-                    cfg["env"].pop("STRATA_HIP_ADAPT_KERNEL_COPY")
+                for k, v in MIXED_ENV.items():         # MixedGPU's drafter placement and expert swaps (below): not vanilla's
+                    if cfg["env"].get(k) == v:
+                        cfg["env"].pop(k)
                 if not cfg["env"]:
                     cfg.pop("env")
             ok("MixedGPU: off for this model")
@@ -5580,21 +5619,32 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         warn("MixedGPU: --pipeline-windows " + out[out.index("--pipeline-windows") + 1] + " with one AMD card splits that "
              "card in two and makes reading prompts much slower; --pipeline-windows 0 is the default for one AMD card "
              "(docs/MIXED_SPLIT.md, Tuning)")
+    cfg["env"] = {**(cfg.get("env") if isinstance(cfg.get("env"), dict) else {}), "HSA_ENABLE_SDMA": "0"}
+    env, pipelined = cfg["env"], out[out.index("--pipeline-windows") + 1] != "0"
+    # the drafter on the NVIDIA card: 1+1 at 16 GB decodes on par with the NVIDIA card alone (before: 7% behind) and 1+2 reads and
+    # writes fastest (reports 0157, 0174).  The front stage says at its start if it cannot load it; the last AMD card has it then.  A
+    # run that did not ask changes nothing here: an earlier config's layer count was chosen without the drafter's 1.3 GB.  A person who
+    # put it elsewhere (STRATA_MIXED_FRONT_DRAFTER=0, STRATA_MTP_STAGE0=1) keeps that
+    if MIXED_CHOICE is True and env.get("STRATA_MTP_STAGE0") != "1":
+        env.setdefault("STRATA_MIXED_FRONT_DRAFTER", "1")
+    if env.get("STRATA_MIXED_FRONT_DRAFTER") == "1":
+        for k, v in (MIXED_ENV_PIPELINED if n_amd > 1 and pipelined else MIXED_ENV_SERIAL).items():
+            env.setdefault(k, v)
+        mixed_draft_args(out, cfg, n_amd, pipelined)
+    if n_amd > 1 and pipelined:
+        # two or more AMD cards, pipelined, and the drafter not on the NVIDIA card: on the last card.  Vanilla puts it on the first
+        # stage's card when pipelining on gfx12 (0.1.44); beside a front stage that cost 117.2 against 131.7 tok/s (report 0095)
+        env.setdefault("STRATA_MTP_STAGE0", "0")
+    if n_amd == 1:
+        # one AMD card holds only part of its experts, so the engine keeps swapping some in from RAM.  With SDMA off the
+        # runtime's own copies are slow; vanilla's kernel copy decodes faster (report 0168: 99.8 -> 104.1 tok/s at a simulated
+        # 16 GB), and so does sending only the changed residency entries (report 0169: +5 to 6%).  A value the person set stays
+        for k, v in MIXED_ENV_ONE_AMD.items():
+            env.setdefault(k, v)
     out += ["--front-exe", str(front["exe"]), "--front-layers", str(front["layers"])]
     for x in front["args"]:
         out += ["--front-arg", str(x)]
     cfg["args"] = out
-    cfg["env"] = {**(cfg.get("env") if isinstance(cfg.get("env"), dict) else {}), "HSA_ENABLE_SDMA": "0"}
-    if n_amd > 1 and out[out.index("--pipeline-windows") + 1] != "0" and "STRATA_MTP_STAGE0" not in cfg["env"]:
-        # two or more AMD cards, pipelined: the drafter on the last card.  Vanilla puts it on the first stage's card when
-        # pipelining on gfx12 (0.1.44), but with a front stage that card is part of the longest path (front + HIP0), and
-        # the draft chain beside its window cost 117.2 against 131.7 tok/s (report 0095).  A value the person set stays
-        cfg["env"]["STRATA_MTP_STAGE0"] = "0"
-    if n_amd == 1 and "STRATA_HIP_ADAPT_KERNEL_COPY" not in cfg["env"]:
-        # one AMD card holds only part of its experts, so the engine keeps swapping some in from RAM.  With SDMA off the
-        # runtime's own copies are slow; vanilla's kernel copy decodes faster (report 0168: 99.8 -> 104.1 tok/s at a simulated
-        # 16 GB, the drafter on the NVIDIA card).  A value the person set stays
-        cfg["env"]["STRATA_HIP_ADAPT_KERNEL_COPY"] = "1"
     if (cfg.get("parallel") or 1) > 1:
         warn("MixedGPU: one request at a time (parallel requests are not supported with it yet)")
     cfg["parallel"] = 1

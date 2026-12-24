@@ -58,8 +58,9 @@ What `generate.cpp` adds:
   start at `front_lb`, read the shared hand-off, and run through the output head. The existing first-stage run/commit
   hooks now also attach to this sole verifier. The link still carries the same cache operations. Decode uses the serial
   path and bounds lookup windows to the shared buffer when `--pipeline-windows` is off.
-- **One host GPU with pipelining (report 0100):** `generate.cpp` inserts an automatic local cut two layers after
-  `front_lb`. The later stage is a full `GpuStage` on the same device, not vanilla's `split_same`. It skips helper-device
+- **One host GPU with `--pipeline-windows 1` (layout from report 0100):** `generate.cpp` inserts an automatic local
+  cut two layers after `front_lb`. The report's decode measurements used that layout with `--pipeline-windows 2`;
+  that option now uses the front process directly in this layout (see below). The later stage is a full `GpuStage` on the same device, not vanilla's `split_same`. It skips helper-device
   preflight and sizes its expert cache from the remaining VRAM, reserving room for both stages' pending window
   buffers and any owned prompt buffers. The verifier attachment and vanilla window and cache logic are unchanged.
   The existing per-request serial fallback uses those same two stages. The RTX 4070 Ti SUPER + R9700 measured
@@ -70,8 +71,69 @@ What `generate.cpp` adds:
   experts are resident; explicit `STRATA_SPLIT_RING` still wins). The split's chunk ceiling rose from 1,024 to 8,192 on the
   tested R9700. The option restores prompt throughput, but did not retain the 0100 decode gain on the same suite.
   The default, multi-card paths and cache policies without this option are unchanged.
+- **One host GPU with `--pipeline-windows 2` (c3, report 0142):** `generate.cpp` keeps one local stage with the host's
+  entire layer range, session, expert cache and MTP drafter. The remote front is the decode loop's only speculative
+  stage. `PlRun` queues its window; the local verifier of the same parity waits on its existing ready word and runs
+  only once the window is confirmed. `PlCommit` and `PlUndo` own the front's commit and snapshot; no HIP snapshot or
+  verifier stands in for it. The loop retains its gate, verdict and serial fallback. Prefill and prompt-tail windows
+  use the existing one-host paths. `src/core/verify.cpp` refuses a timed-out hand-off in `pl_finish`, as serial already
+  does. The trace's `Q0` means remote submission, not GPU completion. `STRATA_PIPELINE_FORCE_MISS` is checked at c3's
+  launch site so it also forces lookup guesses. No link change. Explicit local splits and the multi-host-card path
+  still use 0077's attachment. All engine changes are guarded by `STRATA_MIXED_SPLIT`.
+- **Pipelined front commits** (report 0143): the front queues `pl_commit_async` behind the window and the snapshot event without joining the pool runner. The next run, undo or session operation still joins and checks it. In c3 the host keeps servicing HIP until the confirmed window raises its ready word before sending a speculative successor; otherwise the next `PlRun` would block on the same runner. No protocol or default change.
+- **Front chain timing** (0145): split timing measures staging the shared rows on the CUDA stream inside `chain_launch`. With pipeline tracing it also records the monotonic launch/end intervals of the front windows and chains (`0145-overlap.py`). No change to scheduling.
+- **Pinned host slots for layout comparisons** (0145): on a mixed host with a ranked native profile, `STRATA_MIXED_PIN_HOST_SLOTS=1` also limits the ranked prefix to the explicit `--expert-cache N`. The byte budget and free-room checks still apply. Auto and the front are unchanged.
+- **The MTP drafter on the front stage** (report 0144, opt-in: `STRATA_MTP_STAGE0=1` with one host card; link protocol
+  5). `mtp.hpp` / `mtp.cpp`: a remote mode of `MtpDrafter` (`set_remote`): `load`, `bind` and the graph preparations
+  do nothing, `bind_bytes` is 0, and `prefill`, `draft` / `draft_long`, `chain_launch` / `chain_outputs_ready` /
+  `chain_poll` and `kv_restore` go to a `Remote`. On the front, `keep_binding` (bound before its expert cache) and
+  `set_chain_publish` (a host function after each chain output). `generate.cpp`: the host forwards `--mtp` and
+  `--front-drafter`, waits for the front's drafter status before its own VRAM plan and keeps the drafter if the front
+  could not load it; `MixedSplitDrafter` copies the rows off the HIP card into slot 6 (window rows) or the prompt row
+  buffer the chunk came through, then calls `MtpPrefill` / `MtpDraft` / `MtpChain` / `MtpKvRestore`; chain outputs
+  return through slot 7. The front loads the drafter with its cell floor on, gathers the draft head from a temporary
+  output head, runs the chain's stream at the default priority (`STRATA_MTP_PRIORITY` unset there), and raises the
+  floor to the restored position after `Restore` / `Unpark` (the drafter's K/V is not saved with checkpoints or parks
+  yet). The host's parks and restores pass no drafter K/V (`mtp_kv`). Unset or `0`: unchanged.
+  **Changed after report 0165:** `Restore` no longer raises the floor. A checkpoint holds the running state only and the
+  drafter's cells below it are still the live ones, as in vanilla; raising the floor made the drafter on the front stage
+  forget the conversation at every agent turn (MTP acceptance -2 points with one draft, -5 with three). `Unpark` still
+  starts the chain fresh.
+- **The guess gate** (opt-in: `STRATA_MIXED_CHAIN_GATE=1`, c3 only; link protocol 6). In the pipelined loop, a chain
+  started fresh (after a wrong guess, or after a window that launched none) is launched for A's drafts only (`S_mtp - 1` outputs). Once A's size is known, the
+  chain drafts on for B (`MtpDrafter::chain_extend`, up to `A.T - 1 + S_mtp` outputs) only when B could launch: A
+  accepted whole with a chance of at least theta (`STRATA_PIPELINE_THETA`, 0.2; B's own chance is that times its
+  bonus's, so below theta vanilla never launches B and its drafts were wasted). The windows launched are the same as
+  without the gate; it removes the drafter work no window uses (and at MTP 2 the four outputs past the guess). After
+  an accepted guess the chain is unchanged. `chain_extend` stages the new steps' cells and queues their graphs, events
+  and output publications behind the chain on its stream; on the front stage the host asks for it with
+  `MtpChainExtend` (`a` outputs, `c` the chain's number), and the host ends a remote chain when every output it asked
+  for has landed (the front's `done` word is set at the first length already). `STRATA_DECODE_TIMING` prints the
+  gate's counts per request. `STRATA_MIXED_FRONT_PRIO=1` (CUDA): the front stage's window stream at the middle
+  priority, above the drafter's chain (default priority there). Unset: unchanged.
+- **The drafter on the front stage with more host cards (1+2)** (opt-in: `STRATA_MIXED_FRONT_DRAFTER=1`, any number of
+  host cards; `STRATA_MTP_STAGE0=1` keeps vanilla's meaning, the host's first card, when there are two). Vanilla's
+  `mtp_first` is off then (the drafter is not on a host card; if the front stage cannot load it, the host keeps it on
+  the last card). `MixedSplitDrafter` copies the rows from the last stage's card (`rows_dev`), with a copy stream per
+  card. The guess gate (`STRATA_MIXED_CHAIN_GATE=1`) works in every mixed pipeline: 1+1's c3 and the multi-stage loop
+  of 1+2. Unset: unchanged.
+  **Prompts of 32K and more (report 0153, fixed on `chat/front-link-long-prompt`):** with several host cards the layer
+  split's last stage reports each prompt chunk from its own thread (`next_->run_impl` under `std::async`), so the
+  drafter's rows went over the front link while the first stage sent the next chunks: two threads on one unlocked
+  socket (`front link: a reply out of order`), and the rows were written into the prompt row buffer the next chunk
+  reuses. Now every link call is one locked exchange (`RemoteFrontStage::mu_`), and with several host cards the
+  drafter's prompt rows have a slot of their own (slot 8, `MtpPrefill` source 3; link protocol 7). One host card:
+  unchanged (slot 8 is a 64-byte placeholder; the rows still go through the prompt row buffers on the one thread).
+- **c3 with several host cards** (opt-in: `STRATA_MIXED_C3=1`, a mixed split with more than one host card and
+  `--pipeline-windows 2`; `.ai/design/c3-several-host-cards.md`). The decode loop runs the front process as front stage 0
+  (`queue_remote`, `mixed_host.pl_commit`, PlUndo) and the host's stages but the last as front stages 1 .. n-1
+  (`pl_rem`: `VF`, `pl_snaps`, `pl_stream` and the PLE history are mapped to host stages); vanilla's scheduling, guesses,
+  commits and undo otherwise. `Verifier::set_front_pl(false)` turns off the first host stage's forwarding to the front
+  stage for the loop (0077's `FrontCalls::pl_launch` / `pl_commit`); the prompt's windows and the serial loop keep it.
+  Unset: unchanged.
 - **Timing** (`STRATA_SPLIT_TIMING`, logging only): GPU events for the front stage's window, the link round trips, the
-  host's wait on the ready word and each local stage's window.
+  host's wait on the ready word and each local stage's window. With c3, the HIP wait and graph timings are recorded
+  only for confirmed windows.
 - **Front stage settings,** all vanilla options:
   - `--no-prefill-borrow` (no cache-slot loan outside the serve loop);
   - `--mmap-experts`, or the host's `--shared-expert-arena`;
@@ -235,3 +297,38 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
 - Upstream backports (2026-12-19, vanilla code, not guarded; all in vanilla 0.2.16+): `be8f4d1f3` (#5848),
   `4df219b15` (#5847), `b683a5f03` (#6011), cherry-picked with `-x` as `e186c3ef8`, `1ab8a8ba2`, `ac7a03d5a`: checkpoint
   handling of layer splits on the conversation-cache park/restore path. A later rebase onto 0.2.16+ drops them.
+
+- `src/program/generate.cpp` (inside `STRATA_MIXED_SPLIT`, 2026-12-23), `STRATA_MIXED_RES_PATCH=1`, off by default: after an
+  expert-swap round the serial loop on one card sends the changed residency entries with vanilla's `res_patch` kernel
+  on the verifier's stream instead of the whole table with a copy the host waits for. `res_put` remembers what the device
+  holds (`mx_res_dev`), and a pending patch lands before a whole table goes up. With `STRATA_DECODE_TIMING=1` a new line per request
+  splits a swap round into the wait for the copies and the table. Check: vanilla's `STRATA_ADAPT_CHECKRES=1`. Report 0169: the table
+  took 4.9 to 5.6 ms a round, 0.03 to 0.05 with the patch; 0 mismatches; decode +6.4% on serial 1+1 (about 5% of it direct).
+
+- Removed 2026-12-23 (the Human User): `STRATA_MIXED_PROMPT_KERNEL_COPY`, a kernel copy for the experts streamed while a prompt is
+  read and for the lent slots' refill (in `4dede2df3` only). Report 0169: one of three starts stalled for about 170 s, cause
+  unknown; the clean ones hinted at 1-3% on 1+1 and nothing on one R9700.
+
+- `src/program/generate.cpp` (inside `STRATA_MIXED_SPLIT`, 2026-12-23): parking and restoring a conversation on a layer split asks
+  `mtp_kv` (the drafter's K/V is in this process) instead of `use_mtp` for the last stage's part, as the first stage's part already did:
+  with the drafter on the front stage (1+2) every park was skipped with "invalid or overflowing K/V byte estimate" (report 0170).
+  The drafter's own K/V is not parked, as in 1+1: after a return it starts without context (`drafter_floor_after`, `Unpark`).
+
+- `src/program/generate.cpp` (`MixedSplitHost`, inside `STRATA_MIXED_SPLIT`, 2026-12-23): **prompt chunks are read ahead past checkpoints.** Where a
+  checkpoint falls, the host asks the front stage for its part as soon as the front stage's own chunk is done, then starts its
+  next chunk; the later request from the first host stage (or `checkpoint_at`) for the same tokens is answered without a call.
+  Before, the front stage read nothing ahead there and the first host card waited a whole chunk (report 0170: 7.6 of 23.2 s of a
+  128K prompt on 1+2; with 16K chunks, as in 1+1, at every chunk). **On by default; `STRATA_MIXED_CKPT_AHEAD=0` turns it off** (the Human User's word, 2026-12-23, after report 0173: the front stage's prompt
+  rows are the same bits with and without it, and report 0171's wrong code comes without it too; prompts 16 / 28 / 37% faster at 32K / 64K / 128K on
+  1+2, 11 / 18% at 64K / 128K on 1+1, decode unchanged). The default changed twice: on in `9e16af05e`, off in `99d83c56f` and `8477530fd`, so
+  configs for those builds name the value. The link protocol is unchanged (7). Test: `test_checkpoint_ahead`.
+
+- `src/program/generate.cpp` (inside `STRATA_MIXED_SPLIT`) and `mixed_split/include/strata/mixed_split/row_check.hpp`, 2026-12-23, diagnostics only:
+  `STRATA_MIXED_ROWS_CHECK=1` logs a checksum of every prompt chunk's rows when they reach the host, says so if they changed while the first host stage
+  read them, and logs checksums of each checkpoint part the front stage saves or restores (report 0171's finding). Off: nothing computed.
+
+- `setup.py` (`MIXED_SPLIT` block, 2026-12-24): when MixedGPU is chosen, setup writes the settings of report 0174: the drafter on the NVIDIA card
+  (`STRATA_MIXED_FRONT_DRAFTER=1`); with two or more AMD cards also `STRATA_MIXED_C3`, `STRATA_MIXED_CHAIN_GATE`, `STRATA_MIXED_FRONT_PRIO` and
+  `--spec 5 --mtp-max-t 2 --mtp-window 16384` (serial: `--mtp-max-t 4`); with one `STRATA_MIXED_RES_PATCH` beside `STRATA_HIP_ADAPT_KERNEL_COPY`. Layers offered: 15
+  on a 16 GB card, one fewer beside two AMD cards, one fewer with a display. The front stage's `--expert-cache` is fixed (512 per layer) only for the tested
+  case. A run that does not ask keeps an earlier config's drafter place; a person's own `--spec` or drafter place stays. Off again: all of it is taken out.

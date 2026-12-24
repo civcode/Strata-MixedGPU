@@ -4,6 +4,7 @@
 // Usage: mixed_split_tests <absolute path of mixed_split_mock_worker>
 
 #include "stub_backend.hpp"
+#include "strata/mixed_split/row_check.hpp"
 #include "strata/mixed_split/front_placement.hpp"
 #include "strata/mixed_split/front_runner.hpp"
 #include "strata/mixed_split/worker_process.hpp"
@@ -955,11 +956,212 @@ void test_prefill_ahead() {
     if (backend.calls != want) for (const std::string& c : backend.calls) std::fprintf(stderr, "  call: %s\n", c.c_str());
 }
 
+/// STRATA_MIXED_ROWS_CHECK's checksum: every byte counts, at every length, and rows written over while they are read are seen.
+void test_row_check() {
+    std::vector<unsigned char> a(1000);
+    for (size_t i = 0; i < a.size(); ++i) a[i] = (unsigned char) (i * 7);
+    for (size_t n : {(size_t) 0, (size_t) 1, (size_t) 31, (size_t) 32, (size_t) 33, (size_t) 1000}) {
+        const uint64_t h = row_hash(a.data(), n);
+        CHECK(h == row_hash(a.data(), n));
+        for (size_t i = 0; i < n; ++i) {
+            a[i] ^= 1;
+            CHECK(row_hash(a.data(), n) != h);
+            a[i] ^= 1;
+        }
+        if (n > 0) CHECK(row_hash(a.data(), n - 1) != h);
+    }
+    std::vector<unsigned char> swapped = a;                // two pieces in the other order
+    for (size_t i = 0; i < 32; ++i) std::swap(swapped[i], swapped[i + 32]);
+    CHECK(row_hash(swapped.data(), 64) != row_hash(a.data(), 64));
+    RowCheck c;
+    uint64_t now = 0;
+    CHECK(c.still_the_same(now));                          // no chunk yet
+    c.arrive(a.data(), a.size(), 0, 10);
+    CHECK(c.still_the_same(now));
+    c.arrive(a.data(), a.size(), 10, 10);
+    a[500] ^= 4;
+    CHECK(!c.still_the_same(now) && now != c.at_arrival);
+    CHECK(c.still_the_same(now));                          // once per chunk
+}
+
+/// Report 0170: the front stage's part of a checkpoint is saved between a chunk's wait and the next chunk's start, so the
+/// next chunk can be read ahead; asked for while that chunk is in flight (when the first host stage gets there) is too late.
+void test_checkpoint_ahead() {
+    Pair s;
+    test::BookBackend backend;
+    int rc = -1;
+    std::string serr;
+    std::thread worker([&] { rc = serve_front(s.worker, backend, serr); });
+    SharedRegion region;
+    std::string err;
+    CHECK(SharedRegion::create({8 * sizeof(float) * 16, 64, 4096, 8 * sizeof(float) * 16, 64, 4096}, region, err));
+    RemoteFrontStage front(s.host, 5000);
+    CHECK(front.hello(test_identity(), region, err));
+    const std::vector<int32_t> ids = {1, 2, 3, 4, 5, 6};
+    CHECK(front.prefill_start(ids.data(), 2, 0, 0, err));
+    CHECK(front.prefill_wait(0, err));
+    CHECK(front.session(SessionOp::Snapshot, token_key(ids.data(), 2), 2, err));       // saved ahead, at the chunk's end
+    CHECK(front.prefill_start(ids.data() + 2, 2, 2, 1, err));                          // the next chunk goes on at once
+    CHECK(front.prefill_wait(1, err));                                                 // no call in between: it is still there
+    CHECK(front.prefill_start(ids.data() + 4, 2, 4, 0, err));
+    CHECK(!front.session(SessionOp::Snapshot, token_key(ids.data(), 4), 4, err));      // too late: the session holds 6
+    CHECK(!front.prefill_wait(0, err));                                                // and it ended the chunk's wait
+    // a request stopped here goes on from the checkpoint
+    CHECK(front.session(SessionOp::Restore, token_key(ids.data(), 2), 2, err));
+    CHECK(backend.book.history() == std::vector<int32_t>({1, 2}));
+    CHECK(backend.state == "1,2,");
+    CHECK(front.prefill_start(ids.data() + 2, 2, 2, 0, err));
+    CHECK(front.prefill_wait(0, err));
+    CHECK(front.shutdown(err));
+    worker.join();
+    CHECK(rc == 0);
+}
+
+// Report 0153: with several host cards the last stage sends the drafter's prompt rows (source 3, slot 8) from its own
+// thread while the first stage reads the next chunks over the same link.  Every call must get its own reply.
+void test_link_two_threads() {
+    Pair s;
+    test::BookBackend backend;
+    int rc = -1;
+    std::string serr;
+    std::thread worker([&] { rc = serve_front(s.worker, backend, serr); });
+    SharedRegion region;   // nine slots: slot 8 the drafter's prompt rows of its own
+    std::string err;
+    CHECK(SharedRegion::create({8 * sizeof(float) * 16, 64, 4096, 8 * sizeof(float) * 16, 64, 4096, 4096, sizeof(DraftChainSlot),
+                                4096}, region, err));
+    RemoteFrontStage front(s.host, 5000);
+    CHECK(front.hello(test_identity(), region, err));
+    constexpr int kChunks = 400;
+    std::atomic<int> bad_a{0}, bad_b{0};
+    std::thread last_stage([&] {   // the drafter's rows, chunk by chunk
+        const int32_t nx[3] = {2, 3, 4};
+        std::string e;
+        for (int i = 0; i < kChunks; ++i)
+            if (!front.mtp_prefill(3, 3, 3 * i, 3 * kChunks, nx, e)) bad_b++;
+    });
+    {   // the first stage: the next chunks, read ahead and waited for
+        const int32_t c[3] = {1, 2, 3};
+        std::string e;
+        for (int i = 0; i < kChunks; ++i) {
+            if (!front.prefill_start(c, 3, 3 * i, i & 1, e)) bad_a++;
+            if (!front.prefill_wait(i & 1, e)) bad_a++;
+        }
+    }
+    last_stage.join();
+    CHECK(bad_a.load() == 0 && bad_b.load() == 0);
+    CHECK(!front.broken());
+    if (front.broken() || bad_a.load() || bad_b.load()) std::fprintf(stderr, "  two threads: %d / %d failed calls\n", bad_a.load(), bad_b.load());
+    CHECK(front.shutdown(err));
+    worker.join();
+    CHECK(rc == 0);
+    int n_pf = 0, n_mtp = 0;
+    for (const std::string& c : backend.calls) {
+        if (c.rfind("pf_start", 0) == 0) n_pf++;
+        if (c.rfind("mtp_prefill 3 ", 0) == 0) n_mtp++;
+    }
+    CHECK(n_pf == kChunks && n_mtp == kChunks);
+}
+
+// The drafter on the front stage (handoff 0144): its calls beside a prompt chunk in flight, the draft's reply, the
+// chain's outputs in the shared slot, the status before the hello, the floor after session operations.
+void test_drafter_link() {
+    Pair s;
+    test::BookBackend backend;
+    int rc = -1;
+    std::string serr;
+    std::thread worker([&] { rc = serve_front(s.worker, backend, serr); });
+    SharedRegion region;   // the engine's eight slots: ..., the drafter's rows (6) and the chain's outputs (7)
+    std::string err;
+    CHECK(SharedRegion::create({8 * sizeof(float) * 16, 64, 4096, 8 * sizeof(float) * 16, 64, 4096, 4096, sizeof(DraftChainSlot)},
+                               region, err));
+    RemoteFrontStage front(s.host, 5000);
+    CHECK(front.hello(test_identity(), region, err));
+    const int32_t c0[3] = {1, 2, 3}, c1[2] = {4, 5}, nx[3] = {2, 3, 4};
+    CHECK(front.prefill_start(c0, 3, 0, 0, err));
+    CHECK(front.prefill_wait(0, err));
+    CHECK(front.prefill_start(c1, 2, 3, 1, err));          // chunk 1 ahead, while chunk 0's final rows go to the drafter
+    CHECK(front.mtp_prefill(1, 3, 0, 5, nx, err));         // ... from buffer 0: the chunk in flight stays
+    CHECK(front.prefill_wait(1, err));
+    CHECK(!front.mtp_prefill(4, 3, 0, 5, nx, err));        // no such source (refused on the host)
+    CHECK(!front.mtp_prefill(0, kDraftRows + 1, 0, 5, nx, err));
+    DraftCall d;
+    d.T = 3;
+    d.p = 5;
+    d.a = 1;
+    d.tokens = {7, 8, 9};
+    d.max_drafts = 3;
+    DraftOut out;
+    CHECK(front.mtp_draft(d, out, err));
+    CHECK(out.n_drafts == 2 && out.drafts == std::vector<int32_t>({107, 108}) && out.probs.size() == 2 && out.probs[1] == 0.5f);
+    d.a = 3;                                               // past the window (refused on the host)
+    CHECK(!front.mtp_draft(d, out, err));
+    DraftCall c;
+    c.T = 2;
+    c.p = 7;
+    c.a = 1;
+    c.tokens = {10, 11};
+    c.force = {40};
+    c.n_out = 3;
+    c.n_early = 3;
+    c.seq = 9;
+    CHECK(front.mtp_chain(c, err));
+    const auto* slot = static_cast<const DraftChainSlot*>(region.slot(7));
+    int32_t tok[kDraftMaxOut] = {};
+    float prob[kDraftMaxOut] = {};
+    int landed = 0;
+    bool done = false;
+    CHECK(chain_read(slot, 9, 0, tok, prob, landed, done));
+    CHECK(landed == 3 && done && tok[0] == 40 && tok[1] == 211 && tok[2] == 212 && prob[2] == 0.25f);
+    CHECK(!chain_read(slot, 8, 0, tok, prob, landed, done));   // another chain's number
+    CHECK(front.mtp_chain_extend(9, 5, err));               // the guess gate: the same chain drafts on, its outputs kept
+    CHECK(chain_read(slot, 9, 0, tok, prob, landed, done));
+    CHECK(landed == 5 && done && tok[0] == 40 && tok[2] == 212 && tok[3] == 303 && tok[4] == 304 && prob[4] == 0.75f);
+    CHECK(!front.mtp_chain_extend(9, kDraftMaxOut + 1, err));   // refused on the host
+    CHECK(front.mtp_kv_restore(5, err));
+    CHECK(!front.broken());
+    CHECK(front.shutdown(err));
+    worker.join();
+    CHECK(rc == 0);
+    const std::vector<std::string> want = {"attach", "pf_start 3 0 0 3", "pf_wait 0", "pf_start 2 3 1 5", "mtp_prefill 1 3 0 5 4",
+                                           "pf_wait 1", "mtp_draft 3 5 1 3", "mtp_chain 2 3 1 9", "mtp_chain_extend 9 5",
+                                           "mtp_kv_restore 5"};
+    CHECK(backend.calls == want);
+    if (backend.calls != want) for (const std::string& x : backend.calls) std::fprintf(stderr, "  call: %s\n", x.c_str());
+
+    {   // the drafter's status, the one frame the worker sends first
+        Pair t;
+        bool loaded = false;
+        int max_t = 0;
+        std::string why;
+        CHECK(send_drafter_status(t.worker, true, 8, "", err));
+        CHECK(recv_drafter_status(t.host, 1000, loaded, max_t, why, err) && loaded && max_t == 8);
+        CHECK(send_drafter_status(t.worker, false, 0, "short of VRAM", err));
+        CHECK(recv_drafter_status(t.host, 1000, loaded, max_t, why, err) && !loaded && why == "short of VRAM");
+        Frame f;   // anything else first is refused
+        f.op = Op::Reply;
+        CHECK(send_frame(t.worker, f, -1, 1000, err));
+        CHECK(!recv_drafter_status(t.host, 1000, loaded, max_t, why, err));
+        CHECK(!recv_drafter_status(t.host, 50, loaded, max_t, why, err));   // nothing sent: a timeout
+    }
+    bool cleared = false;   // the floor: fresh after an unpark, from 0 on a new sequence, kept otherwise
+    CHECK(drafter_floor_after(SessionOp::Unpark, 900, 0, cleared) == 900 && cleared);
+    CHECK(drafter_floor_after(SessionOp::Restore, 300, 0, cleared) == 0 && !cleared);     // a checkpoint of the live conversation: its cells stay
+    CHECK(drafter_floor_after(SessionOp::Restore, 900, 300, cleared) == 300 && !cleared);
+    CHECK(drafter_floor_after(SessionOp::Restore, 300, 900, cleared) == 300 && !cleared);   // below the floor: nothing real under it
+    CHECK(drafter_floor_after(SessionOp::Reset, 0, 300, cleared) == 0 && !cleared);
+    CHECK(drafter_floor_after(SessionOp::Snapshot, 500, 300, cleared) == 300 && !cleared);
+    CHECK(drafter_floor_after(SessionOp::Park, 500, 300, cleared) == 300 && !cleared);
+}
+
 int main(int argc, char** argv) {
     test_front_placement();
+    test_drafter_link();
+    test_link_two_threads();
     test_token_key();
     test_pipelined_link();
     test_prefill_ahead();
+    test_checkpoint_ahead();
+    test_row_check();
     test_window_runner();
     test_session_ops();
 

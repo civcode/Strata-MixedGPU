@@ -5293,7 +5293,7 @@ bool Verifier::pl_launch(int T, const int32_t* tokens, int64_t pos0, std::string
         return false;
     }
 #if defined(STRATA_MIXED_SPLIT)
-    if (front_.pl_launch && !front_.pl_launch(T, tokens, pos0, err)) return false;   // MIXED SPLIT: the front stage's window first
+    if (front_pl_on_ && front_.pl_launch && !front_.pl_launch(T, tokens, pos0, err)) return false;   // MIXED SPLIT: the front stage's window first
 #endif
     if (pre_launch_ && !pre_launch_(cs_, err)) return false;
     const Clock::time_point t0 = Clock::now();
@@ -5458,6 +5458,9 @@ bool Verifier::pl_finish(int32_t* out, std::string& err) {
     if (fl_prof_) accumulate_profile(prof_pin_);
     ++windows;
     trace_ev("DONE (pipelined)", -1, -1, (int64_t) (now_ms() - fl_launch_ms_));
+#if defined(STRATA_MIXED_SPLIT)
+    if (handoff_failed(err)) return false;   // never consume stale rows if the remote ready word timed out
+#endif
     if (le_ < g.n_layers) return true;   // an earlier stage: the hand-off is written
     const int T = fl_T_;
     const bool sampled = !sampling_.greedy && sampling_.temperature > 0.0f;
@@ -5482,7 +5485,7 @@ bool Verifier::pl_commit_async(int n_keep, std::string& err) {
     if (n_keep < 1 || n_keep > last_t_) { err = "verify: commit count out of range"; return false; }
     if (commit_exec_ == nullptr || ev_commit_ == nullptr) { err = "verify: pipelined commit not prepared"; return false; }
 #if defined(STRATA_MIXED_SPLIT)
-    if (front_.pl_commit && !front_.pl_commit(n_keep, err)) return false;   // MIXED SPLIT: the front stage commits first
+    if (front_pl_on_ && front_.pl_commit && !front_.pl_commit(n_keep, err)) return false;   // MIXED SPLIT: the front stage commits first
 #endif
     const Clock::time_point t0 = Clock::now();
     if (commit_live_) {   // its graph reads the words below when it starts: the previous one has (a window ago)

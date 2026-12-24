@@ -36,6 +36,22 @@ def production_cfg():
                      "--split-skip-if-fits", "--batch", "2", "--prompt-cache", "6"], "parallel": 2}
 
 
+PIPELINED_ENV = {"HSA_ENABLE_SDMA": "0", "STRATA_MTP_STAGE0": "0", "STRATA_MIXED_FRONT_DRAFTER": "1", "STRATA_MIXED_C3": "1",
+                 "STRATA_MIXED_CHAIN_GATE": "1", "STRATA_MIXED_FRONT_PRIO": "1"}
+
+
+def draft(cfg):
+    return [setup.flag_value(cfg["args"], f) for f in ("--spec", "--mtp-max-t", "--mtp-window")]
+
+
+def generated(gpu):
+    """What setup's seam writes for these AMD cards before the mixed split's part (strata_control/setup_config.py)."""
+    c = {"exe": "/x/engine/strata", "backend": "hip", "gpu": gpu, "model_name": "qwen3.8-flash-next-iq3_xxs",
+         "args": ["--native", "/m/a.gguf", "--expert-cache", "auto", "--prefill", "auto", "--spec", "4", "--spec-min-p", "0.5",
+                  "--mtp", "/d/rt", "--max-context", "262144", "--kv", "int8", "--kv-resident", "32768"]}
+    return {**c, "layer_split": "auto"} if isinstance(gpu, list) else c
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.saved = (setup.MIXED_CHOICE, setup.MIXED_FRONT, setup.MIXED_LAYERS)
@@ -57,12 +73,15 @@ class Base(unittest.TestCase):
 
 
 class Pick(Base):
-    def test_every_amd_card_and_15_layers_on_a_16_gb_card(self):
+    def test_every_amd_card_and_the_layers_whose_experts_fit(self):
         a = self.pick()
         self.assertTrue(setup.MIXED_CHOICE)
         self.assertEqual(a.gpus, "0,1")
-        self.assertEqual(setup.MIXED_LAYERS, 15)
         self.assertEqual(setup.MIXED_FRONT["index"], 0)
+        for display, cards, layers in ((False, {}, 14), (False, {"gpus": "0"}, 15), (True, {}, 13), (True, {"gpu": 1}, 14)):
+            with self.subTest(display=display, cards=cards):          # report 0174: 14 beside two AMD cards, 15 beside one
+                self.pick(display=display, **cards)
+                self.assertEqual(setup.MIXED_LAYERS, layers)
 
     def test_front_layers_flag_and_named_cards_win(self):
         a = self.pick(front_layers=12, gpus="1,0")
@@ -99,10 +118,10 @@ class Config(Base):
         cfg = production_cfg()
         setup.mixed_split_config(cfg)
         a = cfg["args"]
-        self.assertEqual(a[-4:], ["--front-exe", str(setup.FRONT_DIR / setup.EXE), "--front-layers", "15"])
+        self.assertEqual(a[-4:], ["--front-exe", str(setup.FRONT_DIR / setup.EXE), "--front-layers", "13"])
         self.assertNotIn("--mmap-experts", a)                          # the server shares one arena (report 0118)
         self.assertEqual(a[a.index("--pipeline-windows") + 1], "2")    # pipelined windows, as tested
-        self.assertEqual(cfg["env"], {"HSA_ENABLE_SDMA": "0", "STRATA_MTP_STAGE0": "0"})   # drafter on the last card
+        self.assertEqual(cfg["env"], PIPELINED_ENV)                    # the drafter on the NVIDIA card
         for refused in ("--split-skip-if-fits", "--batch"):
             self.assertNotIn(refused, a)
         self.assertIn("--pipeline-windows", a)                         # the person's options stay
@@ -257,6 +276,74 @@ class Config(Base):
         two = production_cfg()
         setup.mixed_split_config(two)
         self.assertNotIn("STRATA_HIP_ADAPT_KERNEL_COPY", two["env"])
+        self.assertNotIn("STRATA_MIXED_RES_PATCH", two["env"])
+
+    def test_the_tested_settings_of_1_plus_2(self):                   # report 0174's 12
+        self.pick(display=False)
+        cfg = generated([0, 1])
+        setup.mixed_split_config(cfg)
+        self.assertEqual(draft(cfg), ["5", "2", "16384"])
+        self.assertEqual(setup.flag_value(cfg["args"], "--pipeline-windows"), "2")
+        self.assertEqual(setup.front_options(cfg["args"])["args"], ["--vram-reserve-mib", "300", "--expert-cache", "7168"])
+        self.assertEqual(setup.front_options(cfg["args"])["layers"], "14")
+        self.assertEqual(setup.flag_value(cfg["args"], "--expert-cache"), "auto")   # the AMD cards'
+        self.assertEqual(cfg["env"], PIPELINED_ENV)
+
+    def test_the_tested_settings_of_1_plus_1(self):                   # report 0174's 11-16 and 11-32
+        self.pick(display=False, gpus="0")
+        cfg = generated(0)
+        setup.mixed_split_config(cfg)
+        self.assertEqual(draft(cfg), ["4", None, None])                # the engine makes it three MTP drafts, lookups of six tokens
+        self.assertEqual(setup.flag_value(cfg["args"], "--pipeline-windows"), "0")
+        self.assertEqual(setup.flag_value(cfg["args"], "--prefill"), "auto:16384")
+        self.assertEqual(setup.front_options(cfg["args"])["args"], ["--vram-reserve-mib", "300"])
+        self.assertEqual(setup.front_options(cfg["args"])["layers"], "15")
+        self.assertEqual(cfg["env"], {"HSA_ENABLE_SDMA": "0", "STRATA_MIXED_FRONT_DRAFTER": "1",
+                                      "STRATA_HIP_ADAPT_KERNEL_COPY": "1", "STRATA_MIXED_RES_PATCH": "1"})
+
+    def test_quiet_mode_keeps_three_drafts(self):                     # report 0170: serial on 1+2
+        self.pick(display=False)
+        cfg = generated([0, 1])
+        cfg["args"] += ["--pipeline-windows", "0"]
+        cfg["user_args"] = ["--pipeline-windows", "0"]
+        setup.mixed_split_config(cfg)
+        self.assertEqual(draft(cfg), ["5", "4", "16384"])
+        self.assertEqual(cfg["env"], {"HSA_ENABLE_SDMA": "0", "STRATA_MIXED_FRONT_DRAFTER": "1"})
+
+    def test_the_fixed_front_cache_only_where_it_was_tested(self):
+        for change in ({"display": True}, {"front_layers": 15}, {"model": "qwen3.8-flash-next-q4_k_xl"}, {"vram": 12.0}):
+            with self.subTest(change=change):
+                self.pick(display=change.get("display", False), front_layers=change.get("front_layers"))
+                setup.MIXED_FRONT["vram_gb"] = change.get("vram", 16.0)
+                cfg = generated([0, 1])
+                cfg["model_name"] = change.get("model", cfg["model_name"])
+                setup.mixed_split_config(cfg)
+                self.assertNotIn("--expert-cache", setup.front_options(cfg["args"])["args"])
+
+    def test_the_persons_draft_settings_and_drafter_place_stay(self):
+        self.pick(display=False)
+        cfg = generated([0, 1])
+        cfg["args"][cfg["args"].index("--spec") + 1] = "3"
+        cfg["user_args"] = ["--spec", "3"]
+        setup.mixed_split_config(cfg)
+        self.assertEqual(draft(cfg), ["3", None, None])
+        for own in ({"STRATA_MIXED_FRONT_DRAFTER": "0"}, {"STRATA_MTP_STAGE0": "1"}):
+            with self.subTest(own=own):
+                cfg = {**generated([0, 1]), "env": dict(own)}
+                setup.mixed_split_config(cfg)
+                self.assertEqual(draft(cfg), ["4", None, None])
+                self.assertEqual({k: cfg["env"][k] for k in own}, own)
+                self.assertNotIn("STRATA_MIXED_C3", cfg["env"])
+
+    def test_a_run_that_did_not_ask_leaves_an_earlier_drafter_where_it_is(self):
+        setup.MIXED_CHOICE = None
+        old = {**generated([0, 1]), "env": {"HSA_ENABLE_SDMA": "0", "STRATA_MTP_STAGE0": "0"}}      # preview 1's setup
+        old["args"] = old["args"] + ["--pipeline-windows", "2", "--front-exe", "/f/strata", "--front-layers", "15"]
+        cfg = {**generated([0, 1]), "env": dict(old["env"])}
+        setup.mixed_split_config(cfg, old)
+        self.assertEqual(cfg["env"], old["env"])
+        self.assertEqual(draft(cfg), ["4", None, None])
+        self.assertEqual(setup.front_options(cfg["args"])["layers"], "15")
 
     def test_vanilla_config_untouched(self):
         setup.MIXED_CHOICE = None
@@ -300,7 +387,8 @@ class Config(Base):
             again = json.loads(path.read_text())
             self.assertEqual(again["args"].count("--front-exe"), 1)
             self.assertNotIn("mixed_split", again)
-            self.assertEqual(again["env"], {"HSA_ENABLE_SDMA": "0", "STRATA_MTP_STAGE0": "0"})
+            self.assertEqual(again["env"], PIPELINED_ENV)
+            self.assertEqual(draft(again), draft(cfg))                   # and its draft options
             self.assertEqual(setup.mixed_split_files(again), [str(setup.FRONT_DIR / setup.EXE)])
             with mock.patch.object(setup, "home", return_value=Path(d)):
                 self.assertTrue(setup.mixed_split_installed())
