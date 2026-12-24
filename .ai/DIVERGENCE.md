@@ -342,3 +342,5 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
 - `strata_control/vram_fit.py` (`fit_start`, marked `MIXED_SPLIT`, 2026-12-24, report 0177): no check of the free VRAM beside a front stage. It took the NVIDIA card's size and
   the AMD card's options, and vanilla skips layer splits here too. `strata_control/setup_config.py`: one marked branch leaves KV streaming out where
   the cards hold everything (report 0176).
+- `setup.py` (2026-12-24, report 0177): beside one AMD card of 30 GB or more setup offers 14 layers, fixes the front stage's `--expert-cache` (512 per layer) and leaves
+  `--kv-resident` out (`mixed_kv_in_vram`), as beside two cards that hold every expert. A 16 GB AMD card keeps 15 layers and the KV streaming.

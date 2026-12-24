@@ -127,7 +127,7 @@ cards also a fourth:
 Which cards? [1]:
 ```
 
-Answer `3` for the NVIDIA card and every AMD card, `4` for the NVIDIA card and the first AMD card. Setup asks how many layers go on the NVIDIA card (on a 16 GB card without a display 15 beside one AMD card, 14 beside two; one fewer
+Answer `3` for the NVIDIA card and every AMD card, `4` for the NVIDIA card and the first AMD card. Setup asks how many layers go on the NVIDIA card (on a 16 GB card without a display 15 beside one 16 GB AMD card, 14 beside 32 GB or two cards; one fewer
 if it drives a display; scaled by its VRAM), then continues
 with vanilla's questions: the model, the context, pictures, and so on. It compiles two engines from this checkout:
 
@@ -259,7 +259,7 @@ engine options in `"args"`. Setup writes all of this; this section is for readin
 | Option | Meaning |
 | --- | --- |
 | `--front-exe PATH` | The CUDA build's `strata` that runs the front stage on the NVIDIA card. An absolute path; setup uses `engine-front/strata`. Its presence turns the mixed split on. |
-| `--front-layers K` | The front stage runs layers 0 to K-1; the AMD cards run the rest. K is 2 or more; on a 16 GB card 15 (one AMD card) and 14 (two) were tested. |
+| `--front-layers K` | The front stage runs layers 0 to K-1; the AMD cards run the rest. K is 2 or more; on a 16 GB card 15 (one 16 GB AMD card) and 14 (32 GB, or two cards) were tested. |
 | `--front-arg A` | Passes one argument to the front stage; repeat it for each word. Example: `--front-arg --vram-reserve-mib --front-arg 450`. |
 
 How the front stage gets its options: it receives the host's own engine options, minus those that only concern the
@@ -340,7 +340,7 @@ options when it runs again.
   40% of the free RAM up to 16 GB (vanilla: 8 GB). Three agents with 150 to 180K tokens each need about 11 GB on two AMD cards; with less, a
   switch reads the whole conversation again ([report 0175](../.ai/reports/report-0175.md)). The NVIDIA card's part of a conversation comes on top of a value
   you set yourself.
-- **The front stage's expert cache with two AMD cards:** `auto` stops short of what fits beside the drafter, so setup writes
+- **The front stage's expert cache with 32 GB or more on the AMD side:** `auto` stops short of what fits beside the drafter, so setup writes
   `--front-arg --expert-cache --front-arg 7168` (14 layers of 512 experts) for this model in IQ3_XXS on a 16 GB card without a display. If you
   change `--front-layers`, change it too (512 per layer), or remove it.
 - **The front stage's VRAM reserve** (`--front-arg --vram-reserve-mib --front-arg 300`): lower values give the front
