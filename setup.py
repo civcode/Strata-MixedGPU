@@ -5279,6 +5279,7 @@ FRONT_RESERVE_MIB = 300                # the front stage's --vram-reserve-mib on
 MIXED_CHOICE = None                    # True: this run sets the mixed split up; False: this run chose one make of card; None: not asked
 MIXED_FRONT = None                     # this run's NVIDIA card (a gpus() entry), MIXED_LAYERS its layer count
 MIXED_LAYERS = None
+MIXED_KV_STREAM = False                # --kv-streaming on: the person wants it even where the cards hold everything
 MIXED_HOST_GB = 0.0                    # the VRAM of this run's AMD cards together
 MIXED_FLAGS = ("--front-exe", "--front-layers", "--front-arg")
 MIXED_REFUSED = {"--split-skip-if-fits": 0, "--batch": 1, "--slots": 1, "--peer-device": 1, "--expert-cache-remote": 1}
@@ -5375,7 +5376,8 @@ def mixed_single_gpu(a) -> None:
 def mixed_split_pick(a, found, amd_ok) -> None:
     """The mixed split was asked for: the NVIDIA card (the one with the most VRAM), its share of the layers, and every
     AMD card Strata can use (the host's layer split), unless --gpus names them."""
-    global MIXED_CHOICE, MIXED_FRONT, MIXED_LAYERS, MIXED_HOST_GB
+    global MIXED_CHOICE, MIXED_FRONT, MIXED_LAYERS, MIXED_HOST_GB, MIXED_KV_STREAM
+    MIXED_KV_STREAM = getattr(a, "kv_streaming", None) == "on"
     if not mixed_split_available():
         fail("the mixed split (NVIDIA + AMD) is set up from a Strata checkout on Linux", "use --backend hip or --backend cuda")
     nv = [g for g in found if gpu_problem(g) is None and int(g["arch"]) >= CUDA13_MIN_ARCH]
@@ -5612,11 +5614,12 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         mixed_holds_all(cfg.get("model_name"), n_amd) if MIXED_CHOICE is True else "--mmap-experts" in out + [str(x) for x in (old or {}).get("args") or []])
     if whole and not any(x in out for x in ("--mmap-experts", "--resident-experts", "--resident-budget-gib", "--shared-expert-arena")):
         out.append("--mmap-experts")
-    if whole and "--kv-resident" in out and "--kv-resident" not in [str(x) for x in cfg.get(user_args.USER_KEY) or []]:
+    if whole and not MIXED_KV_STREAM and "--kv-resident" in out and "--kv-resident" not in [str(x) for x in cfg.get(user_args.USER_KEY) or []]:
         # the same cards have room for the whole context's K/V too: streaming it from RAM only made every prompt about 0.2 s slower
         # (reports 0175, 0176)
         i = out.index("--kv-resident")
         del out[i:i + 2]
+        ok("MixedGPU: the cards hold the whole KV cache, so it is not streamed from RAM")      # (a run that did not ask: main() said "on")
     if not whole and "--mmap-experts" in out and not any(x in out for x in ("--resident-experts", "--resident-budget-gib")):
         out.remove("--mmap-experts")
         ok("MixedGPU: --mmap-experts left out: the server shares one expert arena in RAM between both engines")

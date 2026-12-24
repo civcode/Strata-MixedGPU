@@ -54,6 +54,7 @@ def generated(gpu):
 
 class Base(unittest.TestCase):
     def setUp(self):
+        self.addCleanup(setattr, setup, "MIXED_KV_STREAM", setup.MIXED_KV_STREAM)
         self.saved = (setup.MIXED_CHOICE, setup.MIXED_FRONT, setup.MIXED_LAYERS, setup.MIXED_HOST_GB)
         self.out = []
         for name in ("say", "ok", "warn"):
@@ -293,6 +294,11 @@ class Config(Base):
         own = {**generated([0, 1]), "user_args": ["--kv-resident", "32768"]}
         setup.mixed_split_config(own)
         self.assertEqual(setup.flag_value(own["args"], "--kv-resident"), "32768")      # the person's own stays
+        setup.MIXED_KV_STREAM = True                                   # --kv-streaming on
+        own = generated([0, 1])
+        setup.mixed_split_config(own)
+        self.assertEqual(setup.flag_value(own["args"], "--kv-resident"), "32768")
+        setup.MIXED_KV_STREAM = False
         setup.MIXED_CHOICE = None                                      # and a later run that did not ask keeps all of it
         again = {**generated([0, 1]), "env": dict(cfg["env"])}
         setup.mixed_split_config(again, cfg)

@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **coding agent** (handoff 0176: what slows short prompts in setup's 1+2 config, three replays; builds the conversation cache of up to 16 GB; the fix waits on `chat/setup-kv0`; 2026-12-24).
+Turn holder: **Chat AI** (report 0176 is in: setup's 1+2 is as fast as the tested config; the Human User decides on the next handoff; 2026-12-24).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,9 +68,15 @@ Turn holder: **coding agent** (handoff 0176: what slows short prompts in setup's
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0176 (agent-session slice, three replays):** `--kv-resident 32768` was what slowed setup's 1+2: with 0 setup's config reads 1,518 tok/s (tested 1,515), with 32768 the tested one 1,128. It
+  costs 0.2 to 0.35 s a prompt and 13 to 15% on a 171K prompt; decode undecided. 0 needs 650 to 880 MiB more on each R9700 and 700 on the 4070 and saves 3.4 GB of RAM. Merged (`ed88818cb`): setup leaves
+  the option out where the cards hold every expert; its message follows now (not run by the agent yet). The automatic conversation cache came out at 11,520 MiB on 1+2, as the rule
+  gives; not filled under load.
+  - **Open: 1+1 still streams the K/V.** With 15 layers the 4070 has 679 MiB free, too little for all of it; with 14 1,443 MiB, at the same decode (report 0174: -0.5%). On the R9700 it would cost expert slots
+    (report 0175: 1,009 fewer cost no speed at 32 GB).
 - **Report 0175 (fresh setup of the merged branch, agent-session slice, one run each):**
   - **1+1 (32 GB): setup's config equals the tested one** (decode 125.4 / 125.5, prompts 1,115 / 1,116 tok/s). The merged engine reproduces report 0174.
-  - **1+2: decode 146.5 / 149.6 (undecided), prompts 1,114 / 1,515 (-26%), open.** About 0.2 s more per prompt, 17 s of a 363 s session. First suspect: `--kv-resident 32768` (tested: 0), which buys
+  - **1+2: decode 146.5 / 149.6 (undecided), prompts 1,114 / 1,515 (-26%), solved by report 0176.** About 0.2 s more per prompt, 17 s of a 363 s session. First suspect: `--kv-resident 32768` (tested: 0), which buys
     nothing where the cards hold every expert. Not excluded: split 31 against 32, the reserve, `HIP_FORCE_DEV_KERNARG`. The documentation's 1+2 prompt figures are the tested config's.
   - **Three agents at once with a 12 GB conversation cache: a draw,** 1+2 60 steps / 117 tok/s, two R9700s 63 / 114. **This replaces report 0172's 52 against 26,** which came from the 8 GB limit.
     1+2 is quieter (hottest fan 42% against 72% on average) and lost 38 s to driver pauses against 8 s.
