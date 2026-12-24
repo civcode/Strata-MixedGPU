@@ -22,8 +22,10 @@ for i, spec in enumerate(sys.argv[1:]):
     total = t['reading'] + live['written'] / t['rate'] + t['rest']
     print(ROW.format(name, f"{len(rows)}, {sum(bool(r.get('answer_cached_first')) for r in rows)}", s['prompt_read'], f"{s['prompt_seconds']:.1f}", s['generated_tokens'], s['engine_decode_tps'],
                      f"{t['rest']:.1f}", f'{total:.1f} ({100 * (total / live["total"] - 1):+.1f}%)', s['prompt_mismatches']) + f" untimed {run.get('untimed_s', 0)} s")
-    off = []
+    off, by = [], {r.get('seq'): r.get('usage') or {} for r in rec}
     for r in rows:
+        # replays before --as-live did not store the recording's cached tokens: without this they looked free of differences
+        r.setdefault('cached_recorded', (by.get(r['seq'], {}).get('prompt_tokens_details') or {}).get('cached_tokens'))
         if r.get('cached_recorded') is None or r.get('cached_tokens') is None:
             continue
         a, b = r['prompt_tokens_recorded'] - r['cached_recorded'], r['prompt_tokens'] - r['cached_tokens']
