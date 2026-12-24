@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **coding agent** (handoff 0179: 1+1 with the picture reader off the card and started on demand, a picture test and three replays, no build; setup's change waits on `chat/setup-1plus1-reader`, nothing is merged; 2026-12-24).
+Turn holder: **Chat AI** (report 0179 is in; the Human User decides whether `chat/setup-1plus1-reader` is merged; 2026-12-24).
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,10 @@ Turn holder: **coding agent** (handoff 0179: 1+1 with the picture reader off the
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0179 (1+1, the picture reader on the CPU and on demand, vanilla's `"elastic": true`; one run each):**
+  - **The loader works:** starts with the first picture (2.0 s in all), 1.0 s for the next, stops after 120 s, starts again; three drawn pictures read right. 0.9 GB of RAM while it runs. Not tested: small text, large photos.
+  - **The freed VRAM (about 780 experts on the R9700) is worth little:** 32 GB prompts -1.0%, decode +0.5%, CPU 38 against 41%; 16 GB (simulated) prompts +5.2%, decode +2.1%, one run. About 0.5 GB more RAM free.
+  - **16 GB with what `chat/setup-1plus1-reader` writes: prompts 954, decode 117.7 tok/s,** against report 0178's `16a` (setup's settings today) +14% and equal, 2.8 GB more RAM free. Nothing is merged yet.
 - **Report 0178 (1+1, agent-session slice, one run each):**
   - **32 GB, setup's own config: prompts 1,413, decode 126.3 tok/s, CPU 41%; merged (`adadef797`).** Against the settings before (`32a`): prompts +32%, decode +2% (undecided). The fixed cache on the 4070 took CPU load
     from 57 to 37%; the rest above 24% is most likely the R9700's missing experts (about 3,000; 4,000 with the picture reader and the 700 MiB reserve).
