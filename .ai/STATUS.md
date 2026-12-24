@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Human User** (handoff 0180 is reported: the corrected replay reproduces the live session; 2026-12-24). Proposed next: the three whole recordings with `--as-live` and every setup, one night, for the published session times.
+Turn holder: **coding agent** (handoff 0181: a five-minute test of the sound level meter in the benchmark data; 2026-12-24). After it, on the Human User's word: the three whole recordings with `--as-live` and every setup, one night, for the published session times.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
