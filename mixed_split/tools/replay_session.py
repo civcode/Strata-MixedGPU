@@ -3,7 +3,7 @@
 
     replay_session.py run RECORDING OUT_DIR [--url http://127.0.0.1:8081] [--sampling greedy|recorded]
         [--no-pauses | --pause-scale X] [--start M [--cold]] [--limit N] [--sample-s 30]
-    replay_session.py summary OUT_DIR [OUT_DIR ...] [--markdown FILE]
+    replay_session.py summary OUT_DIR [OUT_DIR ...] [--ref NAME] [--tokens N] [--markdown FILE]
 
 `run` sends the recording's chat-completion requests in order, each with its recorded body, so every replay reads the
 same prompts at the same context lengths (the history inside each request already holds the replies the agent got
@@ -24,6 +24,10 @@ the recording), samples.jsonl (memory and VRAM, agent_session.py's sampler), sum
 `summary` prints, per run directory: the totals in the Human User's format (requests, generated_tokens,
 decode_seconds, engine_decode_tps, draft_acceptance_pct), a phase table (thinking / answering / writing tool calls:
 tokens counted as stream chunks, time as the gaps before each chunk), and the median over the runs given.
+Then the **session time**: how long the slice takes when every setup writes the same number of tokens, the recording's
+(--tokens N: another number).  A replay's own wall time does not compare: setups write up to a fifth more or less.
+Reading (measured) + writing (tokens / decode rate) + the rest of the wall time (the agent's pauses).  `--ref nv`: the
+speedup against the run of that name on the same slice (b-late-nv for b-late-12), and per setup the median over the slices.
 """
 import argparse, json, os, statistics, sys, threading, time, urllib.request
 from pathlib import Path
@@ -215,6 +219,49 @@ def summarise(d: Path) -> dict:
                 phases=ph, metrics_phases=metrics)
 
 
+def session_time(d: Path, s: dict, tokens: int = 0) -> dict | None:
+    """The slice's time for a fixed number of written tokens; None without a finished run's wall time (summary.json)."""
+    try:
+        run = json.loads((d / 'summary.json').read_text())
+    except (OSError, ValueError):
+        return None
+    if not run.get('wall_s') or not s['engine_decode_tps'] or not s['prompt_seconds']:
+        return None
+    rows = [json.loads(l) for l in open(d / 'requests.jsonl') if l.strip()]
+    work = tokens or sum(r.get('completion_recorded') or r.get('completion_tokens') or 0 for r in rows)
+    rest = max(0.0, run['wall_s'] - s['prompt_seconds'] - s['decode_seconds'])
+    return dict(slice=(run.get('recording'), rows[0].get('seq'), len(rows)), tokens=work, reading=s['prompt_seconds'],
+                rate=s['generated_tokens'] / s['decode_seconds'], rest=rest, wall=run['wall_s'])
+
+
+def session_table(times: list, ref: str | None) -> list:
+    """Markdown lines for [(name, session_time())]: per run, and with a reference the speedups and their medians per setup."""
+    groups = {}
+    for n, t in times:
+        if t:
+            groups.setdefault(t['slice'], []).append((n, t))
+    if not groups:
+        return []
+    out = ['', '| run | written tokens (the same for all) | reading s | writing s | rest (pauses) s | session time s | '
+           + (f'speedup against {ref} | ' if ref else '') + 'wall time as measured s |', '|' + '---|' * (8 if ref else 7)]
+    per = {}
+    for runs in groups.values():
+        base = next(((n, t) for n, t in runs if ref and (n == ref or n.endswith('-' + ref))), None)
+        work = (base or runs[0])[1]['tokens']              # one number for the slice
+        total = lambda t: t['reading'] + work / t['rate'] + t['rest']
+        for n, t in runs:
+            x = total(base[1]) / total(t) if base else None
+            out.append(f"| {n} | {work} | {t['reading']:.0f} | {work / t['rate']:.0f} | {t['rest']:.0f} | {total(t):.0f} | "
+                       + ((f'{x:.2f}x | ' if x else '- | ') if ref else '') + f"{t['wall']:.0f} |")
+            if base:
+                head = base[0][:len(base[0]) - len(ref)]
+                per.setdefault(n[len(head):] if head and n.startswith(head) else n, []).append(x)
+    if len(groups) > 1 and per:
+        out += ['', f'| setup | slices | speedup against {ref}: median | range |', '|---|---|---|---|']
+        out += [f'| {n} | {len(v)} | {statistics.median(v):.2f}x | {min(v):.2f}x to {max(v):.2f}x |' for n, v in per.items()]
+    return out
+
+
 def cmd_summary(a):
     runs = [(Path(d).name, summarise(Path(d))) for d in a.dirs]
     names = {'reasoning': 'thinking', 'content': 'answering', 'tool_calls': 'writing tool calls'}
@@ -244,6 +291,10 @@ def cmd_summary(a):
             'stream chunks counted as tokens. ' + ', '.join(f'{k} = {v}' for k, v in names.items()) + '. Prompt tok/s: '
             'every token read (not cached) over all prompt time (the engine\'s clock, request in to prompt read); the median '
             'is of the requests\' own rates.\n')
+    table = session_table([(n, session_time(Path(d), s, a.tokens)) for d, (n, s) in zip(a.dirs, runs)], a.ref)
+    if table:
+        text += '\n'.join(table) + ('\n\nSession time: reading as measured, writing the same number of tokens at the run\'s decode rate, and the rest of '
+                                    'the wall time.\n')
     if a.markdown:
         open(a.markdown, 'w').write(text)
     print(text)
@@ -293,6 +344,8 @@ def main():
     s = sub.add_parser('summary')
     s.add_argument('dirs', nargs='+')
     s.add_argument('--markdown')
+    s.add_argument('--ref', help='the setup the speedups are against, e.g. nv: the run of that name, or SLICE-nv')
+    s.add_argument('--tokens', type=int, default=0, help='written tokens for the session time (default: as recorded)')
     a = ap.parse_args()
     return cmd_run(a) if a.cmd == 'run' else cmd_slice(a) if a.cmd == 'slice' else cmd_summary(a)
 
