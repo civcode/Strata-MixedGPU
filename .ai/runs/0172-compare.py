@@ -9,6 +9,9 @@ CARDS = {'04:00.0': '4070', '03:00.0': 'R9700 03', '07:00.0': 'R9700 07'}
 def table(head, rows):
     print('\n| ' + ' | '.join(head) + ' |\n|' + '---|' * len(head))
     for r in rows: print('| ' + ' | '.join('-' if x is None else str(x) for x in r) + ' |')
+def budget(log):      # the automatic size, else the option's (report 0175)
+    x = re.search(r'cache sized from the free RAM: (\d+) MiB', log) or re.search(r'--conversation-cache-mib (\d+)|conversation_cache_mib=(\d+)', log)
+    return next(v for v in x.groups() if v) if x else None
 m, cards, sw, conv = [], [], [], []
 for n in names:
     d = out / f'replay-{n}'; c = d / f'results/{n}/clients'
@@ -40,7 +43,7 @@ for n in names:
             restored = None
     f = lambda v, i: f'{S.median(y[i] for y in v):,.0f} ({min(y[i] for y in v):,}-{max(y[i] for y in v):,})' if v else '-'
     sw.append([n, len(B['copy']), f(B['copy'], 0), f(B['copy'], 1), len(B['none']), f(B['none'], 0), f(B['none'], 1), ev])
-    conv.append([n, f'{min(snap)}-{max(snap)}', max(held), re.search(r'cache sized from the free RAM: (\d+) MiB', '\n'.join(log))[1]])
+    conv.append([n, f'{min(snap)}-{max(snap)}', max(held), budget('\n'.join(log))])
 print('Timed part only.'); table(['Run', 'MemAvailable min, MiB', 'Swap peak, MiB', 'CPU % / W', 'Cards, W', 'J per written token'], m)
 table(['Run', 'Card', 'busy %', 'W', 'fan % average / peak'], cards)
 print('\nSwitches, timed part (evictions: whole run)')
