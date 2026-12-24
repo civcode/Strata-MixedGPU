@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **coding agent** (handoff 0180: does the corrected replay, `replay_session.py run --as-live`, reproduce the live session; two replays, no build; 2026-12-24). After it: the three whole recordings replayed with every setup, if it does.
+Turn holder: **Human User** (handoff 0180 is reported: the corrected replay reproduces the live session; 2026-12-24). Proposed next: the three whole recordings with `--as-live` and every setup, one night, for the published session times.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,11 @@ Turn holder: **coding agent** (handoff 0180: does the corrected replay, `replay_
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0180: the corrected replay (`replay_session.py run --as-live`) reproduces the live session** (the 4070 alone, agent-session slice, one run): new tokens 26,758 against 26,872 live (-0.4%), reading 92.7 s
+  against 91.4 (+1.4%), total for the recorded tokens 587.6 s against 594.1 (-1.1%). The pinned state works beside a front stage too (69 of 69), nothing was parked.
+  - **1+2 on this slice: 1.46x the 4070 alone** (402.7 s; reading 27.0 s, decode 146.9 tok/s). Whole sessions, estimated from it: 1.35x to 1.4x. 1+1 and the whole R9700 are not measured this way yet.
+  - **The live sessions:** 90 minutes on the 4070 are 86% writing, 10% reading, 4% pauses. Even instant prompt reading makes them only 1.11 times as fast; the rest of a speedup is decode.
+  - Prompt averages of corrected and uncorrected replays cannot be compared (289 against 389 tok/s on the same card): what is left to read is mostly short prompts with a fixed cost each.
 - **Found 2026-12-24 (Chat AI, from reports 0156, 0157, 0174): replays read 2.2 to 2.8 times the new tokens of the recorded sessions** (678K against 286K over the nine slices). The likely cause: the model writes other
   words than in the recording, so the next request's history is not in the cache from that reply on. On the 4070 the replays read for about 1,312 s; the 90 recorded minutes leave at most 609 s for reading and pauses. Decode figures and
   comparisons of prompt speed stand; wall times, session times and speedups overstate the gain of a live session. Estimate for the live 90 minutes: 1+1 at 16 GB about 1.1x, at 32 GB 1.2x, 1+2 1.4x
