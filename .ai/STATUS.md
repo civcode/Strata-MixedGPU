@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **coding agent** (handoff 0185: do replays with pi's own answer limit and sampling behave like the live sessions of report 0183; three runs; 2026-12-25). Open after it: how the published figures are made; whether the Human User's daily configuration changes to setup's 1+2.
+Turn holder: **Human User** (handoff 0185 is reported: replays with pi's own answer limit and sampling behave like the live sessions; 2026-12-25). Proposed next: the three whole recordings on every setup with such replays, one night, for the published figures. Open: whether his daily configuration changes to setup's 1+2.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,11 @@ Turn holder: **coding agent** (handoff 0185: do replays with pi's own answer lim
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0185 (1+2, report 0183's three live sessions replayed with `--as-live --length own --sampling recorded`): the replay behaves like the live session.**
+  - Thinking tok/s live / replay: 103.8 / 104.3, 111.0 / 112.2, 106.8 / 104.3. Tool calls: 156.3 / 155.4, 161.7 / 161.2, 154.5 / 155.7. New tokens equal, reading +1 to +3%. The share of thinking scatters (+13 / -6 / -1 points).
+  - **The speed belongs to the work:** session 2 is the fastest live and in its replay, in both phases. The Human User's own session (115.6 / 162.8) lies above all six; nothing in the environment, his configuration or the replay method explains it, so its
+    text remains the likely reason (not proven).
+  - J/tok, median: live 3.98, replays 3.95 (base 15.8 W subtracted). Sound: median 44 to 46 dB(A), L90 40 to 43.
 - **Found 2026-12-25 (Chat AI, after the Human User's doubts): our replays shorten the thinking.** `replay_session.py` set `max_tokens` to the recorded answer's length; the server then keeps a quarter to a half of that for
   the answer and closes the thinking early (`serve/server.py`, #984). Counted the same way from the stream, the agent-session slice has 27.7% thinking in the recording and 15.2 to 17.9% in report 0184's replays. All replays before
   this date have it, for every setup alike: comparisons between setups on one slice stand, overall decode speeds are too high, and part of what report 0183 put down to greedy sampling may come from it.
