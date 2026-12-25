@@ -54,12 +54,16 @@ def load(recording):
             and r.get('path', '').rstrip('/').endswith('/chat/completions') and r.get('request')]
 
 
-def prepare(r: dict, sampling: str) -> bytes:
+def prepare(r: dict, sampling: str, length: str = 'recorded') -> bytes:
+    """The request as it is sent.  `length`: 'recorded' sets max_tokens to the recorded answer's length.  The server then keeps a quarter to a half of
+    that for the answer and closes the thinking early (server.py, #984), so a replay thinks about half as much as the session did (found 2026-12-25,
+    report 0184: 15 to 18% of the tokens against 28%).  'own' leaves the agent's own limit, and the model ends its answer itself; only a request that the
+    agent cancelled keeps the recorded length."""
     body = json.loads(r['request'])
     gen = (r.get('usage') or {}).get('completion_tokens')
     if not gen and r.get('client_cancelled'):
         gen = sum((r.get('chunks') or {}).get(k, 0) for k in ('reasoning', 'content', 'tool_calls'))
-    if gen:
+    if gen and (length == 'recorded' or r.get('client_cancelled')):
         body['max_tokens'] = int(gen)
         if 'max_completion_tokens' in body:
             body['max_completion_tokens'] = int(gen)
@@ -116,10 +120,10 @@ def warm_request(allr, start, sampling):
     return prev, json.dumps(body, ensure_ascii=False).encode()
 
 
-def live_pair(prev: dict, r: dict, sampling: str) -> tuple | None:
+def live_pair(prev: dict, r: dict, sampling: str, length: str = 'recorded') -> tuple | None:
     """--as-live, for request `r` after `prev`: (the untimed body that puts prev's recorded answer into the cache, the timed body);
     None where `r` does not go on from prev's messages and one answer, or where the live session did not have the answer cached."""
-    body = json.loads(prepare(r, sampling))
+    body = json.loads(prepare(r, sampling, length))
     old, new = json.loads(prev['request']).get('messages') or [], body.get('messages') or []
     k = len(old) + 1                                      # the history up to and with the recorded answer
     if len(new) <= k or new[:k - 1] != old or new[k - 1].get('role') != 'assistant':
@@ -175,9 +179,9 @@ def cmd_run(a):
     errors, prep_s = 0, 0.0
     with open(out / 'requests.jsonl', 'w') as h:
         for i, r in enumerate(recs):
-            raw, prep = prepare(r, a.sampling), None
+            raw, prep = prepare(r, a.sampling, a.length), None
             prev = recs[i - 1] if i else allr[a.start - 1] if a.start > 0 and not a.cold else None
-            pair = live_pair(prev, r, a.sampling) if a.as_live and prev else None
+            pair = live_pair(prev, r, a.sampling, a.length) if a.as_live and prev else None
             if pair:                                      # before the pause: the server has it to settle, as after a live answer
                 t_prep = time.time()
                 prep = send(a.url, r['path'], pair[0], os.environ.get(a.api_key_env) if a.api_key_env else None)
@@ -222,7 +226,7 @@ def cmd_run(a):
         print(pres['stats'].summary())
         phase_tps.write_plot([out / 'phase_samples.jsonl'], out / 'phase_tps.html', 30)
         print(f"plot: {out / 'phase_tps.html'}")
-    s.update(recording=os.path.expanduser(a.recording), sampling=a.sampling, pauses=not a.no_pauses,
+    s.update(recording=os.path.expanduser(a.recording), sampling=a.sampling, length=a.length, pauses=not a.no_pauses,
              pause_scale=a.pause_scale, wall_s=round(time.time() - t_run - prep_s, 1), errors=errors, as_live=a.as_live, untimed_s=round(prep_s, 1))
     json.dump(s, open(out / 'summary.json', 'w'), indent=1)
     print(json.dumps({k: s[k] for k in ('requests', 'generated_tokens', 'decode_seconds', 'engine_decode_tps',
@@ -389,6 +393,8 @@ def main():
     r.add_argument('out')
     r.add_argument('--url', default='http://127.0.0.1:8081')
     r.add_argument('--sampling', choices=('greedy', 'recorded'), default='greedy')
+    r.add_argument('--length', choices=('recorded', 'own'), default='recorded', help="recorded: an answer is at most as long as the recorded one, which "
+                   "also makes the server shorten the thinking; own: the agent's own limit, as live")
     r.add_argument('--no-pauses', action='store_true')
     r.add_argument('--pause-scale', type=float, default=1.0)
     r.add_argument('--start', type=int, default=0, help='skip the first M requests (a slice from the middle); request '

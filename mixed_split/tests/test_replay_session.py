@@ -140,6 +140,16 @@ def test_recorded_figures_are_the_live_sessions():
     assert (round(s["reading"], 3), round(s["writing"], 3), round(s["total"], 3), round(s["rest"], 3)) == (1.0, 2.0, 4.3, 1.3)
 
 
+def test_own_length_keeps_the_agents_limit():
+    assert json.loads(replay_session.prepare(SECOND, "greedy"))["max_tokens"] == 30
+    own = json.loads(replay_session.prepare(SECOND, "recorded", "own"))
+    assert "max_tokens" not in own and own["max_completion_tokens"] == 900 and own["temperature"] == 1       # as the agent sent it
+    prep, timed = map(json.loads, replay_session.live_pair(FIRST, SECOND, "recorded", "own"))
+    assert prep["max_tokens"] == 1 and "max_completion_tokens" not in prep and timed["max_completion_tokens"] == 900
+    cancelled = dict(SECOND, usage=None, client_cancelled=True, chunks={"reasoning": 5, "content": 0, "tool_calls": 7})
+    assert json.loads(replay_session.prepare(cancelled, "recorded", "own"))["max_tokens"] == 12
+
+
 def test_recorded_leaves_out_a_request_cut_off_at_the_end():
     cancelled = dict(record([SYS, ASK, CALL, RESULT], 160, 139, 30, 14.5, 34.5, seq=3), usage=None, timings=None, client_cancelled=True)
     s = replay_session.recorded([FIRST, SECOND, cancelled])

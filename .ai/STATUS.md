@@ -68,6 +68,10 @@ Turn holder: **Human User** (handoff 0184 is reported; 2026-12-25). To decide: h
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Found 2026-12-25 (Chat AI, after the Human User's doubts): our replays shorten the thinking.** `replay_session.py` set `max_tokens` to the recorded answer's length; the server then keeps a quarter to a half of that for
+  the answer and closes the thinking early (`serve/server.py`, #984). Counted the same way from the stream, the agent-session slice has 27.7% thinking in the recording and 15.2 to 17.9% in report 0184's replays. All replays before
+  this date have it, for every setup alike: comparisons between setups on one slice stand, overall decode speeds are too high, and part of what report 0183 put down to greedy sampling may come from it.
+  `--length own` keeps the agent's own limit (not run on an engine yet).
 - **Report 0184 (agent-session slice, greedy, `--as-live`, two runs each):**
   - **Our benchmark environment does not slow the engine down:** decode without THP switch and system probe against with them -0.4% (setup's 1+2) and -0.2% (the Human User's configuration). Not tested on the 4070 alone and 1+1, where the
     old memory reading took 0.28 and 0.38 s of every second; it is once a minute now.
