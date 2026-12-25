@@ -28,6 +28,7 @@ def agent_dir_without_ssh_fix(*args, **kwargs):
     return dst
 bench_set.pi_agent_dir = agent_dir_without_ssh_fix
 mode, name = sys.argv[1:3]
+TASK = os.environ.get('PI_TASK', 'pi-sysgpu')      # pi-documents: reading and writing, no programming
 out = root / 'out' / os.environ.get('HANDOFF', 'handoff-0156') / (mode + '-' + name)
 config = Path(os.environ.get('CONFIG', root / 'out/handoff-0150/configs/nv1.json'))      # report 0183 sets its own
 out.mkdir(parents=True, exist_ok=True)
@@ -88,8 +89,8 @@ if mode == 'replay':
     limit = os.environ.get('REPLAY_LIMIT', '')
     opts = [f'--bench={rec}' + (f' --limit {limit}' if limit else '')]
 elif mode == 'pi':
-    opts = ['--pi-prompt', str(root/'.ai/runs/pi-sysgpu/prompt.md'),
-            '--pi-template', str(root/'.ai/runs/pi-sysgpu/project'), '--pi-minutes', os.environ.get('PI_MINUTES', '30'),
+    opts = ['--pi-prompt', str(root/'.ai/runs'/TASK/'prompt.md'),
+            '--pi-template', str(root/'.ai/runs'/TASK/'project'), '--pi-minutes', os.environ.get('PI_MINUTES', '30'),
             '--pi-agent-copy', 'full',
             '--pi-args=--provider strata --model qwen3.8-flash-next-iq3_xxs --no-session',
             '--pi-record', os.environ.get('PI_RECORD', str(Path.home()/'workspace/strata-local-archive/recordings'))]

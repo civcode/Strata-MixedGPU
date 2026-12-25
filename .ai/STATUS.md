@@ -68,6 +68,8 @@ Turn holder: **Human User** (handoff 0185 is reported: replays with pi's own ans
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Other agent tasks (the Human User, 2026-12-25: Python, web development, "something that is not software programming directly"):** all recordings so far are one C++ task, and how much is drafted right depends on the text. Ready: `.ai/runs/pi-documents`,
+  18 invented documents (6,800 words) with 28 hidden contradictions, 11 deliverables, no internet, and a key. Not run yet. To do: Python and web tasks.
 - **The path from the engine to our tok/s checked (Chat AI, 2026-12-25, on the Human User's request):** code read, and Strata's server run with a stand-in engine of known speed (`.ai/runs/verify-speed.py`, no GPU).
   Nothing counts more time than the engine spent writing. The engine's figures: +0.1%. The phases come out slightly too fast: tool calls +0.8 to +1.5%, thinking +2.8 to +3.5%, with the Human User's own script, `phase_tps.py` and
   `phase_probe.py` alike, because the opening of a tool call still counts as thinking and stalls without a new token are left out. In the test that opening is about four times as long as with the real tokenizer (estimate), so the real
