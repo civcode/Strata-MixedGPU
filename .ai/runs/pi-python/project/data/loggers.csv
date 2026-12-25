@@ -1,0 +1,7 @@
+logger,room,kind,limit_low,limit_high,unit,clock
+L01,Freezer A,freezer,-26,-18,C,UTC
+L02,Freezer B,freezer,-26,-18,C,UTC
+L03,Chill room,chill,2,7,C,local
+L04,Dairy,chill,2,6,F,UTC
+L05,Ripening room,ripening,12,15,C,UTC
+L06,Loading dock,ambient,,,C,UTC

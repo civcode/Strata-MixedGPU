@@ -69,10 +69,12 @@ Turn holder: **Human User** (handoff 0185 is reported: replays with pi's own ans
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
 - **Other agent tasks (the Human User, 2026-12-25: Python, web development, "something that is not software programming directly"):** all recordings so far are one C++ task, and how much is drafted right depends on the text. Ready: `.ai/runs/pi-documents`,
-  18 invented documents (6,800 words) with 28 hidden contradictions, 11 deliverables, no internet, and a key. To do: Python and web tasks.
+  18 invented documents (6,800 words) with 28 hidden contradictions, 11 deliverables, no internet, and a key.
+  Ready since then, not run yet: `.ai/runs/pi-python` (evaluate a week of cold store measurements with 18 traps; `reference.py` gives the right figures) and `.ai/runs/pi-web` (booking app for a tool library, 102 bookings, ten of them wrong). Both prompts
+  hold more than fits into 10 minutes. Chosen with `PI_TASK=pi-python` or `pi-web`.
   **Report 0186 (one live session on 1+2, beside report 0183's three C++ sessions):** the task works, but fills only 10 minutes: all 11 items written by minute 8, pi ended by itself at 10.4. Thinking 118.8 tok/s (C++ 103.8 to 111.0),
   tool calls 129.0 (154.5 to 161.7), drafts accepted 76.3% (81.6 to 82.4%), J/tok 4.11 (3.90 to 4.00). 26 of 28 contradictions found. One run: a first look. The recording is in `out/handoff-0186/recordings/documents/`.
-  Open, the Human User's decision: 10 or 20 minutes per task in the night run (next free number).
+  10 minutes per task (the Human User, 2026-12-25). Next: record Python and web once each on 1+2, then the night run.
 - **The path from the engine to our tok/s checked (Chat AI, 2026-12-25, on the Human User's request):** code read, and Strata's server run with a stand-in engine of known speed (`.ai/runs/verify-speed.py`, no GPU).
   Nothing counts more time than the engine spent writing. The engine's figures: +0.1%. The phases come out slightly too fast: tool calls +0.8 to +1.5%, thinking +2.8 to +3.5%, with the Human User's own script, `phase_tps.py` and
   `phase_probe.py` alike, because the opening of a tool call still counts as thinking and stalls without a new token are left out. In the test that opening is about four times as long as with the real tokenizer (estimate), so the real

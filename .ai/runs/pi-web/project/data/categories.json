@@ -1,0 +1,9 @@
+[
+  {"id": "power", "name_en": "Power tools", "name_de": "Elektrowerkzeuge", "max_days": 7, "check_after_return": true},
+  {"id": "garden", "name_en": "Garden", "name_de": "Garten", "max_days": 7, "check_after_return": true},
+  {"id": "ladders", "name_en": "Ladders and transport", "name_de": "Leitern und Transport", "max_days": 5, "check_after_return": false},
+  {"id": "camping", "name_en": "Camping", "name_de": "Camping", "max_days": 21, "check_after_return": true},
+  {"id": "party", "name_en": "Events", "name_de": "Veranstaltungen", "max_days": 5, "check_after_return": false},
+  {"id": "measuring", "name_en": "Measuring", "name_de": "Messgeräte", "max_days": 10, "check_after_return": false},
+  {"id": "kitchen", "name_en": "Kitchen", "name_de": "Küche", "max_days": 7, "check_after_return": false}
+]

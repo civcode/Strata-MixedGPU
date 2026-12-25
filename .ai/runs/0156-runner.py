@@ -28,7 +28,7 @@ def agent_dir_without_ssh_fix(*args, **kwargs):
     return dst
 bench_set.pi_agent_dir = agent_dir_without_ssh_fix
 mode, name = sys.argv[1:3]
-TASK = os.environ.get('PI_TASK', 'pi-sysgpu')      # pi-documents: reading and writing, no programming
+TASK = os.environ.get('PI_TASK', 'pi-sysgpu')      # pi-documents, pi-python, pi-web: report 0186 and later
 out = root / 'out' / os.environ.get('HANDOFF', 'handoff-0156') / (mode + '-' + name)
 config = Path(os.environ.get('CONFIG', root / 'out/handoff-0150/configs/nv1.json'))      # report 0183 sets its own
 out.mkdir(parents=True, exist_ok=True)
