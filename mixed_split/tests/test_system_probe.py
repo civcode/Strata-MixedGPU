@@ -73,6 +73,50 @@ class Units(unittest.TestCase):
         self.assertEqual(sp.classify(['/h/.cargo/bin/slm', 'watch', '--json']), 'probe')
 
 
+class JoulesPerToken(unittest.TestCase):
+    """100 s: a 4070 at 150 W, an R9700 not in use at 13 W, the CPU at 100 W, 15 W of it base draw."""
+
+    def rows(self, n=100, w=150.0):
+        return [{'t': 1000.0 + i, 'dt': 1.0, 'cpu_w': 100.0, 'gpu': [{'name': 'nv', 'w': w, 'vram_mib': 15000}, {'name': 'amd', 'w': 13.0, 'vram_mib': 60}]} for i in range(n)]
+
+    def test_total_energy_less_the_base_over_the_tokens(self):
+        t = dict(t0=1000, t1=1099, skip=[], share=1.0, tokens=5000)
+        e = sp.energy(self.rows(), t, 15.0)
+        self.assertEqual((e['cards_kj'], e['cpu_kj'], e['base_kj'], e['seconds']), (15.0, 10.0, 1.5, 100.0))
+        self.assertEqual(round(e['j_per_token'], 2), 4.7)
+        self.assertIsNone(sp.energy(self.rows(), t, None))
+        self.assertIsNone(sp.energy(self.rows(), t, 110.0))                             # more than the run drew itself
+
+    def replay(self, d, rows, **run):
+        write(d / 'results/r/replay/requests.jsonl', ''.join(json.dumps(x) + '\n' for x in rows))
+        write(d / 'results/r/replay/summary.json', json.dumps(run))
+        return d / 'system-r.jsonl'
+
+    def test_a_replays_untimed_requests_are_left_out(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.replay(Path(d), [dict(t_start=1010, t_end=1029, t_untimed=[1000, 1009], predicted_n=1000),
+                                      dict(t_start=1040, t_end=1059, t_untimed=[1030, 1039], predicted_n=1500)], wall_s=40, untimed_s=18)
+            e = sp.energy(self.rows(), sp.test_of(p), 15.0)
+            self.assertEqual((e['seconds'], e['tokens']), (40.0, 2500))
+            self.assertEqual(round(e['j_per_token'], 2), 3.76)                          # 235 W, 40 s
+
+    def test_an_older_replay_takes_them_out_by_their_share(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.replay(Path(d), [dict(predicted_n=2500)], wall_s=40, untimed_s=10)
+            os.utime(Path(d) / 'results/r/replay/summary.json', (1059, 1059))
+            t = sp.test_of(p)
+            self.assertEqual((t['t0'], t['t1'], t['share']), (1009, 1059, 0.8))
+            self.assertEqual(round(sp.energy(self.rows(), t, 15.0)['seconds'], 1), 40.8)
+
+    def test_a_live_session_is_the_time_the_server_worked(self):
+        with tempfile.TemporaryDirectory() as d:
+            polls = [(1005, 'idle'), (1010, 'reading'), (1020, 'generating'), (1030, 'idle'), (1040, 'generating'), (1050, 'idle')]
+            write(Path(d) / 'results/r/phases.jsonl', ''.join(json.dumps({'t': t, 'state': s}) + '\n' for t, s in polls)
+                  + json.dumps({'history': [{'engine_generated': 900}, {'engine_generated': 100}]}))
+            t = sp.test_of(Path(d) / 'system-r.jsonl')
+            self.assertEqual((t['t0'], t['t1'], t['tokens']), (1010, 1040, 1000))        # the pause in between is part of it
+
+
 class SoundLevel(unittest.TestCase):
     def row(self, at, db, w='A'):
         return {'sound': {'at': at, 'db': db, 'weighting': w}}
@@ -156,9 +200,16 @@ class Sampling(unittest.TestCase):
             self.assertTrue(any(r['cpu_w'] for r in rows))
             # a run's phases next to it give joules per token
             write(d / 'results' / 'r1' / 'phases.jsonl', json.dumps({'history': [{'engine_generated': 520, 'output_tokens': 518}, {'output_tokens': 480}]}))
-            text = sp.report({'r1': str(out)})
+            idle = d / 'idle.jsonl'
+            write(idle, json.dumps({'start': 0}) + '\n' + ''.join(json.dumps({'t': i, 'dt': 1, 'cpu_w': w}) + '\n' for i, w in enumerate((1.0, 2.0, 3.0))))
+            self.assertNotIn('J/tok', sp.report({'r1': str(out)}))                    # no idle minute, no figure
+            with open(d / 'results' / 'r1' / 'phases.jsonl') as f:
+                hist = f.read()
+            write(d / 'results' / 'r1' / 'phases.jsonl', ''.join(json.dumps({'t': r['t'], 'state': 'generating'}) + '\n' for r in rows) + hist)
+            text = sp.report({'r1': str(out)}, str(idle))
+            self.assertIn('base draw of 2 W', text)
             self.assertIn('generated tokens | 1000', text)
-            self.assertIn('J per token (GPUs)', text)
+            self.assertRegex(text, r'J/tok\*\*\\\* \| \d+\.\d\d \|')                       # two decimals
             self.assertIn('amd:card1', text)
             self.assertIn('utilisation % peak | 73', text)
             self.assertIn('junction C peak | 84', text)

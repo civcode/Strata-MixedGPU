@@ -181,16 +181,19 @@ def cmd_run(a):
             if pair:                                      # before the pause: the server has it to settle, as after a live answer
                 t_prep = time.time()
                 prep = send(a.url, r['path'], pair[0], os.environ.get(a.api_key_env) if a.api_key_env else None)
-                prep_s += time.time() - t_prep
+                t_prep = (t_prep, time.time())
+                prep_s += t_prep[1] - t_prep[0]
                 raw = pair[1]
             if i and not a.no_pauses:
                 gap = (r.get('t_start') or 0) - (recs[i - 1].get('t_end') or 0)
                 if gap > 0:
                     time.sleep(gap * a.pause_scale)
+            t_start = time.time()
             res = send(a.url, r['path'], raw, os.environ.get(a.api_key_env) if a.api_key_env else None)
             u, t = res['usage'] or {}, res['timings'] or {}
             ru = r.get('usage') or {}
-            line = dict(n=i + 1, seq=r.get('seq'), prompt_tokens=u.get('prompt_tokens'),
+            line = dict(n=i + 1, seq=r.get('seq'), t_start=round(t_start, 3), t_end=round(time.time(), 3), t_untimed=t_prep if pair else None,
+                        prompt_tokens=u.get('prompt_tokens'),
                         prompt_tokens_recorded=ru.get('prompt_tokens'),
                         prompt_matches=u.get('prompt_tokens') == ru.get('prompt_tokens') if ru.get('prompt_tokens') else None,
                         cached_tokens=(u.get('prompt_tokens_details') or {}).get('cached_tokens'),
