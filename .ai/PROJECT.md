@@ -156,7 +156,7 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
     **Replays run with `--as-live --length own --sampling recorded` (report 0185):** pi's own answer limit and sampling. Against the three live sessions they were recorded from: thinking +0.4 / +1.1 / -2.3%, tool calls -0.6 / -0.3 / +0.8%,
     new tokens -0.2%, reading +1 to +3%. The share of thinking and the number of tokens scatter from run to run, so compare the phases. Greedy replays with answers limited to the recorded length (all before 2026-12-25) wrote thinking 9 to 15% too fast on
     1+2 and cut some of it short: their comparisons between setups on one slice stand, their absolute speeds do not.
-- **1+2 is tested with the c3df configuration** (the Human User, 2026-12-25: not `strata-iq3_xxs-mixed-maxperf.json`): the 4070 a pipeline stage of its own with the drafter on it and 14 layers; its current form is report 0180's `12-live`.
+  - **1+2 is tested with the c3df configuration** (the Human User, 2026-12-25: not `strata-iq3_xxs-mixed-maxperf.json`): the 4070 a pipeline stage of its own with the drafter on it and 14 layers; its current form is report 0180's `12-live`.
   - **The development slice, `session-0156a` late** (`--start 66 --limit 42`): for comparing configs. Report 0157
     chose it because its differences between configs lie closest to the medians over the nine slices. Its absolute
     rates are low (49% thinking, a long context): about 5% below the typical slice in decode.
