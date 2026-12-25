@@ -155,6 +155,8 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   - **The development slice, `session-0156a` late** (`--start 66 --limit 42`): for comparing configs. Report 0157
     chose it because its differences between configs lie closest to the medians over the nine slices. Its absolute
     rates are low (49% thinking, a long context): about 5% below the typical slice in decode.
+  - **The recording's mix is not the replay's (Chat AI, 2026-12-25, from report 0157):** the agent-session slice has 27.6% thinking in the recording, but only about 15% when 1+2 replays it, because the replay's answers are its own
+    and shorter. Its overall decode speed is therefore flattered and must not be set against a live session with 27% thinking; compare thinking with thinking and tool calls with tool calls.
   - **The agent-session slice, `session-0156b` late** (`--start 110 --limit 73`, warm-up first): the slice that most
     truthfully represents an agentic work session, for the absolute figures we state. Its mix (27.6% thinking, 72.2%
     tool calls) matches the Human User's live sessions (24-31% thinking), and its rate agrees with them

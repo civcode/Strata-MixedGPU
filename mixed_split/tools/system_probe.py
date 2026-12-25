@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """CPU, RAM and GPU power while a benchmark runs (the Human User, 2026-12-19), four samples a second.
 
-    system_probe.py sample --out SYSTEM.jsonl [--root PID] [--interval 0.25] [--pss-every 4]
+    system_probe.py sample --out SYSTEM.jsonl [--root PID] [--interval 0.25] [--pss-every 240]
     system_probe.py report RUN=SYSTEM.jsonl [RUN=SYSTEM.jsonl ...] [--idle IDLE.jsonl] [--markdown OUT.md]
 
 `sample` writes one JSON line per sample, until SIGTERM or SIGINT; the first line holds what was found:
@@ -12,7 +12,8 @@
 - procs: the processes under --root (default: the parent of this probe, i.e. bench_set.py), grouped by what they are
   (engine, front stage, vision, server, pi, build or other), RSS every sample (/proc/PID/statm), PSS every
   --pss-every samples (/proc/PID/smaps_rollup: shared memory such as the expert arena split between the processes
-  that map it, so PSS sums to real RAM; reading it walks the whole address space, hence not every sample);
+  that map it, so PSS sums to real RAM; reading it walks the whole address space, 0.3 s for the 4070 alone and 0.4 s for
+  1+1, so once a minute; until 2026-12-25 it was once a second);
 - gpu: per AMD card (vendor 0x1002 under /sys/class/drm/card*/device) power1_average (or power1_input) and power1_cap
   in W, utilisation (gpu_busy_percent), VRAM used, the edge, junction and memory temperatures and the graphics (sclk)
   and memory clocks and the fan (RPM, and its duty in % from pwm1) from the card's hwmon (by their labels); per NVIDIA card the same from one `nvidia-smi
@@ -392,7 +393,7 @@ def sound_stats(rows):
 # ---------------------------------------------------------------- sampler
 
 class Sampler:
-    def __init__(self, out, root, interval=0.25, pss_every=4, proc=PROC, sys_root=SYS, nvidia_cmd=None, sound_cmd=None):
+    def __init__(self, out, root, interval=0.25, pss_every=240, proc=PROC, sys_root=SYS, nvidia_cmd=None, sound_cmd=None):
         self.out, self.root, self.interval, self.pss_every = out, root, interval, max(1, pss_every)
         self.proc, self.sys = proc, sys_root
         self.halt = threading.Event()
@@ -666,7 +667,7 @@ def main():
     s.add_argument("--out", required=True)
     s.add_argument("--root", type=int, default=os.getppid())
     s.add_argument("--interval", type=float, default=0.25)
-    s.add_argument("--pss-every", type=int, default=4)
+    s.add_argument("--pss-every", type=int, default=240)
     r = sub.add_parser("report")
     r.add_argument("runs", nargs="+", metavar="NAME=SYSTEM.jsonl")
     r.add_argument("--idle", help="a sample of an idle minute (no model loaded): its CPU package W is the base draw J/tok leaves out")
