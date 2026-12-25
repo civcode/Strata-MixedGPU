@@ -68,6 +68,10 @@ Turn holder: **Human User** (handoff 0185 is reported: replays with pi's own ans
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **The path from the engine to our tok/s checked (Chat AI, 2026-12-25, on the Human User's request):** code read, and Strata's server run with a stand-in engine of known speed (`.ai/runs/verify-speed.py`, no GPU).
+  Nothing counts more time than the engine spent writing. The engine's figures: +0.1%. The phases come out slightly too fast: tool calls +0.8 to +1.5%, thinking +2.8 to +3.5%, with the Human User's own script, `phase_tps.py` and
+  `phase_probe.py` alike, because the opening of a tool call still counts as thinking and stalls without a new token are left out. In the test that opening is about four times as long as with the real tokenizer (estimate), so the real
+  error in thinking is smaller. The engine's own clock was only read in the code; the receiver's clock in report 0185's runs can confirm it.
 - **Report 0185 (1+2, report 0183's three live sessions replayed with `--as-live --length own --sampling recorded`): the replay behaves like the live session.**
   - Thinking tok/s live / replay: 103.8 / 104.3, 111.0 / 112.2, 106.8 / 104.3. Tool calls: 156.3 / 155.4, 161.7 / 161.2, 154.5 / 155.7. New tokens equal, reading +1 to +3%. The share of thinking scatters (+13 / -6 / -1 points).
   - **The speed belongs to the work:** session 2 is the fastest live and in its replay, in both phases. The Human User's own session (115.6 / 162.8) lies above all six; nothing in the environment, his configuration or the replay method explains it, so its
