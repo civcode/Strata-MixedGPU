@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Human User** (handoff 0185 is reported: replays with pi's own answer limit and sampling behave like the live sessions; 2026-12-25). Proposed next: the three whole recordings on every setup with such replays, one night, for the published figures. Open: whether his daily configuration changes to setup's 1+2.
+Turn holder: **Coding Agent, from 2026-12-26** (handoff 0188, open: a fresh installation, the quick benchmark up to 256K, and three rounds of four agent tasks on five setups, for the published figures). Then, in this order: the documentation once with the new figures, the preview candidate, `main` and the tag on the Human User's word.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -70,14 +70,18 @@ Turn holder: **Human User** (handoff 0185 is reported: replays with pi's own ans
   analysis only if the issue comes back after the fixes.
 - **Other agent tasks (the Human User, 2026-12-25: Python, web development, "something that is not software programming directly"):** all recordings so far are one C++ task, and how much is drafted right depends on the text. Ready: `.ai/runs/pi-documents`,
   18 invented documents (6,800 words) with 28 hidden contradictions, 11 deliverables, no internet, and a key.
-  Ready since then, not run yet: `.ai/runs/pi-python` (evaluate a week of cold store measurements with 18 traps; `reference.py` gives the right figures) and `.ai/runs/pi-web` (booking app for a tool library, 102 bookings, ten of them wrong). Both prompts
+  Also `.ai/runs/pi-python` (evaluate a week of cold store measurements with 18 traps; `reference.py` gives the right figures) and `.ai/runs/pi-web` (booking app for a tool library, 102 bookings, ten of them wrong). Both prompts
   hold more than fits into 10 minutes. Chosen with `PI_TASK=pi-python` or `pi-web`.
   **Report 0186 (one live session on 1+2, beside report 0183's three C++ sessions):** the task works, but fills only 10 minutes: all 11 items written by minute 8, pi ended by itself at 10.4. Thinking 118.8 tok/s (C++ 103.8 to 111.0),
   tool calls 129.0 (154.5 to 161.7), drafts accepted 76.3% (81.6 to 82.4%), J/tok 4.11 (3.90 to 4.00). 26 of 28 contradictions found. One run: a first look. The recording is in `out/handoff-0186/recordings/documents/`.
   10 minutes per task (the Human User, 2026-12-25).
   **Report 0187 (one live session each on 1+2, `c3df14-32`):** both tasks fill the time, pi was stopped in the middle. Thinking / tool calls in tok/s: Python 102.8 / 155.8, web 106.7 / 157.8, as C++ (103.8 to 111.0 / 154.5 to 161.7); only
   documents differs (118.8 / 129.0). J/tok 4.04 and 4.01. The report says the other differences between `c3df14-32` and `12-live` (reserve, `HIP_FORCE_DEV_KERNARG`, two logging and wait variables) were not measured: report 0176's `t12` against `s12-kv0`
-  had all of them together, thinking -0.5%, tool calls -0.3%, prompts +0.2%; the expert profiles are identical (report 0175). Recordings for all four tasks are there. Next: the night run.
+  had all of them together, thinking -0.5%, tool calls -0.3%, prompts +0.2%; the expert profiles are identical (report 0175). Recordings for all four tasks are there.
+- **Agreed on 2026-12-25 for handoff 0188:** the quick benchmark is shown in full, with a note that its decode speed comes from very short answers; how to present it is decided later. One R9700 gets both expert-swap improvements and keeps setup's K/V window of 32K. 1+2 stays
+  `c3df14-32` without them: it swaps nothing, and `STRATA_MIXED_RES_PATCH` switches itself off with more than one AMD card.
+- **To do after the benchmarks:** (1) documentation: per-phase figures instead of the overall decode value in README and `docs/MIXED_SPLIT.md`, quiet mode's energy row by the J/tok rule, the known issue about restores (report 0172: 307 without an error), what daily use
+  `c3df14-32` has, a checklist and release text for preview 2; (2) setup writes `STRATA_HIP_ADAPT_KERNEL_COPY` for 1+2 where the cards do not hold every expert, after a test with a larger model; (3) old branches on GitHub: only the Human User can delete them.
 - **The Human User's own live run with `c3df14-32` (2026-12-25, 30 minutes, his phase script; the task is not noted):** first / second 15 minutes, tok/s: thinking 108.5 / 104.4, tool calls 158.2 / 152.6, answering 98.3 / 96.0 (3,061 and 4,558 tokens).
   Over the 30 minutes (tokens / seconds): 106.4, 155.6, 96.9. Thinking and tool calls as in report 0183's three live sessions.
 - **For the Human User's daily work:** `.ai/runs/c3df14-32-daily.py` writes `strata-iq3_xxs-c3df14-32.json` (the tested options, his port and picture reader). It uses the engines in `out/handoff-0176/clone`: never delete them in a cleanup.
