@@ -589,7 +589,7 @@ def report(runs, idle=None):
         ("ram_used_peak", "RAM used MiB peak"), ("swap_peak", "swap used MiB peak"), ("gpu_kj", "GPU energy kJ (all)"),
         ("tokens", "generated tokens"))]
     if base_w is not None:
-        rows.append(["J/tok\\*"] + [sums[n]["j_per_token"] for n in names])
+        rows.append(["J/tok\\*"] + [None if sums[n]["j_per_token"] is None else f"{sums[n]['j_per_token']:.2f}" for n in names])
     if any(sums[n]["sound"] for n in names):
         rows += [[label] + [(sums[n]["sound"] or {}).get(k) for n in names] for k, label in (
             ("leq", "sound level dB average (Leq)"), ("median", "sound level dB median"),

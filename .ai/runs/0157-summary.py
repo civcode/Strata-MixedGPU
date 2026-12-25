@@ -199,7 +199,7 @@ def events(runs):
                   'Serial (penalty)', 'hogged', 'K/V OVERFLOW lines', 'PSI stop', 'MemAvailable min', 'Swap peak', 'CPU % avg / peak', 'CPU W', 'J/tok\\*'],
                  [[n, r['after'], r['nonfinite'], len(r['winfail']), r['linkerr'], r['restarts'], ' / '.join(map(str, r['pauses'])),
                    r['wu_pause'], r['serial'], r['hogged'], r['overflow'], r['psi'], r['mem_min'], r['swap'], f"{r['cpu'][0]} / {r['cpu'][1]}", r['cpu_w'],
-                   r['j_token']] for n, r in runs.items()]) + (f'\n{system_probe.jtok_note(BASE_W)}\n' if BASE_W is not None else '')
+                   '-' if r['j_token'] is None else f"{r['j_token']:.2f}"] for n, r in runs.items()]) + (f'\n{system_probe.jtok_note(BASE_W)}\n' if BASE_W is not None else '')
 
 
 def main():

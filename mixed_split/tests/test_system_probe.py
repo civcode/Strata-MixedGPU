@@ -174,7 +174,7 @@ class Sampling(unittest.TestCase):
             text = sp.report({'r1': str(out)}, str(idle))
             self.assertIn('base draw of 31 W', text)                                  # the median: a busy second does not count
             self.assertIn('generated tokens | 1000', text)
-            self.assertIn('J/tok', text)
+            self.assertRegex(text, r'J/tok\\\* \| \d+\.\d\d \|')                       # two decimals
             self.assertIn('amd:card1', text)
             self.assertIn('utilisation % peak | 73', text)
             self.assertIn('junction C peak | 84', text)
