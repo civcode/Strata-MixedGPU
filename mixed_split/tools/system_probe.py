@@ -501,21 +501,55 @@ def peak(xs):
 
 
 def idle_cpu_w(path):
-    """The CPU package's base draw: the median of an idle minute's samples (no model loaded)."""
-    w = sorted(r["cpu_w"] for r in load(path)[1] if r.get("cpu_w") is not None)
-    return round(w[len(w) // 2], 1) if w else None
+    """The CPU package's base draw: the average W of an idle minute (no model loaded)."""
+    r = [(x["cpu_w"], x.get("dt") or 0) for x in load(path)[1] if x.get("cpu_w") is not None]
+    t = sum(dt for _, dt in r)
+    return round(sum(w * dt for w, dt in r) / t, 1) if t else None
 
 
 IN_USE_MIB = 2048                                        # a card with an engine on it; a desktop alone takes less
 
 
-def joules_per_token(cards_w, vram_mib, cpu_w, base_w, seconds, tokens):
-    """J/tok: average W of the cards in use and of the CPU above its base draw, over the time, per token.  None without a CPU
-    reading, a base draw or tokens; a base above the run's own draw is a wrong base, and gives None too."""
-    if cpu_w is None or base_w is None or not tokens or not seconds or cpu_w < base_w:
+def test_of(path):
+    """What of a run is the test, for J/tok: {t0, t1, skip: [(from, to)], share, tokens}; None for a run that is neither a replay nor a live session.
+    A replay: from its first timed request to the end of the last, without the untimed requests of --as-live; the tokens it wrote.
+    A live session: from the first to the last moment in which the server worked on a request; the tokens of its request history."""
+    p = Path(path)
+    res = p.parent / "results" / p.stem[len("system-"):] if p.stem.startswith("system-") else p.parent
+    rep = res / "replay"
+    if (rep / "summary.json").is_file():
+        run = json.loads((rep / "summary.json").read_text())
+        rows = [json.loads(x) for x in open(rep / "requests.jsonl", encoding="utf-8") if x.strip()]
+        tokens = sum(r.get("predicted_n") or r.get("completion_tokens") or 0 for r in rows)
+        if rows and all(r.get("t_start") for r in rows):
+            return {"t0": rows[0]["t_start"], "t1": rows[-1]["t_end"], "skip": [r["t_untimed"] for r in rows if r.get("t_untimed")], "share": 1.0, "tokens": tokens}
+        # replays up to report 0183 did not note the times: the untimed requests are taken out by their share of the time
+        t1, wall, untimed = (rep / "summary.json").stat().st_mtime, run.get("wall_s") or 0, run.get("untimed_s") or 0
+        return {"t0": t1 - wall - untimed, "t1": t1, "skip": [], "share": wall / (wall + untimed), "tokens": tokens} if wall else None
+    if (res / "phases.jsonl").is_file():
+        t = [x["t"] for x in map(json.loads, open(res / "phases.jsonl", encoding="utf-8")) if x.get("state") in ("reading", "generating")]
+        return {"t0": t[0], "t1": t[-1], "skip": [], "share": 1.0, "tokens": tokens_of(path)} if t else None
+    return None
+
+
+def energy(rows, test, base_w):
+    """J/tok (.ai/PROJECT.md): every sample's W of the cards in use and of the CPU package times its seconds, added up over the test, less the CPU's
+    base draw over the same time, divided by the tokens written.  None without a CPU reading, a base draw, or tokens."""
+    if not test or not test["tokens"] or base_w is None:
         return None
-    used = sum(w or 0 for c, w in cards_w.items() if (vram_mib.get(c) or 0) >= IN_USE_MIB)
-    return round((used + cpu_w - base_w) * seconds / tokens, 2)
+    sel = [r for r in rows if test["t0"] <= r["t"] <= test["t1"] and r.get("cpu_w") is not None and not any(a <= r["t"] <= b for a, b in test["skip"])]
+    vram = {}
+    for r in sel:
+        for g in r["gpu"]:
+            vram[g["name"]] = max(vram.get(g["name"], 0), g.get("vram_mib") or 0)
+    s = test["share"] / 1000
+    e = {"cards_kj": sum((g.get("w") or 0) * r["dt"] for r in sel for g in r["gpu"] if vram[g["name"]] >= IN_USE_MIB) * s,
+         "cpu_kj": sum(r["cpu_w"] * r["dt"] for r in sel) * s, "seconds": sum(r["dt"] for r in sel) * test["share"], "tokens": test["tokens"]}
+    e["base_kj"] = base_w * e["seconds"] / 1000
+    if not sel or e["cpu_kj"] < e["base_kj"]:            # a base above the run's own draw is a wrong base
+        return None
+    e["j_per_token"] = (e["cards_kj"] + e["cpu_kj"] - e["base_kj"]) * 1000 / e["tokens"]
+    return e
 
 
 def jtok_note(base_w):
@@ -568,8 +602,7 @@ def summarize(path, base_w=None):
     s["gpu_kj"] = gpu_kj
     tok = tokens_of(path)
     s["tokens"] = tok
-    s["j_per_token"] = joules_per_token({n: v["w_avg"] for n, v in s["gpus"].items()}, {n: v["vram_peak"] for n, v in s["gpus"].items()},
-                                        s["cpu_w_avg"], base_w, s["seconds"], tok)
+    s["energy"] = energy(rows, test_of(path), base_w)
     return s
 
 
@@ -589,7 +622,10 @@ def report(runs, idle=None):
         ("ram_used_peak", "RAM used MiB peak"), ("swap_peak", "swap used MiB peak"), ("gpu_kj", "GPU energy kJ (all)"),
         ("tokens", "generated tokens"))]
     if base_w is not None:
-        rows.append(["J/tok\\*"] + [None if sums[n]["j_per_token"] is None else f"{sums[n]['j_per_token']:.2f}" for n in names])
+        for k, label, form in (("seconds", "the test, s", "{:.0f}"), ("cards_kj", "cards in use, kJ", "{:.1f}"), ("cpu_kj", "CPU package, kJ", "{:.1f}"),
+                               ("base_kj", "less the CPU's base draw, kJ", "{:.1f}"), ("tokens", "tokens written in the test", "{}"),
+                               ("j_per_token", "**J/tok**\\*", "{:.2f}")):
+            rows.append([label] + [form.format(sums[n]["energy"][k]) if sums[n]["energy"] else None for n in names])
     if any(sums[n]["sound"] for n in names):
         rows += [[label] + [(sums[n]["sound"] or {}).get(k) for n in names] for k, label in (
             ("leq", "sound level dB average (Leq)"), ("median", "sound level dB median"),

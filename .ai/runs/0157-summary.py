@@ -6,7 +6,7 @@
 collect(OUT_DIR, NAME) gives one run's figures: start items, replay figures, events, and per physical card over the
 timed part (from the warm-up's end, i.e. the summary's time minus the replay's wall time).
 
-J/tok since 2026-12-25 (.ai/PROJECT.md): the cards in use and the CPU above its base draw, over the session time for the recorded number of tokens.
+J/tok since 2026-12-25 (.ai/PROJECT.md): system_probe.energy(), the total energy of the test over the tokens it wrote.
 The base draw comes from an idle minute, IDLE=SYSTEM-idle.jsonl (default: report 0181's); reports up to 0180 counted every card and the whole CPU."""
 import json, os, re, statistics as S, sys
 from pathlib import Path
@@ -148,9 +148,8 @@ def collect(out, n):
                                 vram=max(val('vram_mib')), settle=settle([t for t, _ in fan], [v for _, v in fan]),
                                 hist=hist([v for _, v in fan]), clk=round(S.median(clk)) if clk else None)
     r['cards_w'] = round(sum(c['w'] for c in r['cards'].values()), 1)
-    st = replay_session.session_time(rd, s)
-    r['j_token'] = system_probe.joules_per_token({a: c['w'] for a, c in r['cards'].items()}, {a: c['vram'] for a, c in r['cards'].items()}, r['cpu_w'], BASE_W,
-                                                 st['reading'] + st['tokens'] / st['rate'] + st['rest'], st['tokens']) if st else None
+    e = system_probe.energy(system_probe.load(d / f'system-{n}.jsonl')[1], system_probe.test_of(d / f'system-{n}.jsonl'), BASE_W)
+    r['j_token'] = round(e['j_per_token'], 2) if e else None
     return r
 
 

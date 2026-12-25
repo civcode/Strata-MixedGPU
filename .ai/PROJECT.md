@@ -170,9 +170,16 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   power is not a cost (the Human User, 2026-12-21: energy per token is not his concern), it is a sign of better
   scheduling, as long as tok/s rises with it (wasted or waiting work also draws power: report 0146's c3 drew more
   at equal tok/s).
-- **J/tok (the Human User, 2026-12-25):** one figure with two decimals, with the CPU's base draw subtracted ("the base draw is not used to generate the token") and cards not in use left out; no second column with the base draw, but a footnote
-  that names the watts subtracted. The base draw is the CPU package in an idle minute with no model loaded (`system_probe.py report --idle`), on the same machine, not the draw at a low load. It covers the CPU package and the
-  cards, not RAM, mainboard or power supply, so it is not comparable with figures from a wall socket. Reports up to 0180 counted every card and the whole CPU package.
+- **J/tok (rule of the Human User, 2026-12-25):** the total energy of a test divided by the tokens it wrote.
+  1. **Record** the power of the CPU package and of every card in use, four times a second (`system_probe.py`).
+  2. **Add it up:** power times time over all samples of the test. Active cards count in full, their idle draw too; cards not in use do not count.
+  3. **Subtract the CPU's base draw:** the average W of an idle minute with no model loaded, times the duration of the test. Measured on the same machine before a series.
+  4. **Divide by the tokens written** in the test, the actual number, not the recorded one.
+  - **The test** runs from the first timed request to the end of the last: reading and pauses are in it; loading, the warm-up and the untimed requests of `--as-live` are not. Live sessions or `--as-live` replays only.
+  - **Shown as** one value with two decimals, from each run's own samples, never from averages in a report; over several runs the median and the range. No second column with the base draw, but this footnote:
+    "\* The CPU's base draw of N W (measured idle, no model loaded) is subtracted, because the tokens do not cause it. Cards not in use are not counted." The 16 GB setup is marked as simulated.
+  - **Limits:** no RAM, mainboard or power supply losses, so not comparable with figures from a wall socket. A replay writes fewer tokens than the recording and reads as much, which makes its value too high, more
+    for slow readers (Chat AI's estimate from report 0180: 10% for the 4070 alone, 5% for 1+2); say so where a table is from replays. Reports up to 0180 counted every card and the whole CPU package.
 - **1+2 against 2x R9700, prompt reading (the Human User, 2026-12-22):** about 10% behind is acceptable. His own
   benchmark set (2026-12-17, `~/workspace/Strata-benchmark`, `bench.sh --long`; older engines, no
   `HSA_ENABLE_SDMA=0` in the AMD-only configs) has 2x R9700 at 3,275 / 4,780 / 5,543 tok/s for 4K / 16K / 32K, against
