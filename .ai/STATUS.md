@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Human User** (handoff 0183 is reported; 2026-12-25). To decide: how the published session figures are made, by live pi sessions or by replays with pi's own sampling.
+Turn holder: **coding agent** (handoff 0184: does our benchmark environment slow the engine down; setup's 1+2 and the Human User's own configuration, eight replays; 2026-12-25). Open after it: how the published session figures are made.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -73,7 +73,9 @@ Turn holder: **Human User** (handoff 0183 is reported; 2026-12-25). To decide: h
   - **Early slices against live, to 50,000 written tokens:** 7.63 against 7.78 s per 1,000 (-1.9%, the same). Thinking is not: 119.7 against 106.8 tok/s.
   - **Each live session against its own replay:** new tokens equal (-0.1%), reading +2 to +9% (0.5 to 2.4 s), total -5.8 to -7.4% (limit 5%). Two causes (Chat AI): decode +4 / +7 / +7% in the greedy replay; and up to 20 s of the
     live total were the request cut off at the end, which `recorded` counted as a pause (fixed). Without the rest: -3.4 / -6.2 / -6.0%.
-  - **Live against live (Chat AI):** the first 10 minutes of the 4070's three recordings took 12.05 / 10.46 / 11.02 s per 1,000 written tokens. So 1+2 does the same work 1.4 times as fast (medians 11.02 against 7.78; at least 1.31).
+  - **Live against live (Chat AI, corrected):** about 1.3x for 1+2 against the 4070 alone in the first 10 minutes (1.28 to 1.43), an estimate for equal shares of thinking. The 1.4x first stated here compared sessions with 45 to 76% thinking (4070) against 30 to 36%.
+  - **The Human User's own session (146.2 tok/s, 15 minutes, 1+2, his configuration) is faster than all eight comparable live sessions in our benchmark** (0128, 0133, 0183), in thinking and in tool calls. The share of thinking explains
+    2 to 5 of the 7 to 11 tok/s. Open: a good run, or something in our benchmark environment (THP off, probes, the recorder). Handoff 0184.
   - Sound (daytime, other noises in the room): median 44 to 46 dB(A), L90 40 to 43 in the live sessions; the meter's distance is not noted.
 - **Report 0182:** 130 unused builds deleted on the Human User's OK, 62.7 GB. Left: the four `build-0093-*` of his config, `out/handoff-0176/clone` (engines of the current runs), two picture readers, and the single engine
   files of reports 0145 to 0173.

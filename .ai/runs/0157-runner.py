@@ -74,8 +74,9 @@ elif mode == 'quick':
     opts = [f"--bench={os.environ['QUICK_ARGS']}"]                              # report 0166
 else:
     raise SystemExit('expected replay|quick NAME')
+# PLAIN (report 0184): THP as the system has it, no system probe
 sys.argv = ['bench_set.py', '--out', str(out), '--serve-from-checkout', '--tool', mode,
-            '--no-thp', name, '--sysprobe', *opts, f'{name}={root}:{config}']
+            *([] if os.environ.get('PLAIN') else ['--no-thp', name, '--sysprobe']), *opts, f'{name}={root}:{config}']
 rc = bench_set.main()
 if rc == 0:
     summary = (out/'summary.md').read_text()
