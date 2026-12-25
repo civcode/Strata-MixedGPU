@@ -5281,11 +5281,13 @@ MIXED_FRONT = None                     # this run's NVIDIA card (a gpus() entry)
 MIXED_LAYERS = None
 MIXED_KV_STREAM = False                # --kv-streaming on: the person wants it even where the cards hold everything
 MIXED_HOST_GB = 0.0                    # the VRAM of this run's AMD cards together
+MIXED_TESTED_PAIR = False              # they are two of 32 GB, and no --layer-split was given
 MIXED_FLAGS = ("--front-exe", "--front-layers", "--front-arg")
 MIXED_REFUSED = {"--split-skip-if-fits": 0, "--batch": 1, "--slots": 1, "--peer-device": 1, "--expert-cache-remote": 1}
 MIXED_SOURCES = ("mixed_split/CMakeLists.txt", "mixed_split/include", "mixed_split/src")
 FRONT_DIR = ROOT / "engine-front"
 FRONT_LAYERS_TESTED = 15               # Qwen3.8-Flash-Next IQ3_XXS, an RTX 4070 Ti SUPER (16 GB) without a display and one R9700 (report 0174); 14 beside two
+MIXED_PAIR_SPLIT = (14, "32")          # the tested 1+2 (c3df14-32, reports 0159 to 0174): 0-13 on the NVIDIA card, 14-31 and 32-47 on the AMD cards
 MIXED_KV_HOST_GB = 15.5                # one AMD card from here on keeps the whole context's KV in VRAM (32 GB: report 0177, 16 GB: 0178)
 FRONT_EXPERTS_PER_LAYER = 512          # this model's: what the front stage's expert cache needs for each of its layers
 # the drafter on the NVIDIA card (the front stage's process), report 0174's settings: "env" entries setup writes
@@ -5377,7 +5379,7 @@ def mixed_single_gpu(a) -> None:
 def mixed_split_pick(a, found, amd_ok) -> None:
     """The mixed split was asked for: the NVIDIA card (the one with the most VRAM), its share of the layers, and every
     AMD card Strata can use (the host's layer split), unless --gpus names them."""
-    global MIXED_CHOICE, MIXED_FRONT, MIXED_LAYERS, MIXED_HOST_GB, MIXED_KV_STREAM
+    global MIXED_CHOICE, MIXED_FRONT, MIXED_LAYERS, MIXED_HOST_GB, MIXED_KV_STREAM, MIXED_TESTED_PAIR
     MIXED_KV_STREAM = getattr(a, "kv_streaming", None) == "on"
     if not mixed_split_available():
         fail("the mixed split (NVIDIA + AMD) is set up from a Strata checkout on Linux", "use --backend hip or --backend cuda")
@@ -5396,6 +5398,7 @@ def mixed_split_pick(a, found, amd_ok) -> None:
     wanted = {int(x) for x in str(a.gpus).split(",") if x.strip().isdigit()} if a.gpus else {a.gpu}
     host = [g for g in amd_ok if g["index"] in wanted] or list(amd_ok)
     MIXED_HOST_GB = sum(float(g.get("vram_gb") or 0) for g in host)
+    MIXED_TESTED_PAIR = len(host) == 2 and min(float(g.get("vram_gb") or 0) for g in host) >= 30 and getattr(a, "layer_split", None) is None
     # the most layers whose experts all fit beside the drafter (report 0174: with some missing, the CPU computes them and every
     # window gets longer): one fewer for the second verifier of a pipelined decode, or for the whole context's KV beside one AMD card
     # with the room for its own (mixed_kv_in_vram), and one for a desktop's VRAM
@@ -5550,6 +5553,18 @@ def mixed_kv_in_vram(name: str, n_amd: int) -> bool:
     return MIXED_CHOICE is True and bool(mixed_front_slots({"model_name": name}, n_amd)) and (n_amd == 1 or MIXED_HOST_GB >= 60)
 
 
+def mixed_pair_split(cfg: dict, old: dict | None, n_amd: int) -> None:
+    """The layer split of the tested 1+2 instead of auto (which chose 31, equally fast: reports 0160, 0176; the Human User, 2026-12-25: c3df14-32 is
+    the default): only in the case that was tested.  A --layer-split of the person stays; a run that did not ask keeps the split of the config it rewrites."""
+    if cfg.get("layer_split") != "auto":
+        return
+    if MIXED_CHOICE is True:
+        if MIXED_TESTED_PAIR and int(MIXED_LAYERS) == MIXED_PAIR_SPLIT[0] and mixed_holds_all(cfg.get("model_name"), n_amd):
+            cfg["layer_split"] = MIXED_PAIR_SPLIT[1]
+    elif old is not None and front_options(old.get("args")) and old.get("gpu") == cfg.get("gpu") and old.get("layer_split"):
+        cfg["layer_split"] = old["layer_split"]
+
+
 def mixed_reader(vision: str, asked, n_amd: int) -> str:
     """The picture reader beside one AMD card: on the CPU also from 24 GB on (vanilla: on the card), because there it takes the room of
     about 770 experts that the CPU then computes; mixed_split_config lets it start with the first picture, so it takes no RAM either.
@@ -5686,6 +5701,7 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         # the CPU reader starts with the first picture and stops after 120 s without one (vanilla's key): about 1 GB of RAM the rest
         # of the time, where 1+1 had 4 to 7 GB free (reports 0177, 0178).  A value the person set stays
         cfg["vision"].setdefault("elastic", True)
+    mixed_pair_split(cfg, old, n_amd)
     out += ["--front-exe", str(front["exe"]), "--front-layers", str(front["layers"])]
     for x in front["args"]:
         out += ["--front-arg", str(x)]

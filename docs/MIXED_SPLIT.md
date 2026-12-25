@@ -50,10 +50,24 @@ model's own answers differ from the recorded ones and are read again as text. Th
 few thousand tokens, and each has a fixed cost. A single long prompt is read
 at about 7,100 tok/s on all three cards, up to the full 256K context, and at about 3,700 tok/s with one R9700 at 16 GB (128K). The limit to
 16 GB is a simulation on a 32 GB card, and those runs kept fewer of the context's K/V cells in VRAM (4,096 per layer) than a real 16 GB card would
-(32,768; [report 0177](../.ai/reports/report-0177.md)): they will be measured again. Setup writes these settings since 2026-12-24, with small differences: `"layer_split": "auto"` where
-the run with two R9700s had `"32"`, setup's own VRAM reserve on the AMD cards, and none of the ROCm variables listed below.
+(32,768; [report 0177](../.ai/reports/report-0177.md)): they will be measured again. Setup writes these settings, with small differences that cost no measurable speed
+([report 0176](../.ai/reports/report-0176.md)): its own VRAM reserve on the AMD cards (700 MiB, measured with 500) and no `HIP_FORCE_DEV_KERNARG=0`.
 
-**Earlier results.** On the tested setup with the best configuration found (IQ3_XXS, the config below), a 15-minute coding-agent session
+The configuration of the last row, with two R9700s, is called **`c3df14-32`** in the reports, and setup writes it for these cards:
+
+| | |
+|---|---|
+| RTX 4070 Ti SUPER | layers 0 to 13 with all their 7,168 experts, and the drafter |
+| First R9700 | layers 14 to 31 with all their 9,216 experts |
+| Second R9700 | layers 32 to 47 with all their 8,192 experts, and the output head |
+| Layer split | `"layer_split": "32"`, `--front-layers 14` |
+| Decode | `--pipeline-windows 2 --spec 5 --mtp-max-t 2 --mtp-window 16384 --spec-min-p 0.5` |
+| `"env"` | `HSA_ENABLE_SDMA=0`, `STRATA_MTP_STAGE0=0`, `STRATA_MIXED_FRONT_DRAFTER=1`, `STRATA_MIXED_C3=1`, `STRATA_MIXED_CHAIN_GATE=1`, `STRATA_MIXED_FRONT_PRIO=1` |
+| VRAM left after loading, 256K context | 0.5 / 9.4 / 10.1 GiB |
+
+The whole file with placeholders for the paths: [`iq3_xxs-c3df14-32.example.json`](../mixed_split/configs/iq3_xxs-c3df14-32.example.json).
+
+**Earlier results,** with an earlier configuration: 15 layers on the NVIDIA card and the drafter on the second R9700. A 15-minute coding-agent session (IQ3_XXS)
 ran at **146 tokens per second** of decoding over the whole session, 163 while writing tool calls, with 83.6% of drafts
 accepted. Details and the speed
 per phase: [TEST_SETUP.md](TEST_SETUP.md#results).
@@ -69,7 +83,7 @@ the experimental **pipelined** decode on the same pair reached a median of **146
 and counting). It was faster for Python and counting but slower for that prose prompt. See
 [report 0100](../.ai/reports/report-0100.md) for the ranges and the settings. Setup uses serial windows with one AMD card, vanilla's own choice for two stages.
 
-Settings: the developer's own config, in daily agent use for two weeks without failures. It is published with
+Settings of the earlier results: the developer's own config up to December 2026, in daily agent use for two weeks without failures. It is published with
 placeholders for the paths as [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json).
 The options that matter for speed:
 
@@ -149,7 +163,7 @@ numbered as setup lists them ("Your AMD GPUs: GPU 0: ..."):
 ```
 
 With one AMD card, setup writes `"gpu": 0` (one number) and no layer split, and `--pipeline-windows 0`; with two or
-more, a list, `"layer_split": "auto"` and `--pipeline-windows 2` (see Tuning). If the AMD cards sit in slots of
+more, a list, a layer split (`"32"` for the tested cards, model and 14 layers, otherwise `"auto"`) and `--pipeline-windows 2` (see Tuning). If the AMD cards sit in slots of
 different speed, take the faster one for a single card: the hand-off and expert loading go through its link.
 Already have the model? See the next section: setup downloads nothing it can find. Add `--vision no` for text only
 and `--no-start` to install without starting.
@@ -282,7 +296,7 @@ given to the host. Useful ones:
 | `"backend"` | `"hip"` | The host is the HIP engine. |
 | `"exe"` | the HIP build's `strata` (`engine/strata`) | Built with `STRATA_MIXED_SPLIT`. |
 | `"gpu"` | `0` for one AMD card, or a list such as `[0, 1]` for more | Selects the AMD cards. |
-| `"layer_split"` | `"auto"` for two or more; omit for one | Vanilla spreads the remaining layers over multiple AMD cards. With one AMD card and pipelining, the engine automatically puts two stages on that card. |
+| `"layer_split"` | `"32"` for the tested 1+2, else `"auto"` for two or more; omit for one | The first layer of the second AMD card. `"auto"`: vanilla spreads the remaining layers over the AMD cards; on the test machine it chose 31, equally fast ([report 0160](../.ai/reports/report-0160.md)). If you change `--front-layers`, change it too or use `"auto"`. With one AMD card and pipelining, the engine automatically puts two stages on that card. |
 | `"parallel"` | `1` | One request at a time. |
 | `"env"` | `{"HSA_ENABLE_SDMA": "0"}` | Required (safety rule above). |
 | `STRATA_MIXED_FRONT_DRAFTER` | `"1"` in `"env"` | The draft layer runs on the NVIDIA card (about 1.3 GB there). Setup writes it since 2026-12-24 when you choose MixedGPU; a config from before keeps its drafter on the last AMD card until you run `./setup.sh --setup` and choose MixedGPU again. If the NVIDIA card cannot load it, the last AMD card does. `"0"` keeps it there. |
@@ -300,7 +314,7 @@ front stage itself.
 chunk waits for the previous one); `STRATA_MIXED_CKPT_AHEAD=0` stops the NVIDIA card from reading ahead past a checkpoint (every 16K
 tokens; with it, 128K prompts are read 37% faster on three cards, [report 0173](../.ai/reports/report-0173.md)); `STRATA_SPLIT_TIMING=1` logs the time spent in the front stage and the link.
 
-A shortened example of what setup writes for two AMD cards (paths abbreviated; the developer's earlier config, with the drafter on the last
+A shortened example of what setup writes for two AMD cards, `c3df14-32` (paths abbreviated; the developer's earlier config, with the drafter on the last
 AMD card, is [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json)):
 
 ```json
@@ -313,7 +327,7 @@ AMD card, is [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/c
           "--front-arg", "--expert-cache", "--front-arg", "7168"],
  "backend": "hip",
  "gpu": [0, 1],
- "layer_split": "auto",
+ "layer_split": "32",
  "parallel": 1,
  "env": {"HSA_ENABLE_SDMA": "0", "STRATA_MTP_STAGE0": "0", "STRATA_MIXED_FRONT_DRAFTER": "1", "STRATA_MIXED_C3": "1",
          "STRATA_MIXED_CHAIN_GATE": "1", "STRATA_MIXED_FRONT_PRIO": "1"}

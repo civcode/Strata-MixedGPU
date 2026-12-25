@@ -346,3 +346,5 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
   `--kv-resident` out (`mixed_kv_in_vram`), as beside two cards that hold every expert. A 16 GB AMD card keeps 15 layers and the KV streaming.
 - `setup.py` (2026-12-24, report 0178 and the Human User): the settings above also beside one 16 GB AMD card (`MIXED_KV_HOST_GB` 15.5). Beside one AMD card the picture reader runs on the CPU
   (`mixed_reader`, one marked hook in `main()`) and on demand (vanilla's `"elastic": true`).
+- `setup.py` (2026-12-25, the Human User: `c3df14-32` is the default): beside two 32 GB AMD cards, with the tested model, 14 layers and no display on the NVIDIA card, setup writes
+  `"layer_split": "32"` instead of `"auto"` (`mixed_pair_split`). `--layer-split` wins; everything else stays on auto; a run that does not ask keeps the split.

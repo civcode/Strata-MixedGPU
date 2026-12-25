@@ -4,19 +4,19 @@
 1
 
 ## Objective
-Record the two new agent tasks `pi-python` and `pi-web`, 10 minutes each, on 1+2 with the c3df configuration. The Human User, 2026-12-25: "i dont want to use strata-iq3_xxs-mixed-maxperf.json for the following tests. use the new
-c3df... config".
+Record the two new agent tasks `pi-python` and `pi-web`, 10 minutes each, on 1+2 with `c3df14-32`. The Human User, 2026-12-25: "c3df14-32 stays the default. i dont see a benefit in 12-live".
 
 **First rule: `HSA_ENABLE_SDMA=0` in every GPU run.**
 
 ## Context
-- **c3df** = the 4070 is a pipeline stage of its own (C3) with the drafter on it (DF), 14 layers there, the rest on the two R9700s. Its current form is report 0180's `12-live` (report 0176's engines), which reports 0183, 0185 and 0186 used.
-  `strata-iq3_xxs-mixed-maxperf.json` is not used. The runner refuses anything but c3df.
+- **`c3df14-32`:** the 4070 is a pipeline stage of its own (C3) with the drafter on it (DF) and layers 0-13; 14-31 and 32-47 on the two R9700s. The runner takes report 0174's `b-late-12` with report 0176's engines and refuses anything else.
+  `12-live` (split 31, in reports 0180 to 0186) and `strata-iq3_xxs-mixed-maxperf.json` are no longer used. Reports 0160 and 0176 found the splits equally fast, so the C++ sessions of report 0183 and report 0186 stay the comparison; name the
+  split in the tables.
 - **Report 0186:** the documents task was slower in tool calls (129.0 tok/s against 154.5 to 161.7) and faster in thinking than C++. Now code in two other languages. The recordings are for the night run.
 - One run per task: a first look, not a benchmark figure.
 
 ## Tasks
-1. **Before:** `python3 -m pytest mixed_split/tests` (165); `.ai/runs/0187-runner.py check` prints "c3df: ..."; otherwise stop and report. No other Strata server is running and no other program has memory on the three cards beyond the desktop.
+1. **Before:** `python3 -m pytest mixed_split/tests` (167); `.ai/runs/0187-runner.py check` prints "c3df14-32: ..."; otherwise stop and report. No other Strata server is running and no other program has memory on the three cards beyond the desktop.
    Nothing at `~/tmp/strata-pi-work/work` and `~/tmp/strata-pi-work/pi-agent`. Start the sound level meter's service as in report 0181 if it is not running; without the meter, go on without the sound level.
 2. **Two runs,** each detached in a transient user service with the user's `PATH` (as in report 0186), in this order: `.ai/runs/0187-runner.py python`, `.ai/runs/0187-runner.py web`. No build.
 3. `.ai/runs/0187-compare.py`; `system_probe.py report --idle out/handoff-0181/system-idle.jsonl` for both runs and report 0186's; the timed part as in report 0186 (`0186-timed.py`).

@@ -32,16 +32,29 @@ of a wider link was not measured.
 | Build | HIP: `STRATA_PREFILL_MMQ=ON`, `STRATA_MMQ=ON`, `STRATA_MIXED_SPLIT=ON`, gfx1201; CUDA: `STRATA_MIXED_SPLIT=ON`, sm_89; Release; the commands are in [MIXED_SPLIT.md](MIXED_SPLIT.md#build-by-hand). Setup builds the same way. |
 | Model | Qwen3.8-Flash-Next, GSQ-RCO IQ3_XXS (daily use and most measurements); Q2_0 in earlier tests |
 
-## Layer placement
+## Current configuration: `c3df14-32`
+
+The published comparison with the NVIDIA card alone ([MIXED_SPLIT.md](MIXED_SPLIT.md#performance)) was measured with this configuration, and setup writes it for these cards.
+The file: [`iq3_xxs-c3df14-32.example.json`](../mixed_split/configs/iq3_xxs-c3df14-32.example.json).
+
+| Device | Layers | Role |
+| --- | --- | --- |
+| RTX 4070 Ti SUPER (CUDA process) | 0 – 13 (14 layers) | front stage, MTP drafter |
+| First R9700 (HIP process) | 14 – 31 (18 layers) | host |
+| Second R9700 (HIP process) | 32 – 47 (16 layers) | host, output head |
+
+The rest of this page, with its results and the two weeks of daily use, describes the **earlier configuration** with 15 layers on the NVIDIA card and the drafter on the second R9700.
+
+## Layer placement (earlier configuration)
 
 | Device | Layers | Role |
 | --- | --- | --- |
 | RTX 4070 Ti SUPER (CUDA process) | 0 – 14 (15 layers) | front stage |
 | 2× R9700 (HIP process) | 15 – 47, split by vanilla's `layer_split: auto` | host: the rest of the layers, output head, MTP drafter, caches, API |
 
-## Configuration
+## Configuration (earlier)
 
-The configuration in daily use is published with placeholders for the paths:
+The configuration in daily use up to December 2026 is published with placeholders for the paths:
 [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json). It has been in
 daily coding-agent use for two weeks (up to 2026-12-10) without a failure.
 

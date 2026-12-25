@@ -1,7 +1,9 @@
 # Example run configs (test machine)
 
-**Start here:** `iq3_xxs-mixed.example.json` is the developer's daily IQ3_XXS mixed config (two weeks of agent use
-without failures up to 2026-12-10). Set `TAG` to your build tag (`build-<tag>-hip`, `-cuda`, `-vision-*`).
+**Start here:** `iq3_xxs-c3df14-32.example.json` is the tested configuration for one RTX 4070 Ti SUPER and two R9700s, as setup writes it.
+
+`iq3_xxs-mixed.example.json` is the developer's earlier IQ3_XXS mixed config (two weeks of agent use
+without failures up to 2026-12-10; 15 layers, the drafter on the second R9700). Set `TAG` to your build tag (`build-<tag>-hip`, `-cuda`, `-vision-*`).
 The files below are earlier measurement configs from the development record.
 
 `mixed.example.json` (CUDA [0,15) + HIP [15,33) + [33,48)) and `hiponly.example.json` (the report 0067 HIP-only

@@ -311,6 +311,51 @@ class Config(Base):
         setup.mixed_split_config(again)
         self.assertEqual(sorted(again["args"]), sorted(cfg["args"]))
 
+    def test_the_tested_1_plus_2_is_split_at_layer_32(self):           # c3df14-32
+        self.pick(display=False)
+        cfg = generated([0, 1])
+        setup.mixed_split_config(cfg)
+        self.assertEqual(cfg["layer_split"], "32")
+        setup.MIXED_CHOICE = None                                      # a later run that did not ask keeps it, on the same cards
+        again = generated([0, 1])
+        setup.mixed_split_config(again, cfg)
+        self.assertEqual(again["layer_split"], "32")
+        other = generated([0, 2])
+        setup.mixed_split_config(other, cfg)
+        self.assertEqual(other["layer_split"], "auto")
+        self.pick(display=False)
+        own = {**generated([0, 1]), "layer_split": "30"}               # the person's --layer-split
+        setup.mixed_split_config(own)
+        self.assertEqual(own["layer_split"], "30")
+        for kw in ({"display": True}, {"display": False, "front_layers": 13}, {"display": False, "layer_split": "auto"}):
+            with self.subTest(kw=kw):                                  # anything that was not tested: auto
+                self.pick(**kw)
+                cfg = generated([0, 1])
+                setup.mixed_split_config(cfg)
+                self.assertEqual(cfg["layer_split"], "auto")
+        with mock.patch.dict(AMD[1], {"vram_gb": 48.0}), mock.patch.dict(AMD[0], {"vram_gb": 16.0}):
+            self.pick(display=False)                                   # 64 GB together, but not two of 32 GB
+            cfg = generated([0, 1])
+            setup.mixed_split_config(cfg)
+            self.assertEqual(cfg["layer_split"], "auto")
+
+    def test_the_documentation_shows_what_setup_writes_for_1_plus_2(self):
+        self.pick(display=False)
+        cfg = generated([0, 1])
+        setup.mixed_split_config(cfg)
+        root = Path(setup.__file__).resolve().parent
+        example = json.loads((root / "mixed_split/configs/iq3_xxs-c3df14-32.example.json").read_text())
+        page = (root / "docs/MIXED_SPLIT.md").read_text(encoding="utf-8")
+        short = json.loads(page.split("```json\n", 1)[1].split("```", 1)[0])
+        for name, doc in (("example", example), ("page", short)):
+            with self.subTest(doc=name):
+                for key in ("layer_split", "env", "gpu", "parallel"):
+                    self.assertEqual(doc[key], cfg[key])
+                self.assertEqual(setup.front_options(doc["args"])["layers"], "14")
+                self.assertEqual(setup.front_options(doc["args"])["args"], setup.front_options(cfg["args"])["args"])
+                self.assertEqual(draft(doc), draft(cfg))
+                self.assertEqual(setup.flag_value(doc["args"], "--pipeline-windows"), "2")
+
     def test_the_server_does_not_size_the_amd_card_by_the_nvidia_cards_memory(self):      # report 0177
         from strata_control import vram_fit
         cfg = generated(0)
