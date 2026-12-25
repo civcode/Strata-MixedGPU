@@ -75,7 +75,9 @@ Turn holder: **Human User** (handoff 0185 is reported: replays with pi's own ans
   **Report 0186 (one live session on 1+2, beside report 0183's three C++ sessions):** the task works, but fills only 10 minutes: all 11 items written by minute 8, pi ended by itself at 10.4. Thinking 118.8 tok/s (C++ 103.8 to 111.0),
   tool calls 129.0 (154.5 to 161.7), drafts accepted 76.3% (81.6 to 82.4%), J/tok 4.11 (3.90 to 4.00). 26 of 28 contradictions found. One run: a first look. The recording is in `out/handoff-0186/recordings/documents/`.
   10 minutes per task (the Human User, 2026-12-25).
-  **Handoff 0187 (open):** Python and web once each on 1+2 with `c3df14-32`, then the night run.
+  **Report 0187 (one live session each on 1+2, `c3df14-32`):** both tasks fill the time, pi was stopped in the middle. Thinking / tool calls in tok/s: Python 102.8 / 155.8, web 106.7 / 157.8, as C++ (103.8 to 111.0 / 154.5 to 161.7); only
+  documents differs (118.8 / 129.0). J/tok 4.04 and 4.01. The report says the other differences between `c3df14-32` and `12-live` (reserve, `HIP_FORCE_DEV_KERNARG`, two logging and wait variables) were not measured: report 0176's `t12` against `s12-kv0`
+  had all of them together, thinking -0.5%, tool calls -0.3%, prompts +0.2%; the expert profiles are identical (report 0175). Recordings for all four tasks are there. Next: the night run.
 - **`c3df14-32` is the default of 1+2 (the Human User, 2026-12-25).** Reports 0180 to 0186 ran with `12-live`, what setup wrote with `"layer_split": "auto"` (31): equally fast (reports 0160, 0176), but it had crept in without him knowing. Setup now writes
   32 for the tested cards; the documentation shows the configuration by name, and a test keeps both in step.
 - **The path from the engine to our tok/s checked (Chat AI, 2026-12-25, on the Human User's request):** code read, and Strata's server run with a stand-in engine of known speed (`.ai/runs/verify-speed.py`, no GPU).
