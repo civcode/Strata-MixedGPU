@@ -141,11 +141,11 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   **Two slices, two jobs** (the Human User, 2026-12-23):
   - **Naming the prompt figure of a replay (the Human User, 2026-12-24):** "Prompts, average of all, tok/s", never just "Prompt, tok/s": it is every newly read token over
     all reading time, so many short prompts with a fixed cost each. Give the reading time in seconds beside it; single long prompts (quick bench) keep their length as label.
-  - **Decode speed (agreed with the Human User, 2026-12-25):**
-    1. Decode speed = all tokens / all seconds, as in his script (`phase_tps.py`). Never an average of the phase speeds, neither by tokens nor by a fixed share of time (reports 0128 and 0133 did that for "effective").
+  - **Decode speed (the Human User, 2026-12-25):**
+    1. Measured and compared are two values only: **thinking tok/s and tool calls tok/s**, each its tokens / its seconds, as in his script (`phase_tps.py`). No overall or weighted value in a table or a comparison.
     2. Setups are compared on the same work: the same slices of the same recordings.
-    3. **Comparisons use thinking tok/s and tool calls tok/s only, never the overall value** (the Human User, 2026-12-25: "stop comparing weighted values"). The overall value depends on how much the model happened to think, also between two
-       replays of one slice; so do tokens per step and the share of accepted drafts. It describes one session, with its share of thinking beside it, and stands in no comparison table.
+    3. The evaluation may say in a sentence what this means in use, always for the same two sessions: "in a typical session with 30% thinking and 70% tool calls effectively X tok/s, with 50/50 Y tok/s". The shares are shares of the tokens;
+       X = 1 / (0.3 / thinking + 0.7 / tool calls), all tokens / all seconds of such a session. It is calculated, not measured, and the text says so.
   - **Session time and speedup (the Human User, 2026-12-24):** every report with replays shows both, from `replay_session.py summary ... --ref nv`. The session time is for the same number of written tokens
     in every setup (the recording's), because setups write up to a fifth more or less in a replay; the speedup includes the agent's pauses. A stated speedup is the median over the nine
     slices with its range; one slice is named as one slice. **Only from replays run with `--as-live` (report 0180: within 1.1% of
