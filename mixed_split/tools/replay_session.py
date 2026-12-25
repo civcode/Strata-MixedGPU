@@ -348,7 +348,9 @@ def recorded(recs: list) -> dict:
     t = [r.get('timings') or {} for r in recs]
     new = [x['prompt_tokens'] - ((x.get('prompt_tokens_details') or {}).get('cached_tokens') or 0) for x in u if x.get('prompt_tokens')]
     ms = lambda k: sum(x.get(k) or 0 for x in t) / 1000
-    total = (recs[-1].get('t_end') or 0) - (recs[0].get('t_start') or 0)
+    # a request cut off when the agent was stopped has no figures: its time is work, not a pause, and is left out (report 0183)
+    cut = sum((r.get('t_end') or 0) - (r.get('t_start') or 0) for r in recs if not r.get('timings'))
+    total = (recs[-1].get('t_end') or 0) - (recs[0].get('t_start') or 0) - cut
     return dict(requests=len(recs), with_usage=len(new), new_tokens=sum(new), written=sum(x.get('completion_tokens') or 0 for x in u),
                 reading=ms('prompt_ms'), writing=ms('predicted_ms'), rest=total - ms('prompt_ms') - ms('predicted_ms'), total=total)
 

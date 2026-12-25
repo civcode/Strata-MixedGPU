@@ -218,6 +218,28 @@ class Sampling(unittest.TestCase):
             self.assertIn('fan RPM peak | 1850', text)
             self.assertIn('sound level dB average (Leq) | 41.5', text)
 
+    def test_a_failed_reading_of_the_energy_counter_does_not_stop_the_sampler(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            fake_proc(d / 'proc', 100)
+            fake_sys(d / 'sys')
+            f = d / 'sys/class/powercap/intel-rapl:0/energy_uj'
+            smp = sp.Sampler(str(d / 'o.jsonl'), 100, interval=0.05, proc=d / 'proc', sys_root=d / 'sys', nvidia_cmd=['true'], sound_cmd=['true'])
+            th = threading.Thread(target=smp.run)
+            th.start()
+            time.sleep(0.4)
+            write(f, '')                                                            # read as nothing for a moment
+            time.sleep(0.2)
+            write(f, '9000000\n')
+            time.sleep(0.3)
+            alive = th.is_alive()
+            smp.halt.set()
+            th.join(10)
+            self.assertTrue(alive)
+            w = [r['cpu_w'] for r in sp.load(d / 'o.jsonl')[1]]
+            self.assertIn(None, w[1:-1])
+            self.assertIsNotNone(w[-1])
+
     def test_rapl_unreadable(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)

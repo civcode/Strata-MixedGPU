@@ -146,6 +146,8 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
     slices with its range; one slice is named as one slice. **Only from replays run with `--as-live` (report 0180: within 1.1% of
     the live session's total).** Without it a replay reads 2.2 to 2.8 times the new tokens of the recorded session: decode is not affected, session time and speedup are too large, and its prompt
     average cannot be compared with one from `--as-live`.
+    **Greedy replays write too fast (report 0183):** decode 4 to 7% above the live session on 1+2, 3% on the 4070 alone (report 0180), because pi samples and a greedy run accepts more drafts.
+    So speedups of 1+2 from greedy replays are a few percent too high. `--sampling recorded` keeps pi's own settings; not measured with `--as-live` yet.
   - **The development slice, `session-0156a` late** (`--start 66 --limit 42`): for comparing configs. Report 0157
     chose it because its differences between configs lie closest to the medians over the nine slices. Its absolute
     rates are low (49% thinking, a long context): about 5% below the typical slice in decode.

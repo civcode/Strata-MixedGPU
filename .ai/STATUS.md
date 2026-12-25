@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **coding agent** (handoff 0183: three live pi sessions of 10 minutes on 1+2 against corrected replays of the first slices; 2026-12-25). The night run for the published session times (three whole recordings, every setup) waits for its result and the Human User's word.
+Turn holder: **Human User** (handoff 0183 is reported; 2026-12-25). To decide: how the published session figures are made, by live pi sessions or by replays with pi's own sampling.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,13 @@ Turn holder: **coding agent** (handoff 0183: three live pi sessions of 10 minute
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0183 (1+2: three live pi sessions of 10 minutes, the three early slices and the three live sessions replayed with `--as-live`):**
+  - **Live sessions repeat well:** reading and writing per 1,000 written tokens 7.64 / 7.49 / 7.68 s, decode 136.8 / 140.1 / 136.1 tok/s.
+  - **Early slices against live, to 50,000 written tokens:** 7.63 against 7.78 s per 1,000 (-1.9%, the same). Thinking is not: 119.7 against 106.8 tok/s.
+  - **Each live session against its own replay:** new tokens equal (-0.1%), reading +2 to +9% (0.5 to 2.4 s), total -5.8 to -7.4% (limit 5%). Two causes (Chat AI): decode +4 / +7 / +7% in the greedy replay; and up to 20 s of the
+    live total were the request cut off at the end, which `recorded` counted as a pause (fixed). Without the rest: -3.4 / -6.2 / -6.0%.
+  - **Live against live (Chat AI):** the first 10 minutes of the 4070's three recordings took 12.05 / 10.46 / 11.02 s per 1,000 written tokens. So 1+2 does the same work 1.4 times as fast (medians 11.02 against 7.78; at least 1.31).
+  - Sound (daytime, other noises in the room): median 44 to 46 dB(A), L90 40 to 43 in the live sessions; the meter's distance is not noted.
 - **Report 0182:** 130 unused builds deleted on the Human User's OK, 62.7 GB. Left: the four `build-0093-*` of his config, `out/handoff-0176/clone` (engines of the current runs), two picture readers, and the single engine
   files of reports 0145 to 0173.
 - **Sound level in every sampled run (the Human User, 2026-12-24):** `system_probe.py` stores the reading of the SLM-441 meter beside fan, power and temperature when `slm` is installed

@@ -428,7 +428,7 @@ class Sampler:
                             e.append((int(p.read_text()), rng))
                         except (OSError, ValueError):
                             e.append((None, rng))
-                    if prev_e is not None and all(x[0] is not None for x in e) and dt > 0:
+                    if prev_e is not None and all(x[0] is not None for x in e + prev_e) and dt > 0:
                         cpu_w = 0.0
                         for (v, rng), (pv, _) in zip(e, prev_e):
                             d = v - pv if v >= pv else v + rng - pv

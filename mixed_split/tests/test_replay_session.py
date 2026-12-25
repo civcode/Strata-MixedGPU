@@ -140,6 +140,13 @@ def test_recorded_figures_are_the_live_sessions():
     assert (round(s["reading"], 3), round(s["writing"], 3), round(s["total"], 3), round(s["rest"], 3)) == (1.0, 2.0, 4.3, 1.3)
 
 
+def test_recorded_leaves_out_a_request_cut_off_at_the_end():
+    cancelled = dict(record([SYS, ASK, CALL, RESULT], 160, 139, 30, 14.5, 34.5, seq=3), usage=None, timings=None, client_cancelled=True)
+    s = replay_session.recorded([FIRST, SECOND, cancelled])
+    assert (s["requests"], s["with_usage"]) == (3, 2)
+    assert (round(s["total"], 3), round(s["rest"], 3)) == (4.5, 1.5)               # its 20 s are not a pause
+
+
 def test_as_live_run_leaves_the_untimed_requests_out(tmp_path, monkeypatch):
     rec = tmp_path / "rec.jsonl"
     rec.write_text("".join(json.dumps(r) + "\n" for r in (FIRST, SECOND)))
