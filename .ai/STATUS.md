@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **coding agent** (handoff 0184: does our benchmark environment slow the engine down; setup's 1+2 and the Human User's own configuration, eight replays; 2026-12-25). Open after it: how the published session figures are made.
+Turn holder: **Human User** (handoff 0184 is reported; 2026-12-25). To decide: how the published session figures are made; whether his daily configuration changes to setup's 1+2.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,12 @@ Turn holder: **coding agent** (handoff 0184: does our benchmark environment slow
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0184 (agent-session slice, greedy, `--as-live`, two runs each):**
+  - **Our benchmark environment does not slow the engine down:** decode without THP switch and system probe against with them -0.4% (setup's 1+2) and -0.2% (the Human User's configuration). Not tested on the 4070 alone and 1+1, where the
+    old memory reading took 0.28 and 0.38 s of every second; it is once a minute now.
+  - **Setup's 1+2 and the Human User's configuration (15 layers, drafter on the second R9700, `build-0093`) write equally fast:** 149.3 against 150.2 tok/s. Setup's reads in 26.5 s against 31.1 (-15%) and is much quieter: second R9700
+    140 W, fan 37%, 97 C hottest against 215 W, 56%, 105 C; median 44.1 dB(A) (one run) against 53.1 and 53.2. The cards draw about 440 against 491 W: more power, no more speed.
+  - **His live 146.2 tok/s is not explained by the environment or by his configuration.** Left: the text of that session, or how pi was started.
 - **Report 0183 (1+2: three live pi sessions of 10 minutes, the three early slices and the three live sessions replayed with `--as-live`):**
   - **Live sessions repeat well:** reading and writing per 1,000 written tokens 7.64 / 7.49 / 7.68 s, decode 136.8 / 140.1 / 136.1 tok/s.
   - **Early slices against live, to 50,000 written tokens:** 7.63 against 7.78 s per 1,000 (-1.9%, the same). Thinking is not: 119.7 against 106.8 tok/s.
