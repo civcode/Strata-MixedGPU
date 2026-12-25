@@ -170,6 +170,9 @@ The NVIDIA card (driver `nvidia`, `nvidia-smi`), the two AMD cards (driver `amdg
   power is not a cost (the Human User, 2026-12-21: energy per token is not his concern), it is a sign of better
   scheduling, as long as tok/s rises with it (wasted or waiting work also draws power: report 0146's c3 drew more
   at equal tok/s).
+- **J/tok (the Human User, 2026-12-25):** one figure, with the CPU's base draw subtracted ("the base draw is not used to generate the token") and cards not in use left out; no second column with the base draw, but a footnote
+  that names the watts subtracted. The base draw is the CPU package in an idle minute with no model loaded (`system_probe.py report --idle`), on the same machine, not the draw at a low load. It covers the CPU package and the
+  cards, not RAM, mainboard or power supply, so it is not comparable with figures from a wall socket. Reports up to 0180 counted every card and the whole CPU package.
 - **1+2 against 2x R9700, prompt reading (the Human User, 2026-12-22):** about 10% behind is acceptable. His own
   benchmark set (2026-12-17, `~/workspace/Strata-benchmark`, `bench.sh --long`; older engines, no
   `HSA_ENABLE_SDMA=0` in the AMD-only configs) has 2x R9700 at 3,275 / 4,780 / 5,543 tok/s for 4K / 16K / 32K, against

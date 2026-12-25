@@ -73,6 +73,18 @@ class Units(unittest.TestCase):
         self.assertEqual(sp.classify(['/h/.cargo/bin/slm', 'watch', '--json']), 'probe')
 
 
+class JoulesPerToken(unittest.TestCase):
+    CARDS, VRAM = {'nv': 164.0, 'a': 13.0, 'b': 13.0}, {'nv': 15000, 'a': 60, 'b': None}
+
+    def test_cards_in_use_and_cpu_above_its_base(self):
+        self.assertEqual(sp.joules_per_token(self.CARDS, self.VRAM, 103.0, 33.0, 100, 10000), 2.34)      # (164 + 70) W, the idle cards left out
+
+    def test_no_figure_from_a_wrong_or_missing_base(self):
+        self.assertIsNone(sp.joules_per_token(self.CARDS, self.VRAM, 36.0, 44.0, 100, 10000))            # more than the run drew itself
+        self.assertIsNone(sp.joules_per_token(self.CARDS, self.VRAM, 36.0, None, 100, 10000))
+        self.assertIsNone(sp.joules_per_token(self.CARDS, self.VRAM, None, 30.0, 100, 10000))
+
+
 class SoundLevel(unittest.TestCase):
     def row(self, at, db, w='A'):
         return {'sound': {'at': at, 'db': db, 'weighting': w}}
@@ -156,9 +168,13 @@ class Sampling(unittest.TestCase):
             self.assertTrue(any(r['cpu_w'] for r in rows))
             # a run's phases next to it give joules per token
             write(d / 'results' / 'r1' / 'phases.jsonl', json.dumps({'history': [{'engine_generated': 520, 'output_tokens': 518}, {'output_tokens': 480}]}))
-            text = sp.report({'r1': str(out)})
+            idle = d / 'idle.jsonl'
+            write(idle, json.dumps({'start': 0}) + '\n' + ''.join(json.dumps({'t': i, 'dt': 1, 'cpu_w': w}) + '\n' for i, w in enumerate((30.0, 31.0, 90.0))))
+            self.assertNotIn('J/tok', sp.report({'r1': str(out)}))                    # no idle minute, no figure
+            text = sp.report({'r1': str(out)}, str(idle))
+            self.assertIn('base draw of 31 W', text)                                  # the median: a busy second does not count
             self.assertIn('generated tokens | 1000', text)
-            self.assertIn('J per token (GPUs)', text)
+            self.assertIn('J/tok', text)
             self.assertIn('amd:card1', text)
             self.assertIn('utilisation % peak | 73', text)
             self.assertIn('junction C peak | 84', text)

@@ -2,7 +2,7 @@
 """CPU, RAM and GPU power while a benchmark runs (the Human User, 2026-12-19), four samples a second.
 
     system_probe.py sample --out SYSTEM.jsonl [--root PID] [--interval 0.25] [--pss-every 4]
-    system_probe.py report RUN=SYSTEM.jsonl [RUN=SYSTEM.jsonl ...] [--markdown OUT.md]
+    system_probe.py report RUN=SYSTEM.jsonl [RUN=SYSTEM.jsonl ...] [--idle IDLE.jsonl] [--markdown OUT.md]
 
 `sample` writes one JSON line per sample, until SIGTERM or SIGINT; the first line holds what was found:
 - cpu: utilisation of all cores together and per core, from /proc/stat (the share of the interval not idle or iowait);
@@ -29,8 +29,9 @@ energy is the sum of power x interval.
 
 `report` gives per run: CPU average and peak, CPU package W where read, RAM used average and peak, swap peak, PSS per
 process group (average and peak), and per GPU utilisation (average and peak), average and peak W, energy in kJ and peak VRAM. When the run's
-phases.jsonl (phase_probe.py) is in the results folder next to it, also generated tokens and joules per token (all GPUs,
-and all GPUs plus CPU package where read).
+phases.jsonl (phase_probe.py) is in the results folder next to it, also generated tokens and, with --idle, J/tok: the
+cards in use and the CPU package, less the CPU's base draw, which the tokens do not cause (the Human User, 2026-12-25).
+--idle is a `sample` of about a minute with no model loaded; a footnote gives the base draw it found.
 """
 import argparse, json, math, os, shutil, signal, subprocess, sys, threading, time
 from pathlib import Path
@@ -499,7 +500,30 @@ def peak(xs):
     return round(max(xs), 1) if xs else None
 
 
-def summarize(path):
+def idle_cpu_w(path):
+    """The CPU package's base draw: the median of an idle minute's samples (no model loaded)."""
+    w = sorted(r["cpu_w"] for r in load(path)[1] if r.get("cpu_w") is not None)
+    return round(w[len(w) // 2], 1) if w else None
+
+
+IN_USE_MIB = 2048                                        # a card with an engine on it; a desktop alone takes less
+
+
+def joules_per_token(cards_w, vram_mib, cpu_w, base_w, seconds, tokens):
+    """J/tok: average W of the cards in use and of the CPU above its base draw, over the time, per token.  None without a CPU
+    reading, a base draw or tokens; a base above the run's own draw is a wrong base, and gives None too."""
+    if cpu_w is None or base_w is None or not tokens or not seconds or cpu_w < base_w:
+        return None
+    used = sum(w or 0 for c, w in cards_w.items() if (vram_mib.get(c) or 0) >= IN_USE_MIB)
+    return round((used + cpu_w - base_w) * seconds / tokens, 2)
+
+
+def jtok_note(base_w):
+    return (f"\\* The CPU's base draw of {base_w:g} W (measured idle, no model loaded) is subtracted, because the tokens do not cause it. "
+            "Cards not in use are not counted.")
+
+
+def summarize(path, base_w=None):
     head, rows = load(path)
     s = {"samples": len(rows), "seconds": round(sum(r.get("dt") or 0 for r in rows), 1),
          "cpu_avg": avg(r.get("cpu") for r in rows), "cpu_peak": peak(r.get("cpu") for r in rows),
@@ -544,8 +568,8 @@ def summarize(path):
     s["gpu_kj"] = gpu_kj
     tok = tokens_of(path)
     s["tokens"] = tok
-    s["j_per_token_gpu"] = round(gpu_kj * 1000 / tok, 3) if tok else None
-    s["j_per_token_gpu_cpu"] = round((gpu_kj + s["cpu_kj"]) * 1000 / tok, 3) if tok and s["cpu_kj"] is not None else None
+    s["j_per_token"] = joules_per_token({n: v["w_avg"] for n, v in s["gpus"].items()}, {n: v["vram_peak"] for n, v in s["gpus"].items()},
+                                        s["cpu_w_avg"], base_w, s["seconds"], tok)
     return s
 
 
@@ -555,21 +579,23 @@ def table(head, rows):
     return "\n".join(out)
 
 
-def report(runs):
-    sums = {n: summarize(p) for n, p in runs.items()}
+def report(runs, idle=None):
+    base_w = idle_cpu_w(idle) if idle else None
+    sums = {n: summarize(p, base_w) for n, p in runs.items()}
     names = list(sums)
     rows = [[label] + [sums[n].get(k) for n in names] for k, label in (
         ("seconds", "seconds sampled"), ("cpu_avg", "CPU % average"), ("cpu_peak", "CPU % peak"),
         ("cpu_w_avg", "CPU package W average"), ("ram_used_avg", "RAM used MiB average"),
         ("ram_used_peak", "RAM used MiB peak"), ("swap_peak", "swap used MiB peak"), ("gpu_kj", "GPU energy kJ (all)"),
-        ("tokens", "generated tokens"), ("j_per_token_gpu", "J per token (GPUs)"),
-        ("j_per_token_gpu_cpu", "J per token (GPUs + CPU package)"))]
+        ("tokens", "generated tokens"))]
+    if base_w is not None:
+        rows.append(["J/tok\\*"] + [sums[n]["j_per_token"] for n in names])
     if any(sums[n]["sound"] for n in names):
         rows += [[label] + [(sums[n]["sound"] or {}).get(k) for n in names] for k, label in (
             ("leq", "sound level dB average (Leq)"), ("median", "sound level dB median"),
             ("l90", "sound level dB exceeded 90% of the time (L90)"), ("peak", "sound level dB loudest"),
             ("weighting", "sound level weighting"), ("readings", "sound level readings"))]
-    parts = ["### system\n\n" + table(["", *names], rows)]
+    parts = ["### system\n\n" + table(["", *names], rows) + (f"\n\n{jtok_note(base_w)}" if base_w is not None else "")]
     gpus = sorted({g for n in names for g in sums[n]["gpus"]})
     rows = []
     for g in gpus:
@@ -607,6 +633,7 @@ def main():
     s.add_argument("--pss-every", type=int, default=4)
     r = sub.add_parser("report")
     r.add_argument("runs", nargs="+", metavar="NAME=SYSTEM.jsonl")
+    r.add_argument("--idle", help="a sample of an idle minute (no model loaded): its CPU package W is the base draw J/tok leaves out")
     r.add_argument("--markdown")
     a = ap.parse_args()
     if a.cmd == "sample":
@@ -619,7 +646,7 @@ def main():
     for spec in a.runs:
         name, path = spec.split("=", 1) if "=" in spec else (Path(spec).stem, spec)
         runs[name] = path
-    text = report(runs)
+    text = report(runs, a.idle)
     if a.markdown:
         Path(a.markdown).write_text(text, encoding="utf-8")
     print(text)

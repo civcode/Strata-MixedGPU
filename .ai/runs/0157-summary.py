@@ -4,12 +4,19 @@
     0157-summary.py OUT_DIR > summary-0157.md       (every finished run of OUT_DIR/plan.txt; figures.json beside it)
 
 collect(OUT_DIR, NAME) gives one run's figures: start items, replay figures, events, and per physical card over the
-timed part (from the warm-up's end, i.e. the summary's time minus the replay's wall time)."""
-import json, re, statistics as S, sys
+timed part (from the warm-up's end, i.e. the summary's time minus the replay's wall time).
+
+J/tok since 2026-12-25 (.ai/PROJECT.md): the cards in use and the CPU above its base draw, over the session time for the recorded number of tokens.
+The base draw comes from an idle minute, IDLE=SYSTEM-idle.jsonl (default: report 0181's); reports up to 0180 counted every card and the whole CPU."""
+import json, os, re, statistics as S, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'mixed_split/tools'))
-import replay_session
+import replay_session, system_probe
+
+ROOT = Path(__file__).resolve().parents[2]
+IDLE = Path(os.environ.get('IDLE', ROOT / 'out/handoff-0181/system-idle.jsonl'))
+BASE_W = system_probe.idle_cpu_w(IDLE) if IDLE.is_file() else None
 
 CARDS = {'03:00.0': 'R9700 03:00.0', '07:00.0': 'R9700 07:00.0', '04:00.0': '4070 04:00.0'}
 MIX = {'a-early': '75.7 / 24.2', 'a-middle': '34.8 / 65.0', 'a-late': '49.3 / 50.6',
@@ -93,7 +100,7 @@ def collect(out, n):
     ph = lambda k: (m[k]['tps'], round(m[k]['seconds'], 1), m[k].get('tokens'))
     wu_pause, pauses = pauses_of(log, bool(wu))
     t1 = (rd / 'summary.json').stat().st_mtime
-    t0 = t1 - sj['wall_s']
+    t0 = t1 - sj['wall_s'] - (sj.get('untimed_s') or 0)      # --as-live: its untimed requests lie between the timed ones
     r = dict(
         start=starts(log, eng), context=eng['context'], drafting=eng['drafting'], pool=eng['pool_workers'],
         kv_resident=eng['kv_resident'], arena_mib=eng['arena_mib'],
@@ -141,7 +148,9 @@ def collect(out, n):
                                 vram=max(val('vram_mib')), settle=settle([t for t, _ in fan], [v for _, v in fan]),
                                 hist=hist([v for _, v in fan]), clk=round(S.median(clk)) if clk else None)
     r['cards_w'] = round(sum(c['w'] for c in r['cards'].values()), 1)
-    r['j_token'] = round((r['cards_w'] + (r['cpu_w'] or 0)) * r['wall'] / r['gen'], 2)
+    st = replay_session.session_time(rd, s)
+    r['j_token'] = system_probe.joules_per_token({a: c['w'] for a, c in r['cards'].items()}, {a: c['vram'] for a, c in r['cards'].items()}, r['cpu_w'], BASE_W,
+                                                 st['reading'] + st['tokens'] / st['rate'] + st['rest'], st['tokens']) if st else None
     return r
 
 
@@ -187,10 +196,10 @@ def card_table(runs):
 
 def events(runs):
     return table(['Run', 'After-run check', 'Non-finite', 'Window failures', 'Link errors', 'Restarts', 'Pauses, timed part: n / longest / total ms', 'Pauses in the warm-up ms',
-                  'Serial (penalty)', 'hogged', 'K/V OVERFLOW lines', 'PSI stop', 'MemAvailable min', 'Swap peak', 'CPU % avg / peak', 'CPU W', 'J/token'],
+                  'Serial (penalty)', 'hogged', 'K/V OVERFLOW lines', 'PSI stop', 'MemAvailable min', 'Swap peak', 'CPU % avg / peak', 'CPU W', 'J/tok\\*'],
                  [[n, r['after'], r['nonfinite'], len(r['winfail']), r['linkerr'], r['restarts'], ' / '.join(map(str, r['pauses'])),
                    r['wu_pause'], r['serial'], r['hogged'], r['overflow'], r['psi'], r['mem_min'], r['swap'], f"{r['cpu'][0]} / {r['cpu'][1]}", r['cpu_w'],
-                   r['j_token']] for n, r in runs.items()])
+                   r['j_token']] for n, r in runs.items()]) + (f'\n{system_probe.jtok_note(BASE_W)}\n' if BASE_W is not None else '')
 
 
 def main():
