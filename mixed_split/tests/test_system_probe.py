@@ -169,10 +169,10 @@ class Sampling(unittest.TestCase):
             # a run's phases next to it give joules per token
             write(d / 'results' / 'r1' / 'phases.jsonl', json.dumps({'history': [{'engine_generated': 520, 'output_tokens': 518}, {'output_tokens': 480}]}))
             idle = d / 'idle.jsonl'
-            write(idle, json.dumps({'start': 0}) + '\n' + ''.join(json.dumps({'t': i, 'dt': 1, 'cpu_w': w}) + '\n' for i, w in enumerate((30.0, 31.0, 90.0))))
+            write(idle, json.dumps({'start': 0}) + '\n' + ''.join(json.dumps({'t': i, 'dt': 1, 'cpu_w': w}) + '\n' for i, w in enumerate((1.5, 2.0, 90.0))))
             self.assertNotIn('J/tok', sp.report({'r1': str(out)}))                    # no idle minute, no figure
             text = sp.report({'r1': str(out)}, str(idle))
-            self.assertIn('base draw of 31 W', text)                                  # the median: a busy second does not count
+            self.assertIn('base draw of 2 W', text)                                  # the median: a busy second does not count
             self.assertIn('generated tokens | 1000', text)
             self.assertRegex(text, r'J/tok\\\* \| \d+\.\d\d \|')                       # two decimals
             self.assertIn('amd:card1', text)
