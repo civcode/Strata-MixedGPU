@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **coding agent** (handoff 0182: remove unused builds; the Human User approves the list before anything is deleted; 2026-12-24). After it, on the Human User's word: the three whole recordings with `--as-live` and every setup, one night, with the sound level, for the published session times.
+Turn holder: **coding agent** (handoff 0183: three live pi sessions of 10 minutes on 1+2 against corrected replays of the first slices; 2026-12-25). The night run for the published session times (three whole recordings, every setup) waits for its result and the Human User's word.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -68,6 +68,8 @@ Turn holder: **coding agent** (handoff 0182: remove unused builds; the Human Use
   agents at once against the maxperf config (parks and restores), 30 min, old against new engines, twice each. The
   rebase waits (the Human User): a target with a concrete gain (Qwen4: 0.2.26+), measured no slower. The tier 1 log
   analysis only if the issue comes back after the fixes.
+- **Report 0182:** 130 unused builds deleted on the Human User's OK, 62.7 GB. Left: the four `build-0093-*` of his config, `out/handoff-0176/clone` (engines of the current runs), two picture readers, and the single engine
+  files of reports 0145 to 0173.
 - **Sound level in every sampled run (the Human User, 2026-12-24):** `system_probe.py` stores the reading of the SLM-441 meter beside fan, power and temperature when `slm` is installed
   (https://github.com/civcode/slm-441), and its report shows average (Leq), median, L90 and loudest. Without the program or the meter the runs are as before. Works with the real meter (report 0181).
   - **Report 0181 (1+2, 25 requests, 2 minutes; one meter position, distance not noted):** one reading a second, no gaps. Idle median 33.4 dB(A), L90 32.5; steady load 38.4; loudest 51.2, in the
