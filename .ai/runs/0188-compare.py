@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Report 0188: the tables of the quick benchmark and of the rounds that are done.  Numbers only.
 
-    0188-compare.py [--out OUT]          OUT: the folder with handoff-0183, -0186, -0187 and -0188 (default: out/)
+    0188-compare.py [--out OUT]          OUT: the folder with handoff-0183, -0187 and -0188 (default: out/)
 
 A cell is the median over the rounds, with the range behind it.  The phases are tokens / seconds of the phase (phase_tps); no overall value (PROJECT.md)."""
 import argparse, glob, json, re, statistics as S, sys
@@ -29,7 +29,7 @@ def cell(v, p=1):
 
 def live_of(task, n):
     """(recording, folder of the live session's results, its name)"""
-    h, name = ('handoff-0183', f'live-{n}') if task == 'cpp' else ('handoff-0186' if task == 'documents' else 'handoff-0187', task)
+    h, name = ('handoff-0183', f'live-{n}') if task == 'cpp' else ('handoff-0188' if task == 'documents' else 'handoff-0187', task)
     (f,) = (OUT / h / 'recordings' / name).glob('session-*.jsonl')
     return f, OUT / h / f'pi-{name}' / 'results' / name
 
@@ -134,7 +134,7 @@ for s in SETUPS:
     keys = ('W', 'fan %', 'fan % peak', 'hottest C', 'VRAM GiB peak')
     table(['card', *keys], [[c, *(cell([v['cards'][c][k] for v in r if c in v['cards']], 1 if 'GiB' in k else 0) for k in keys)] for c in names])
 
-print('\n## 1+2: the replay beside the live session\n\nThe C++ and documents sessions ran with split 31, Python and web with split 32.')
+print('\n## 1+2: the replay beside the live session\n\nThe C++ sessions ran with split 31, the others with split 32.')
 rows = []
 for (n, t, s), v in sorted(V.items()):
     if s == '12' and all(v.get(k) for k in ('live thinking tok/s', 'live tool calls tok/s', 'live reading s')):

@@ -2,6 +2,7 @@
 """Report 0188: the benchmarks for publication on five setups.  Each run is one process with its own checks (reports 0157 and 0164's runner).
 
     0188-runner.py plan              prints the runs in their order
+    0188-runner.py record            one live session of 10 minutes of the new documents task on 1+2, for the replays (before round 1)
     0188-runner.py quick             the quick benchmark of every setup, prompts up to 256K, thinking off (about 75 minutes)
     0188-runner.py round 1|2|3       an idle minute, then the four tasks on the five setups (about 5.5 hours)
     0188-runner.py run MODE NAME     one run (used by the two above)
@@ -20,7 +21,7 @@ TASKS = ('cpp', 'documents', 'python', 'web')
 
 def recording(task, n):
     """C++ has three recorded sessions: round n replays session n.  The other tasks have one."""
-    d = {'cpp': f'handoff-0183/recordings/live-{n}', 'documents': 'handoff-0186/recordings/documents'}.get(task, f'handoff-0187/recordings/{task}')
+    d = {'cpp': f'handoff-0183/recordings/live-{n}', 'documents': 'handoff-0188/recordings/documents'}.get(task, f'handoff-0187/recordings/{task}')
     f = list((R / 'out' / d).glob('session-*.jsonl'))
     if len(f) != 1:
         raise SystemExit(f'{d}: {len(f)} recordings, expected one')
@@ -48,6 +49,21 @@ def one(mode, name):
         (O / f'configs/{name}.json').write_text(json.dumps(c, indent=2) + '\n')
     sys.argv = [sys.argv[0], mode, name]
     runpy.run_path(str(here.with_name('0164-runner.py')), run_name='__main__')
+
+def record():
+    """pi's live session, as report 0187 recorded Python and web, on setup's 1+2 of this handoff"""
+    rec = O / 'recordings/documents'
+    if list(rec.glob('session-*.jsonl')):
+        raise SystemExit('documents is recorded already')
+    c = json.loads((O / 'configs/12.json').read_text())
+    assert c['env']['HSA_ENABLE_SDMA'] == '0' and c['layer_split'] == '32' and Path(c['exe']).is_file()
+    c['cwd'], c['log'] = str(O / 'run-state/documents'), str(O / 'run-state/documents/engine.log')
+    cfg = O / 'configs/documents.json'
+    cfg.write_text(json.dumps(c, indent=2) + '\n')
+    os.environ.update(HANDOFF='handoff-0188', PI_TASK='pi-documents', CONFIG=str(cfg), PI_MINUTES='10', PI_RECORD=str(rec))
+    runpy.run_path(str(here.with_name('0183-runner.py')), run_name='hooks')['live_hooks']()
+    sys.argv = [sys.argv[0], 'pi', 'documents']
+    runpy.run_path(str(here.with_name('0156-runner.py')), run_name='__main__')
 
 def idle(n):
     """an idle minute, no model loaded: the CPU's base draw and the room's sound level for this round"""
@@ -84,6 +100,8 @@ if __name__ == '__main__':
     a = [x for x in sys.argv[1:] if x != '--skip-failed']
     if a == ['plan']:
         print('\n'.join(f'{m} {n}' for m, n in runs('quick') + [r for k in ORDER for r in runs('round', k)]))
+    elif a == ['record']:
+        record()
     elif a == ['quick']:
         sys.exit(series('quick', None, skip))
     elif len(a) == 2 and a[0] == 'round' and a[1] in '123':
