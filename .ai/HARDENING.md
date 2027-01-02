@@ -21,7 +21,7 @@ of the incident stay local (Human User's evidence).
 - The parking race: `conversation_park_async_begin` no longer writes shared state when background parking is off (it
   is off on HIP).
 - Not covered: host-to-GPU restore copies still read pageable memory (wrong data at worst, not corruption elsewhere; report 0204 showed that it happens;
-  since 2027-01-02 they are staged too, on branch `chat/swap-copy-fix`, see `.ai/DIVERGENCE.md` and handoff 0204);
+  since 2027-01-02 they are staged too, see `.ai/DIVERGENCE.md` and report 0204);
   the CUDA async paths (unchanged); the mixed split's hand-off buffer.
 
 **How it was applied:**
