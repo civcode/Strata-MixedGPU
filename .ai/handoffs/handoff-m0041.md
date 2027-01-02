@@ -2,7 +2,7 @@
 
 **Created by Claude Opus 5.6** (as Chat AI), 2027-01-02.
 
-**Start only when the Human User gives you this handoff's text.** Handoff 0204 of the Qwen project uses the same cards; he says when they are free. m0040 is a handoff of its own and stays as it is.
+**Start only when the Human User gives you this handoff's text.** Handoff 0204 of the Qwen project uses the same cards; he says when they are free. m0040 is cancelled.
 
 ## Tier
 2
