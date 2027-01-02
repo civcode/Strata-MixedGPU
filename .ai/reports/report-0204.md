@@ -1,8 +1,30 @@
 # Report 0204 — swap-copy check
 
-**Stopped (safety).** The direct copy produced differences in 51 of 2,831 per-card checks: 30 after restore and 21 after park. The page-locked copy produced none in 1,438 checks. The direct-copy runs had 5 non-finite events in 695 restores; the one page-locked run had 0 in 358. Wrong answers were 21 of 478 checked with the direct copy and 11 of 240 with the page-locked copy. These are unequal, limited samples, not proof that the new copy eliminates the problem or that every wrong answer is caused by copying.
+**Initial series: stopped (safety); continued after restart below.** The direct copy produced differences in 51 of 2,831 per-card checks: 30 after restore and 21 after park. The page-locked copy produced none in 1,438 checks. The direct-copy runs had 5 non-finite events in 695 restores; the one page-locked run had 0 in 358. Wrong answers were 21 of 478 checked with the direct copy and 11 of 240 with the page-locked copy. These are unequal, limited samples, not proof that the new copy eliminates the problem or that every wrong answer is caused by copying.
 
-The `old-2` after-run check found AMD GPU page faults, so the fixed series ended after three of six runs. `old-2` completed its requests but is marked **not done** by the runner because the safety check failed. `new-2`, `new-3` and `new-4` were not started. No GPU process was force-killed; both engines and the server exited cooperatively before the after-run check. No further GPU jobs were started.
+The `old-2` after-run check found AMD GPU page faults, so the fixed series ended after three of six runs. `old-2` completed its requests but is marked **not done** by the runner because the safety check failed. `new-2`, `new-3` and `new-4` were not started in that initial series. No GPU process was force-killed; both engines and the server exited cooperatively before the after-run check. No further GPU jobs were started until the restart and continuation below.
+
+## Continued after restart
+
+**The three remaining runs completed.** Across all four page-locked-copy runs there were **0 events in 1,432 restores**, 44 wrong answers out of 960 checked and no failed requests. The two checked runs found **0 differences in 2,876 per-card park/restore checks**; the other two runs did not check bytes. This is stronger evidence for the new copy, not proof that it eliminates all damage. The old-copy results and their safety stop above remain unchanged. The new boot began at 17:29, after the old run and its faults. No other model server was found on the cards before the continuation. No rebuild or old-copy run was performed.
+
+| Run | Checks with differences | Events / restores | Wrong answers | Failed requests | Driver pauses | Restore ms / 100,000 tokens, median |
+|---|---:|---:|---:|---:|---:|---:|
+| new-1, checked | 0 / 1,438 | 0 / 358 | 11 / 240 | 0 | 30, 41.2 s | 290 |
+| new-2, checked | 0 / 1,438 | 0 / 358 | 11 / 240 | 0 | 0, 0.0 s | 284 |
+| new-3, unchecked | not checked | 0 / 358 | 11 / 240 | 0 | 0, 0.0 s | 160 |
+| new-4, unchecked | not checked | 0 / 358 | 11 / 240 | 0 | 5, 1.5 s | 162 |
+| **All new** | **0 / 2,876** | **0 / 1,432** | **44 / 960** | **0** | | |
+
+The unchecked restore medians were 160 and 162 ms per 100,000 tokens, against 159 ms for report 0203's unchecked direct copy, a different session. Checked and unchecked timings are not directly comparable. The 11 wrong answers in each new run are counts, not necessarily independent failures. Full generated tables are in `out/handoff-0204/tables-continued.md`.
+
+All three continued after-run checks were normal. The lowest sampled available RAM during the continuation was 37,941 MiB and maximum swap use was 0 MiB; no pressure stop occurred. No matching window-error, link-error or hogged-CPU lines were found in the three engine logs. The runs used the existing transient-service launcher, THP disable and memory-pressure watchdog, with `HSA_ENABLE_SDMA=0`. No GPU process was force-killed.
+
+### Old-2 fault timeline
+
+The kernel logged the R9700 gfxhub page faults at **17:13:19**, followed by a workqueue hogged-CPU warning at 17:13:20. The engine log shows a clean checked restore of 166,531 tokens and a completed 166,787-token prompt, then a clean park of 166,804 tokens. The next restore, of **77,719 tokens**, logged a clean comparison on AMD card 0, then `HSA_STATUS_ERROR_MEMORY_FAULT` and HIP illegal-memory-access errors before a card 1 comparison or restore completion was logged. Thus the fault occurred at that restore, but its source and whether that restore had damaged bytes are not established. The last completed restore's checks were clean; earlier damaged restores cannot be tied to this fault by the available timestamps.
+
+The two failed requests were the two agents' `on` requests at turn 108: south received HTTP 400 at 17:13:19.99, north HTTP 503 at 17:13:20.34. Their timing and the engine failure associate them with the fault, but the saved results do not give their response bodies. The engine started again at **17:13:20** and later requests continued; it had first started at 16:57:43. The exact mapping of the interrupted restore to an agent is not established by the engine log.
 
 ## Method and limitations
 
@@ -22,7 +44,7 @@ Only the HIP engine was built. The first build failed because the new `swap_copy
 
 The runner's normal tables omit `old-2` because it lacks a completion marker. The following tables include its saved results explicitly; the safety failure above remains decisive. The reported byte totals sum per-card checks and may count the same damage again. Among the 51 differing checks, only the `old-2` restores at 87,331 and 87,449 tokens had a driver pause logged within the preceding 20 engine-log lines; none of the other 49 did.
 
-The unchecked new-copy cost could not be measured because `new-3` and `new-4` did not run. Report 0203's unchecked direct copy had a median 159 ms per 100,000 restored tokens; the checked runs below include diagnostic overhead and cannot establish the new copy's production cost.
+In the initial series, the unchecked new-copy cost could not be measured because `new-3` and `new-4` had not run; the continuation above measures it. Report 0203's unchecked direct copy had a median 159 ms per 100,000 restored tokens; the checked runs below include diagnostic overhead and cannot establish the new copy's production cost.
 
 ## The runs
 
