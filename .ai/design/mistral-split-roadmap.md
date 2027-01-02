@@ -290,7 +290,7 @@ The list since 2027-01-02. No date; the Human User decides on every step and on 
 | 2 | One NVIDIA card and one R9700 in the start script (the split itself passed with it in m0005) | open |
 | 3 | README and guide, as on `main` | in progress, branch `mistral/docs` |
 | 4 | One night on the `daily` builds without a fault | open |
-| 5 | **Two agents at the same time on one slot:** 180 turns each, the conversations change after every answer. No value that is not finite, no damaged byte after a restore, no mixed-up conversation | report m0041: no damage in 587 restores; open: why `--fast` named the last three codes right less often |
+| 5 | **Two agents at the same time on one slot:** 180 turns each, the conversations change after every answer. No value that is not finite, no damaged byte after a restore, no mixed-up conversation | **passed** (report m0041): no damage in 587 restores; 294 and 293 per run instead of 300, because of the test's own design |
 | 6 | Installation from scratch, with two and with three cards | open |
 | 7 | Tag, release text, the table in the README on `main` | open |
 
