@@ -756,6 +756,12 @@ Turn holder: **the Human User. Handoff 0188 is on hold (his word, 2026-12-26);**
 
 ## Backlog: after the first release (Human User, 2026-12-10)
 
+- **Offer our bug fixes to upstream Strata (the Human User, 2027-01-02: "let's not forget").** Nothing is posted without his word. Each as its own small issue or pull request, tested on upstream's current version first (0.2.49 on 2027-01-02; the code was read at 0.2.48 for 1 to 3 and at 0.2.44 for 4 and 5), after a search for duplicates:
+  1. **One time limit for all GPU waits on AMD:** nine places in `verify.cpp` still give up after 20 seconds; the AMD driver can pause a card for longer (reports 0129, 0130; our `fb45a859a`).
+  2. **The automatic conversation cache up to 16 GiB instead of 8:** three agents on two R9700s completed 63 steps instead of 26 with 12 GiB (reports 0172, 0175; our `22bdb5755`). It changes a default: ask in an issue first.
+  3. **The first copy on AMD needs 148 MiB,** the check before it asks for 64 (reports 0070, 0071).
+  4. **Ctrl+C during `setup.sh` kills the server after 0.25 s,** in the middle of its stop: `subprocess.call` in `setup.py` (report 0198; our `run_server`).
+  5. **The swap copy (report 0204) is already fixed upstream** (#10402). One gap is left: if the page-locked buffer cannot be had, `copy_nonblocking` goes back to the direct copy, without a message. Worth telling them with our numbers: that copy damaged data without an error, also with SDMA off.
 - **Compare with llama.cpp (the Human User, 2026-12-31).** It can split a model across CUDA and HIP cards too, and readers will ask. Not planned in detail yet. To settle first: does llama.cpp run Qwen3.8-Flash-Next at a comparable quantization; which of its backends (CUDA with HIP, or Vulkan for both); the same prompts, context and answer length; drafting on in both or off in both. The quick test without MTP proposed for handoff 0188 would be its counterpart.
 1. **Overlapping decode for one NVIDIA + one AMD card that really pays** (`.ai/design/overlap-1plus1.md`):
    - **c3:** the front stage as a pipeline stage of its own, the AMD card one stage (no split on one card); a change to
